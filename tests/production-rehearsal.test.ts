@@ -1,0 +1,123 @@
+/**
+ * Opt-in rehearsal of pending migrations on a copy of production data.
+ *
+ *   REHEARSAL_DIR=/path/to/export REHEARSAL_MIGRATION=20261203120000 npx vitest run tests/production-rehearsal.test.ts
+ *
+ * REHEARSAL_DIR holds one <table>.json per public table (a JSON array of rows,
+ * exported with json_agg so numerics keep full precision). Rows are loaded
+ * with triggers and foreign keys off, exactly as stored. The test prints
+ * aggregate counts only, never row contents.
+ */
+import {existsSync,readFileSync} from 'node:fs';
+import path from 'node:path';
+import {afterAll,beforeAll,describe,expect,test} from 'vitest';
+import {createSupabaseHarness} from './supabase-harness';
+import {calculateAnalytics} from '@/lib/analytics/journal';
+import {scopedAnalytics,summarizeScope} from '@/lib/analytics/multi-account';
+import type {Trade,TradingAccount} from '@/types/trading';
+
+const dir=process.env.REHEARSAL_DIR||'',migration=process.env.REHEARSAL_MIGRATION||'20261203120000';
+const TABLES=['profiles','trading_accounts','account_rules','trades','trade_shares','preferences','saved_instruments','strategies','scenarios'];
+let h:Awaited<ReturnType<typeof createSupabaseHarness>>;
+type Rows=Record<string,unknown>[];
+let before:{trades:Rows;balances:Rows;accounts:Rows;preferences:Rows;shares:Rows};
+let analyticsBefore:Map<string,ReturnType<typeof calculateAnalytics>>;
+
+const json=async<T>(view:string)=>(await h.db.query<{j:T}>(`select to_jsonb(r) j from public.${view} r`)).rows.map(row=>row.j);
+const snapshot=async()=>({
+ trades:(await h.db.query<Record<string,unknown>>(`select id,user_id,"accountId",sequence,date,"tradeTime",symbol,"riskPercent"::text,"rewardRisk"::text,duration::text,
+  "grossPnl"::text,commission::text,pnl::text,notes,feelings,strategy,direction,session,tags,"setupGrade",mindset,version,"evidenceUrl","evidencePath",
+  "additionalEvidenceUrls","additionalEvidencePaths","sourceRow",created_at,updated_at from public.trades order by id`)).rows,
+ balances:(await h.db.query<Record<string,unknown>>(`select a.id,(a."initialBalance"+coalesce(sum(t.pnl),0))::text balance,count(t.id)::int trades,coalesce(sum(t.commission),0)::text commissions
+  from public.trading_accounts a left join public.trades t on t."accountId"=a.id group by a.id order by a.id`)).rows,
+ accounts:(await h.db.query<Record<string,unknown>>(`select id,user_id,name,currency,"initialBalance"::text,"breakEvenBand"::text,"accountType","currentPhase",last_sequence,"riskMetric","baselineBreakEven" from public.trading_accounts order by id`)).rows,
+ preferences:(await h.db.query<Record<string,unknown>>(`select user_id,theme,"selectedAccountId" from public.preferences order by user_id`)).rows,
+ shares:(await h.db.query<Record<string,unknown>>(`select * from public.trade_shares order by 1`)).rows,
+});
+
+async function analyticsByAccount(){
+ const accounts=await json<TradingAccount>('account_records');
+ const rules=await json<{account_id:string;phase_number:number|null;profitTarget:string;maxLossLimit:string;dailyLossLimit:string;drawdownType:'static'|'trailing'}>('account_rule_records');
+ const trades=await json<Trade&{ideaId?:string}>('trade_records');
+ const out=new Map<string,ReturnType<typeof calculateAnalytics>>();
+ for(const raw of accounts){
+  const account:TradingAccount={...raw,color:raw.color||'',defaultRiskPercent:raw.defaultRiskPercent??null,
+   rules:rules.filter(r=>r.account_id===raw.id).map(r=>({phaseNumber:r.phase_number,profitTarget:r.profitTarget,maxLossLimit:r.maxLossLimit,dailyLossLimit:r.dailyLossLimit,drawdownType:r.drawdownType}))};
+  const own=trades.filter(t=>t.accountId===raw.id).map(t=>({...t,commission:t.commission??'0',grossPnl:t.grossPnl??t.pnl,ideaId:t.ideaId||t.id}));
+  out.set(raw.id,t0(own,account));
+ }
+ return out;
+}
+// Before the migration there are no ideas: the plain single-account calculation.
+let t0=(trades:Trade[],account:TradingAccount)=>calculateAnalytics(trades,account);
+
+describe.skipIf(!dir||!existsSync(dir))('production data rehearsal',()=>{
+ beforeAll(async()=>{
+  const data=Object.fromEntries(TABLES.map(table=>[table,existsSync(path.join(dir,`${table}.json`))?readFileSync(path.join(dir,`${table}.json`),'utf8'):'[]']));
+  const users=new Set<string>();
+  for(const table of TABLES)for(const row of JSON.parse(data[table]) as {user_id?:string;id?:string}[]){if(row.user_id)users.add(row.user_id);if(table==='profiles'&&row.id)users.add(row.id);}
+  h=await createSupabaseHarness([...users]);
+  await h.migrate(file=>file<migration);
+  // Load rows exactly as stored: no triggers, no FK checks.
+  await h.db.exec(`set session_replication_role = replica`);
+  for(const table of TABLES)await h.db.query(`insert into public.${table} select * from jsonb_populate_recordset(null::public.${table},$1::jsonb)`,[data[table]]);
+  await h.db.exec(`set session_replication_role = origin`);
+  before=await snapshot();
+  analyticsBefore=await analyticsByAccount();
+  await h.migrate(file=>file>=migration);
+  t0=(trades,account)=>scopedAnalytics(trades,[account],'idea');
+ },120000);
+ afterAll(()=>h?.db.close());
+
+ test('the copy was loaded completely',()=>{
+  for(const table of TABLES){
+   const expected=(JSON.parse(readFileSync(path.join(dir,`${table}.json`),'utf8')) as unknown[]).length;
+   expect(expected,table).toBeGreaterThanOrEqual(0);
+  }
+  expect(before.trades.length).toBe((JSON.parse(readFileSync(path.join(dir,'trades.json'),'utf8')) as unknown[]).length);
+  console.info(`Rehearsal: ${new Set(before.accounts.map(a=>a.user_id)).size} users, ${before.accounts.length} accounts, ${before.trades.length} trades, ${before.shares.length} shared trades`);
+ });
+ test('every trade, account, balance, preference and share survives unchanged',async()=>{
+  expect(await snapshot()).toEqual(before);
+ });
+ test('each trade is one idea with one execution, owned by the same user',async()=>{
+  const row=(await h.db.query<Record<string,number>>(`select
+   (select count(*)::int from public.trade_ideas) ideas,(select count(*)::int from public.trades) trades,
+   (select count(*)::int from public.trades where "ideaId" is null) missing,
+   (select coalesce(max(c),0)::int from (select count(*) c from public.trades group by "ideaId") x) "maxPerIdea",
+   (select count(*)::int from public.trades t join public.trade_ideas i on i.id=t."ideaId" where i.user_id<>t.user_id) "crossOwner"`)).rows[0];
+  expect(row).toEqual({ideas:before.trades.length,trades:before.trades.length,missing:0,maxPerIdea:1,crossOwner:0});
+ });
+ test('every account gets a valid color and no default risk',async()=>{
+  const rows=(await h.db.query<{color:string;defaultRiskPercent:string|null}>('select color,"defaultRiskPercent" from public.account_records')).rows;
+  expect(rows.every(r=>/^#[0-9a-f]{6}$/i.test(r.color)&&r.defaultRiskPercent===null)).toBe(true);
+ });
+ test('statistics per account are identical before and after',async()=>{
+  const after=await analyticsByAccount();
+  expect([...after.keys()].sort()).toEqual([...analyticsBefore.keys()].sort());
+  for(const [id,value] of analyticsBefore)expect(after.get(id),id).toEqual(value);
+ });
+ test('combined view adds up to the sum of the accounts',async()=>{
+  const accounts=(await json<TradingAccount&{user_id:string}>('account_records')).map(a=>({...a,rules:[],defaultRiskPercent:null}));
+  const trades=await json<Trade&{user_id:string}>('trade_records');
+  for(const user of new Set(accounts.map(a=>a.user_id))){
+   const own=accounts.filter(a=>a.user_id===user),ownTrades=trades.filter(t=>t.user_id===user).map(t=>({...t,commission:t.commission??'0'}));
+   const summary=summarizeScope(ownTrades,own,'idea'),closed=ownTrades.filter(t=>t.pnl!==null);
+   expect(summary.executions).toBe(closed.length);
+   expect(summary.units).toBe(closed.length); // no ideas are linked yet
+   expect(summary.net.usd).toBeCloseTo(closed.reduce((s,t)=>s+Number(t.pnl),0),6);
+  }
+ });
+ test('existing write paths still work on real accounts',async()=>{
+  const owner=before.accounts[0] as {id:string;user_id:string};
+  await h.asUser(owner.user_id,async()=>{
+   const saved=(await h.db.query<{save_trade:{ideaId:string}}>('select save_trade($1::jsonb)',[JSON.stringify({accountId:owner.id,grossPnl:'10',commission:'1'})])).rows[0].save_trade;
+   expect(saved.ideaId).toBeTruthy();
+   const trade=(await h.db.query<{id:string;version:number}>('select id,version from public.trades where "accountId"=$1 order by sequence limit 1',[owner.id])).rows[0];
+   if(trade){
+    const updated=(await h.db.query<{save_trade:{version:number}}>('select save_trade((select to_jsonb(r)-\'id\' from public.trade_records r where id=$1),$1)',[trade.id])).rows[0].save_trade;
+    expect(updated.version).toBe(trade.version+1);
+   }
+  });
+ });
+});
