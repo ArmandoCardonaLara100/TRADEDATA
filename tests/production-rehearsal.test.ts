@@ -17,7 +17,7 @@ import {scopedAnalytics,summarizeScope} from '@/lib/analytics/multi-account';
 import type {Trade,TradingAccount} from '@/types/trading';
 
 const dir=process.env.REHEARSAL_DIR||'',migration=process.env.REHEARSAL_MIGRATION||'20261203120000';
-const TABLES=['profiles','trading_accounts','account_rules','trade_ideas','trades','trade_shares','preferences','saved_instruments','strategies','scenarios','account_groups','account_group_members'];
+const TABLES=['profiles','trading_accounts','account_rules','trade_ideas','trades','trade_shares','preferences','saved_instruments','strategies','scenarios','account_groups','account_group_members','account_stages','withdrawals'];
 let h:Awaited<ReturnType<typeof createSupabaseHarness>>;
 type Rows=Record<string,unknown>[];
 let before:{trades:Rows;balances:Rows;accounts:Rows;preferences:Rows;shares:Rows};
@@ -63,7 +63,9 @@ describe.skipIf(!dir||!existsSync(dir))('production data rehearsal',()=>{
   for(const table of TABLES){
    // Tables created by a later migration are skipped until they exist.
    const exists=(await h.db.query<{ok:boolean}>(`select to_regclass('public.${table}') is not null ok`)).rows[0].ok;
-   if(exists)await h.db.query(`insert into public.${table} select * from jsonb_populate_recordset(null::public.${table},$1::jsonb)`,[data[table]]);
+   // Generated columns are recomputed by Postgres, never inserted.
+   const columns=exists?(await h.db.query<{c:string}>(`select quote_ident(column_name) c from information_schema.columns where table_schema='public' and table_name=$1 and is_generated='NEVER' order by ordinal_position`,[table])).rows.map(r=>r.c).join(','):'';
+   if(exists)await h.db.query(`insert into public.${table}(${columns}) select ${columns} from jsonb_populate_recordset(null::public.${table},$1::jsonb)`,[data[table]]);
    else expect(JSON.parse(data[table]),`${table} has rows but no table before the migration`).toEqual([]);
   }
   await h.db.exec(`set session_replication_role = origin`);
@@ -125,6 +127,13 @@ describe.skipIf(!dir||!existsSync(dir))('production data rehearsal',()=>{
      (a."accountType"='funded' and s.stage<>'funded') or (a."accountType"='challenge' and s.stage<>'phase_'||a."currentPhase")) "wrongStage"`)).rows[0];
   console.info(`Rehearsal: ${row.stages} stages created for ${row.eligible} challenge/funded accounts`);
   expect(row).toEqual({eligible:row.stages,stages:row.stages,active:row.stages,wrongBalance:0,tradesBefore:0,wrongStage:0});
+ });
+ test.skipIf(migration!=='20261205120000')('trades keep empty session fields and stages are untouched',async()=>{
+  const row=(await h.db.query<Record<string,number>>(`select
+   (select count(*)::int from public.trades where "sessionId" is not null or "entryPrice" is not null or lots is not null) filled,
+   (select count(*)::int from public.trading_sessions) sessions,(select count(*)::int from public.account_stages) stages`)).rows[0];
+  const stages=(JSON.parse(readFileSync(path.join(dir,'account_stages.json'),'utf8')) as unknown[]).length;
+  expect(row).toEqual({filled:0,sessions:0,stages});
  });
  test('existing write paths still work on real accounts',async()=>{
   const owner=before.accounts[0] as {id:string;user_id:string};

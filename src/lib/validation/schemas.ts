@@ -53,7 +53,7 @@ export const tradeIdeaSchema=z.object({
  shared:z.record(z.string(),z.unknown()),
  executions:z.array(z.object({
   accountId:z.uuid(),riskPercent:z.unknown().optional(),grossPnl:z.unknown().optional(),commission:z.unknown().optional(),
-  notes:z.unknown().optional(),
+  notes:z.unknown().optional(),lots:z.preprocess(v=>v===''||v===undefined?null:v,decimal(0.000001,100000).nullable()).optional(),
  })).min(1).max(50).refine(list=>new Set(list.map(e=>e.accountId)).size===list.length,'Each account can appear only once.'),
 });
 const wallClock=z.string().trim().regex(/^\d{4}-\d{2}-\d{2}[ T]([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/,'Use a date and time.').transform(v=>v.replace('T',' '));
@@ -70,3 +70,23 @@ export const withdrawalSchema=z.object({
  withdrawnAt:wallClock,grossProfitWithdrawn:decimal(0.01,1e12),amountReceived:decimal(0,1e12),
  resetsBalance:z.boolean().default(false),note:z.string().trim().max(500).default(''),
 });
+const price=z.preprocess(v=>v===''||v===undefined||v===null?null:v,z.union([z.string().trim().regex(/^\d+(\.\d{1,10})?$/),z.number().positive().finite()]).transform(String).refine(v=>Number(v)>0&&Number(v)<1e9).nullable());
+/** Idea fields that only sessions write: planned levels and the session link. */
+export const ideaLevelsSchema=z.object({sessionId:z.uuid().nullable().optional(),entryPrice:price.optional(),stopPrice:price.optional(),targetPrice:price.optional()});
+const ruleToggle=<T extends z.ZodType>(value:T)=>z.object({enabled:z.boolean(),value});
+export const sessionRulesSchema=z.object({
+ maxTrades:ruleToggle(z.number().int().min(1).max(50)),riskPct:ruleToggle(z.number().min(0.01).max(10)),
+ newsBufferMin:ruleToggle(z.number().int().min(1).max(240)),stopAfterLosses:ruleToggle(z.number().int().min(1).max(20)),
+ allowedSetups:ruleToggle(z.array(z.string().trim().min(1).max(80)).max(20)),
+});
+const level=z.preprocess(v=>v===''||v===undefined?null:v,z.number().int().min(1).max(5).nullable());
+export const sessionStartSchema=z.object({
+ localDate:z.iso.date(),markets:z.array(z.enum(['asia','london','new_york'])).max(3).default([]),
+ rest:level,focus:level,emotional:level,intention:z.string().trim().max(300).default(''),rules:sessionRulesSchema,
+ notes:z.string().trim().max(5000).default(''),shared:z.boolean().default(false),savePlan:z.boolean().default(false),
+ instruments:z.array(z.object({symbol:z.string().trim().min(1).max(30),bias:z.enum(['bullish','neutral','bearish']).default('neutral'),levels:z.string().trim().max(300).default('')})).max(20).default([]),
+ accounts:z.array(z.object({accountId:z.uuid(),riskPct:z.preprocess(v=>v===''||v===undefined?null:v,decimal(0.00000001,100).nullable())})).min(1,'Choose at least one account.').max(50)
+  .refine(list=>new Set(list.map(a=>a.accountId)).size===list.length,'Each account can appear only once.'),
+});
+export const sessionCloseSchema=z.object({followedPlan:z.enum(['yes','partially','no']).nullable().default(null),wentWell:z.string().trim().max(3000).default(''),toImprove:z.string().trim().max(3000).default('')});
+export const instrumentSpecSchema=z.object({symbol:z.string().trim().min(1).max(30),pointValue:decimal(0.0000000001,1e9),lotStep:decimal(0.000001,100).default('0.01')});

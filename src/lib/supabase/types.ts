@@ -14,6 +14,30 @@ export type Database = {
   }
   public: {
     Tables: {
+      trading_plans: {
+        Row: { intention: string; rules: Json; updated_at: string; user_id: string }
+        Insert: { intention?: string; rules?: Json; updated_at?: string; user_id: string }
+        Update: { intention?: string; rules?: Json; updated_at?: string; user_id?: string }
+        Relationships: []
+      }
+      trading_sessions: {
+        Row: { id: string; user_id: string; ended_at: string | null; screenshot_path: string }
+        Insert: { user_id: string; local_date: string }
+        Update: { ended_at?: string | null }
+        Relationships: []
+      }
+      session_instruments: {
+        Row: { bias: string; id: string; levels: string; session_id: string; sort_order: number; symbol: string; user_id: string }
+        Insert: { session_id: string; symbol: string; user_id: string }
+        Update: { bias?: string; levels?: string }
+        Relationships: []
+      }
+      instrument_specs: {
+        Row: { lot_step: number; point_value: number; symbol: string; updated_at: string; user_id: string }
+        Insert: { lot_step?: number | string; point_value: number | string; symbol: string; updated_at?: string; user_id: string }
+        Update: { lot_step?: number | string; point_value?: number | string; updated_at?: string }
+        Relationships: []
+      }
       account_stages: {
         Row: { account_id: string; created_at: string; daily_loss_pct: number | null; drawdown_type: string; ended_at: string | null; id: string; max_loss_pct: number; note: string; profit_split_pct: number | null; profit_target_pct: number | null; stage: string; stage_order: number; started_at: string; starting_balance: number; template_id: string | null; user_id: string }
         Insert: { account_id: string; daily_loss_pct?: number | null; drawdown_type?: string; ended_at?: string | null; max_loss_pct: number; note?: string; profit_split_pct?: number | null; profit_target_pct?: number | null; stage: string; stage_order: number; started_at: string; starting_balance: number; template_id?: string | null; user_id: string }
@@ -370,6 +394,11 @@ export type Database = {
       }
       trades: {
         Row: {
+          entryPrice: number | null
+          lots: number | null
+          sessionId: string | null
+          stopPrice: number | null
+          targetPrice: number | null
           ideaId: string
           accountId: string
           additionalEvidencePaths: string[]
@@ -559,6 +588,18 @@ export type Database = {
       }
     }
     Views: {
+      trading_session_records: {
+        Row: { emotional: number | null; ended_at: string | null; focus: number | null; followed_plan: string | null; has_screenshot: boolean | null; id: string | null; intention: string | null; local_date: string | null; markets: string[] | null; notes: string | null; rest: number | null; rules: Json | null; shared: boolean | null; started_at: string | null; to_improve: string | null; user_id: string | null; went_well: string | null }
+        Relationships: []
+      }
+      session_account_records: {
+        Row: { account_id: string | null; risk_pct: string | null; session_id: string | null; user_id: string | null }
+        Relationships: []
+      }
+      instrument_spec_records: {
+        Row: { lot_step: string | null; point_value: string | null; symbol: string | null; user_id: string | null }
+        Relationships: []
+      }
       account_stage_records: {
         Row: { account_id: string | null; daily_loss_pct: string | null; drawdown_type: string | null; ended_at: string | null; id: string | null; max_loss_pct: string | null; note: string | null; profit_split_pct: string | null; profit_target_pct: string | null; stage: string | null; stage_order: number | null; started_at: string | null; starting_balance: string | null; template_id: string | null; user_id: string | null }
         Relationships: []
@@ -683,6 +724,11 @@ export type Database = {
       }
       trade_records: {
         Row: {
+          entryPrice: string | null
+          lots: string | null
+          sessionId: string | null
+          stopPrice: string | null
+          targetPrice: string | null
           ideaId: string | null
           accountId: string | null
           additionalEvidencePaths: string[] | null
@@ -791,6 +837,9 @@ export type Database = {
       }
     }
     Functions: {
+      close_trading_session: { Args: { p_data: Json; p_id: string }; Returns: string }
+      set_session_screenshot: { Args: { p_id: string; p_path: string }; Returns: string }
+      start_trading_session: { Args: { p_data: Json }; Returns: string }
       record_withdrawal: { Args: { p_account_id: string; p_data: Json }; Returns: string }
       start_account_stages: { Args: { p_account_id: string; p_data: Json }; Returns: string }
       transition_account_stage: { Args: { p_account_id: string; p_data: Json }; Returns: string }

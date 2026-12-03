@@ -14,6 +14,8 @@ export interface Trade {
  mindset: '' | 'euphoria' | 'trust' | 'neutral' | 'fear' | 'fomo' | 'anxiety'; direction: 'long' | 'short' | '';
  session: string; tags: string; sourceRow: number | null; version: number;
  ideaId: string;
+ /** Planned levels and size (trading sessions); null on older trades. */
+ entryPrice?: string | null; stopPrice?: string | null; targetPrice?: string | null; lots?: string | null; sessionId?: string | null;
 }
 export interface SavedInstrument {id:string;name:string;createdAt:string;updatedAt:string;}
 export interface SavedStrategy {id:string;name:string;}
@@ -62,3 +64,13 @@ export interface SimulationResult {
  endingReturns: number[]; total: number;
 }
 export interface BankrollInput { accountSize: number; accounts: number; accountCost: number; withdrawals: number; withdrawalAmount: number; passRate: number; }
+export type Market='asia'|'london'|'new_york';
+export type Bias='bullish'|'neutral'|'bearish';
+export interface SessionInstrument {symbol:string;bias:Bias;levels:string}
+export interface TradingSession {
+ id:string;startedAt:string;endedAt:string|null;localDate:string;markets:Market[];
+ rest:number|null;focus:number|null;emotional:number|null;intention:string;rules:unknown;notes:string;
+ hasScreenshot:boolean;shared:boolean;followedPlan:'yes'|'partially'|'no'|null;wentWell:string;toImprove:string;
+ instruments:SessionInstrument[];accounts:{accountId:string;riskPct:string|null}[];
+}
+export interface InstrumentSpec {symbol:string;pointValue:string;lotStep:string}

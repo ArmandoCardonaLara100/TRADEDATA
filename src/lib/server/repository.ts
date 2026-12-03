@@ -6,8 +6,9 @@ import {calendarMonthBounds} from '../analytics/calendar';
 import {accountBreakdown,chronological,closestToLimit,combinedCurve,ideaOutcome,inPeriod,latestIdeas,periodBounds,scopedAnalytics,suggestExecutionLinks,summarizeScope} from '../analytics/multi-account';
 import {resolveScope,type ResolvedScope} from '../scope';
 import {accountStages,stageLedger,tradesByStage,nextStages,stagePhase,tradeMoment} from '../analytics/stages';
-import {accountSchema,accountIdentitySchema,accountGroupSchema,stageSchema,withdrawalSchema,tradeSchema,tradeIdeaSchema,scenarioSchema,reviewSubmissionSchema,reviewModerationSchema} from '../validation/schemas';
-import type {AccountGroup,AccountRule,AccountStage,AccountType,CountBy,FirmTemplate,Withdrawal,DrawdownType,Period,SavedInstrument,SavedStrategy,Trade,TradingAccount,Units} from '@/types/trading';
+import {normalizeRules,normalizeSymbol,sessionStatus} from '../analytics/session';
+import {accountSchema,accountIdentitySchema,accountGroupSchema,stageSchema,withdrawalSchema,ideaLevelsSchema,sessionStartSchema,sessionCloseSchema,sessionRulesSchema,instrumentSpecSchema,tradeSchema,tradeIdeaSchema,scenarioSchema,reviewSubmissionSchema,reviewModerationSchema} from '../validation/schemas';
+import type {AccountGroup,AccountRule,AccountStage,AccountType,CountBy,FirmTemplate,InstrumentSpec,Market,TradingSession,Withdrawal,DrawdownType,Period,SavedInstrument,SavedStrategy,Trade,TradingAccount,Units} from '@/types/trading';
 import type {Json} from '../supabase/types';
 import type {parseWorkbook} from '../import/workbook';
 import type {ReviewSubmission,ReviewWorkspace,ReviewStatus} from '@/types/reviews';
@@ -37,7 +38,8 @@ function accountDto(raw:unknown,rules:AccountRule[]=[],index=0):TradingAccount {
 function tradeDto(raw:unknown):Trade {
  const t=raw as Trade&{tradeTime?:string|null;grossPnl?:string|null;commission?:string|null;ideaId?:string|null};
  if(!t?.id||(t.pnl!==null&&typeof t.pnl!=='string')||(t.grossPnl!=null&&typeof t.grossPnl!=='string')||(t.commission!=null&&typeof t.commission!=='string'))throw new Error('Invalid operation response.');
- return {...t,tradeTime:t.tradeTime??null,grossPnl:t.grossPnl??t.pnl,commission:t.commission??'0',ideaId:t.ideaId||t.id};
+ return {...t,tradeTime:t.tradeTime??null,grossPnl:t.grossPnl??t.pnl,commission:t.commission??'0',ideaId:t.ideaId||t.id,
+  entryPrice:t.entryPrice??null,stopPrice:t.stopPrice??null,targetPrice:t.targetPrice??null,lots:t.lots??null,sessionId:t.sessionId??null};
 }
 function instrumentDto(raw:unknown):SavedInstrument {
  const item=raw as {id?:string;name?:string;created_at?:string;updated_at?:string};
@@ -117,13 +119,15 @@ function downsampleEquity<T extends {sequence:number;balance:number}>(original:T
 export interface WorkspaceOptions {scope?:string|null;countBy?:string|null;period?:string|null;today?:string|null;stage?:string|null}
 export async function getWorkspace(userId:string,options:WorkspaceOptions={}){
  const db=await supabaseServer();
- const [{accounts,groups,stages,withdrawals},preferencesResult,instrumentsResult,strategiesResult]=await Promise.all([
+ const [{accounts,groups,stages,withdrawals},preferencesResult,instrumentsResult,strategiesResult,openSessionResult]=await Promise.all([
   loadAccountsAndGroups(db,userId),
   db.from('preferences').select('*').eq('user_id',userId).maybeSingle(),
   db.from('saved_instruments').select('*').eq('user_id',userId).order('name'),
   db.from('strategies').select('id,name').eq('user_id',userId).order('name'),
+  db.from('trading_session_records').select('id,started_at,markets').eq('user_id',userId).is('ended_at',null).maybeSingle(),
  ]);
- check(preferencesResult.error);check(instrumentsResult.error);check(strategiesResult.error);
+ check(preferencesResult.error);check(instrumentsResult.error);check(strategiesResult.error);check(openSessionResult.error);
+ const openSession=openSessionResult.data?{id:openSessionResult.data.id!,startedAt:openSessionResult.data.started_at!,markets:(openSessionResult.data.markets||[]) as Market[]}:null;
  const preference=preferencesResult.data,instruments=(instrumentsResult.data||[]).map(instrumentDto),strategies=(strategiesResult.data||[]).map(strategyDto);
  const scope:ResolvedScope=resolveScope(options.scope??preference?.scope??preference?.selectedAccountId??'all',accounts,groups);
  const countBy:CountBy=isCountBy(options.countBy)?options.countBy:isCountBy(preference?.countBy)?preference.countBy:'idea';
@@ -134,7 +138,7 @@ export async function getWorkspace(userId:string,options:WorkspaceOptions={}){
  const accountStagesList=scoped.length===1?stages.filter(st=>st.accountId===scoped[0].id):[];
  const selectedStage=accountStagesList.find(st=>st.id===options.stage)??null;
  const base={accounts,groups,scope,countBy,units,period,instruments,strategies,theme:preference?.theme||'system',account,scopedAccounts:scoped,mixedCurrency:new Set(scoped.map(a=>a.currency)).size>1,
-  stages:accountStagesList,stage:selectedStage?.id??null};
+  stages:accountStagesList,stage:selectedStage?.id??null,openSession};
  if(!account)return {...base,analytics:null,overview:null,recent:[] as Trade[]};
  const today=validDay(options.today),lifetime=await loadTrades(db,userId,scope.accountIds),bounds=periodBounds(period,today);
  let trades=lifetime.filter(t=>inPeriod(t,bounds));
@@ -203,6 +207,92 @@ export async function recordWithdrawal(userId:string,accountId:string,raw:unknow
 export async function removeWithdrawal(userId:string,id:string){
  const db=await supabaseServer(),{data,error}=await db.from('withdrawals').delete().eq('id',id).eq('user_id',userId).select('id');
  check(error);if(!data?.length)throw new HttpError(404,'Withdrawal not found.');
+}
+function sessionDto(raw:Record<string,unknown>,instruments:Record<string,unknown>[],accounts:Record<string,unknown>[]):TradingSession{
+ return {id:String(raw.id),startedAt:String(raw.started_at),endedAt:(raw.ended_at as string)||null,localDate:String(raw.local_date),markets:(raw.markets||[]) as Market[],
+  rest:(raw.rest as number)??null,focus:(raw.focus as number)??null,emotional:(raw.emotional as number)??null,intention:String(raw.intention??''),rules:normalizeRules(raw.rules),
+  notes:String(raw.notes??''),hasScreenshot:Boolean(raw.has_screenshot),shared:Boolean(raw.shared),followedPlan:(raw.followed_plan as TradingSession['followedPlan'])??null,
+  wentWell:String(raw.went_well??''),toImprove:String(raw.to_improve??''),
+  instruments:instruments.filter(i=>i.session_id===raw.id).sort((a,b)=>Number(a.sort_order)-Number(b.sort_order)).map(i=>({symbol:String(i.symbol),bias:i.bias as TradingSession['instruments'][number]['bias'],levels:String(i.levels??'')})),
+  accounts:accounts.filter(a=>a.session_id===raw.id).map(a=>({accountId:String(a.account_id),riskPct:(a.risk_pct as string)??null}))};
+}
+async function loadSessionTrades(db:Db,userId:string,sessionIds:string[]){
+ if(!sessionIds.length)return [] as Trade[];
+ const {data,error}=await db.from('trade_records').select('*').eq('user_id',userId).in('sessionId',sessionIds);
+ check(error);return (data||[]).map(tradeDto);
+}
+/**
+ * Everything the session screens need: the saved plan, the open session (if
+ * any) with its trades and rule status, each account's risk base and today's
+ * daily-loss room, instrument specs and recent closed sessions.
+ */
+export async function getCurrentSession(userId:string,today?:string|null){
+ const db=await supabaseServer(),day=validDay(today);
+ const [{accounts,stages,withdrawals},plan,open,recent,specs]=await Promise.all([
+  loadAccountsAndGroups(db,userId),
+  db.from('trading_plans').select('*').eq('user_id',userId).maybeSingle(),
+  db.from('trading_session_records').select('*').eq('user_id',userId).is('ended_at',null).maybeSingle(),
+  db.from('trading_session_records').select('*').eq('user_id',userId).not('ended_at','is',null).order('started_at',{ascending:false}).limit(10),
+  db.from('instrument_spec_records').select('*').eq('user_id',userId).order('symbol'),
+ ]);
+ check(plan.error);check(open.error);check(recent.error);check(specs.error);
+ const sessionIds=[open.data?.id,...(recent.data||[]).map(r=>r.id)].filter((v):v is string=>Boolean(v));
+ const [instrumentRows,accountRows,sessionTrades]=await Promise.all([
+  sessionIds.length?db.from('session_instruments').select('*').eq('user_id',userId).in('session_id',sessionIds):Promise.resolve({data:[],error:null}),
+  sessionIds.length?db.from('session_account_records').select('*').eq('user_id',userId).in('session_id',sessionIds):Promise.resolve({data:[],error:null}),
+  loadSessionTrades(db,userId,sessionIds),
+ ]);
+ check(instrumentRows.error);check(accountRows.error);
+ const toSession=(raw:Record<string,unknown>)=>sessionDto(raw,(instrumentRows.data||[]) as Record<string,unknown>[],(accountRows.data||[]) as Record<string,unknown>[]);
+ // Risk is sized on the active stage's starting balance when the account tracks stages.
+ const allTrades=await loadTrades(db,userId,accounts.map(a=>a.id));
+ const accountInfo=accounts.map(account=>{
+  const own=stages.filter(st=>st.accountId===account.id),active=own.find(st=>st.endedAt===null);
+  const ledger=active?stageLedger(active,tradesByStage(allTrades.filter(t=>t.accountId===account.id),own).get(active.id)!,withdrawals,day):null;
+  return {accountId:account.id,riskBase:Number(active?.startingBalance??account.initialBalance),balance:ledger?.balance??null,daily:ledger?.daily??null,breached:active?.stage==='breached'};
+ });
+ const session=open.data?toSession(open.data as Record<string,unknown>):null;
+ const status=session?sessionStatus(sessionTrades.filter(t=>t.sessionId===session.id),accounts,normalizeRules(session.rules),new Map(accountInfo.map(i=>[i.accountId,i.riskBase]))):null;
+ return {
+  plan:{rules:normalizeRules(plan.data?.rules),intention:plan.data?.intention||''},
+  session,status,trades:session?sessionTrades.filter(t=>t.sessionId===session.id).sort((a,b)=>chronological(b,a)):[],
+  accountInfo,specs:(specs.data||[]).map(r=>({symbol:r.symbol!,pointValue:r.point_value!,lotStep:r.lot_step!})) as InstrumentSpec[],
+  recent:(recent.data||[]).map(raw=>{const item=toSession(raw as Record<string,unknown>),own=sessionTrades.filter(t=>t.sessionId===item.id),closed=own.filter(t=>t.pnl!==null);
+   return {...item,ideas:new Set(own.map(t=>t.ideaId)).size,netUsd:closed.reduce((total,t)=>total+Number(t.pnl),0)};}),
+ };
+}
+function sessionError(error:{code:string;message:string}|null){
+ if(error?.code==='22023')throw new HttpError(409,error.message);
+ if(error?.code==='P0002')throw new HttpError(404,error.message);
+ check(error);
+}
+export async function startSession(userId:string,raw:unknown){
+ const data=sessionStartSchema.parse(raw),db=await supabaseServer();
+ const result=await db.rpc('start_trading_session',{p_data:{...data,instruments:data.instruments.map(i=>({...i,symbol:i.symbol.toUpperCase()}))} as unknown as Json});
+ sessionError(result.error);return {sessionId:result.data};
+}
+export async function closeSession(userId:string,id:string,raw:unknown){
+ const data=sessionCloseSchema.parse(raw),db=await supabaseServer(),result=await db.rpc('close_trading_session',{p_id:id,p_data:data as unknown as Json});
+ sessionError(result.error);return {sessionId:result.data};
+}
+/** Discard a session started by mistake: only while it has no trades. */
+export async function discardSession(userId:string,id:string){
+ const db=await supabaseServer(),trades=await db.from('trades').select('id').eq('user_id',userId).eq('sessionId',id).limit(1);
+ check(trades.error);if(trades.data?.length)throw new HttpError(409,'This session has trades. Close it instead.');
+ const removed=await db.from('trading_sessions').delete().eq('id',id).eq('user_id',userId).is('ended_at',null).select('id,screenshot_path');
+ check(removed.error);if(!removed.data?.length)throw new HttpError(404,'Open session not found.');
+ return removed.data[0].screenshot_path||'';
+}
+export async function saveTradingPlan(userId:string,raw:unknown){
+ const body=raw as {rules?:unknown;intention?:unknown},rules=sessionRulesSchema.parse(body?.rules),intention=z.string().trim().max(300).default('').parse(body?.intention);
+ const db=await supabaseServer(),result=await db.from('trading_plans').upsert({user_id:userId,rules:rules as unknown as Json,intention,updated_at:new Date().toISOString()});
+ check(result.error);return {rules,intention};
+}
+export async function saveInstrumentSpec(userId:string,raw:unknown){
+ const data=instrumentSpecSchema.parse(raw),symbol=normalizeSymbol(data.symbol);
+ if(!symbol)throw new HttpError(422,'Enter an instrument.');
+ const db=await supabaseServer(),result=await db.from('instrument_specs').upsert({user_id:userId,symbol,point_value:data.pointValue,lot_step:data.lotStep,updated_at:new Date().toISOString()});
+ check(result.error);return {symbol,pointValue:data.pointValue,lotStep:data.lotStep};
 }
 export async function saveInstrument(userId:string,raw:unknown,id?:string){
  const name=z.string().trim().min(1).max(30).parse((raw as {name?:unknown})?.name),db=await supabaseServer();
@@ -378,9 +468,10 @@ export async function saveTradeIdea(userId:string,raw:unknown){
  const {accounts}=await loadAccountsAndGroups(await supabaseServer(),userId);
  if(executions.some(e=>!accounts.some(a=>a.id===e.accountId)))throw new HttpError(404,'Trading account not found.');
  const parsed=executions.map(e=>tradeSchema.parse({...shared,...e}));
- const sharedFields=tradeSchema.omit({accountId:true,riskPercent:true,grossPnl:true,pnl:true,commission:true,notes:true,feelings:true,evidenceUrl:true,additionalEvidenceUrls:true,duration:true,version:true,sequence:true}).parse(shared);
- const perExecution=parsed.map(p=>({accountId:p.accountId,riskPercent:p.riskPercent,grossPnl:p.grossPnl,commission:p.commission,notes:p.notes,feelings:p.feelings,evidenceUrl:p.evidenceUrl,additionalEvidenceUrls:p.additionalEvidenceUrls,duration:p.duration}));
+ const sharedFields={...tradeSchema.omit({accountId:true,riskPercent:true,grossPnl:true,pnl:true,commission:true,notes:true,feelings:true,evidenceUrl:true,additionalEvidenceUrls:true,duration:true,version:true,sequence:true}).parse(shared),...ideaLevelsSchema.parse(shared)};
+ const perExecution=parsed.map((p,i)=>({accountId:p.accountId,riskPercent:p.riskPercent,grossPnl:p.grossPnl,commission:p.commission,notes:p.notes,feelings:p.feelings,evidenceUrl:p.evidenceUrl,additionalEvidenceUrls:p.additionalEvidenceUrls,duration:p.duration,lots:executions[i].lots??null}));
  const db=await supabaseServer(),result=await db.rpc('save_trade_idea',{p_shared:sharedFields as unknown as Json,p_executions:perExecution as unknown as Json});
+ if(result.error?.code==='22023')throw new HttpError(422,result.error.message);
  check(result.error);return (result.data as unknown[]).map(tradeDto);
 }
 export async function linkExecutions(userId:string,raw:unknown){
