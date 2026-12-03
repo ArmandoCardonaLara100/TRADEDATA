@@ -7,6 +7,6 @@ export const GET = (request: Request) => handle(async () => {
   const params = new URL(request.url).searchParams;
   const month = params.get('month') || '';
   if (!calendarMonthBounds(month)) throw new HttpError(422, 'Choose a valid calendar month.');
-  const trades = await listCalendarTrades(user.id, params.get('accountId') || '', month);
+  const trades = await listCalendarTrades(user.id, params, month);
   return Response.json({trades}, {headers: {'Cache-Control': 'private, no-store'}});
 });

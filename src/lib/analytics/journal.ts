@@ -26,15 +26,22 @@ export function calculateWinningRiskReward(
  }
 }
 
+/** Optional overrides for combined (multi-account) analytics; defaults keep workbook parity. */
+export interface AnalyticsOptions {
+ outcome?: (trade: Trade) => Exclude<Outcome,'open'>;
+ realizedR?: (trade: Trade) => number | null;
+}
+
 /** H/I/J use initial capital, not peak equity. See docs/IMPLEMENTATION.md. */
-export function calculateAnalytics(trades: Trade[], account: Pick<TradingAccount,'initialBalance'|'breakEvenBand'|'baselineBreakEven'|'riskMetric'>) {
+export function calculateAnalytics(trades: Trade[], account: Pick<TradingAccount,'initialBalance'|'breakEvenBand'|'baselineBreakEven'|'riskMetric'>, options: AnalyticsOptions = {}) {
  const initial = new D(account.initialBalance);
  if (!initial.isFinite() || initial.lte(0)) throw new Error('Initial balance must be positive.');
  const ordered = [...trades].sort((a,b)=>a.sequence-b.sequence);
  const completed = ordered.filter(t=>t.pnl !== null);
- const wins = completed.filter(t=>classify(t.pnl,account.breakEvenBand)==='win');
- const losses = completed.filter(t=>classify(t.pnl,account.breakEvenBand)==='loss');
- const breakEven = completed.filter(t=>classify(t.pnl,account.breakEvenBand)==='breakeven');
+ const outcomeOf = (t: Trade) => options.outcome ? options.outcome(t) : classify(t.pnl,account.breakEvenBand) as Exclude<Outcome,'open'>;
+ const wins = completed.filter(t=>outcomeOf(t)==='win');
+ const losses = completed.filter(t=>outcomeOf(t)==='loss');
+ const breakEven = completed.filter(t=>outcomeOf(t)==='breakeven');
  const totalOf = (ts: Trade[]) => sum(ts.map(t=>t.pnl!)).toNumber();
  const net = sum(completed.map(t=>t.pnl!));
  const totalGrossResult=sum(completed.map(t=>t.grossPnl??t.pnl!)).toNumber();
@@ -51,11 +58,13 @@ export function calculateAnalytics(trades: Trade[], account: Pick<TradingAccount
  const positive = completed.filter(t=>new D(t.pnl!).gt(0));
  const negative = completed.filter(t=>new D(t.pnl!).lt(0));
  const grossProfit = totalOf(positive), grossLoss = Math.abs(totalOf(negative));
- const realizedR = completed.flatMap(t=>t.riskPercent && new D(t.riskPercent).gt(0) ? [new D(t.pnl!).div(initial.times(t.riskPercent)).toNumber()] : []);
+ const realizedR = options.realizedR
+  ? completed.flatMap(t=>{const r=options.realizedR!(t);return r===null?[]:[r];})
+  : completed.flatMap(t=>t.riskPercent && new D(t.riskPercent).gt(0) ? [new D(t.pnl!).div(initial.times(t.riskPercent)).toNumber()] : []);
  let currentWin=0,currentLoss=0,maxWin=0,maxLoss=0;
  const winStreaks:number[]=[],lossStreaks:number[]=[];
  for(const trade of completed) {
-  const outcome=classify(trade.pnl,account.breakEvenBand);
+  const outcome=outcomeOf(trade);
   if(outcome==='win'){if(currentLoss)lossStreaks.push(currentLoss);currentLoss=0;maxWin=Math.max(maxWin,++currentWin);}
   else if(outcome==='loss'){if(currentWin)winStreaks.push(currentWin);currentWin=0;maxLoss=Math.max(maxLoss,++currentLoss);}
   else {if(currentWin)winStreaks.push(currentWin);if(currentLoss)lossStreaks.push(currentLoss);currentWin=0;currentLoss=0;}
@@ -64,7 +73,7 @@ export function calculateAnalytics(trades: Trade[], account: Pick<TradingAccount
  const grouped = new Map<string,{symbol:string;win:number;loss:number;breakeven:number;net:number;count:number}>();
  const monthly = new Map<string,{month:string;profit:number;loss:number;net:number}>();
  for(const t of completed){
-  const key=t.symbol||'Unspecified',outcome=classify(t.pnl,account.breakEvenBand) as 'win'|'loss'|'breakeven';
+  const key=t.symbol||'Unspecified',outcome=outcomeOf(t);
   const group=grouped.get(key)||{symbol:key,win:0,loss:0,breakeven:0,net:0,count:0};
   group[outcome]++;group.count++;group.net=new D(group.net).plus(t.pnl!).toNumber();grouped.set(key,group);
   if(t.date){const month=t.date.slice(0,7),m=monthly.get(month)||{month,profit:0,loss:0,net:0}; const p=Number(t.pnl);m.profit=new D(m.profit).plus(Math.max(p,0)).toNumber();m.loss=new D(m.loss).plus(Math.min(p,0)).toNumber();m.net=new D(m.net).plus(p).toNumber();monthly.set(month,m);}
@@ -82,7 +91,7 @@ export function calculateAnalytics(trades: Trade[], account: Pick<TradingAccount
   averageDuration:mean(ordered.flatMap(t=>t.duration===null?[]:[t.duration])),
   worksheetRisk:account.riskMetric==='average-win'?(averageWin===null?null:ratio(averageWin,60)):mean(ordered.flatMap(t=>t.rewardRisk===null?[]:[t.rewardRisk])),
   worksheetBreakEvenCount,worksheetBreakEvenAverage:ratio(totalOf(breakEven),worksheetBreakEvenCount),
-  grossProfit,grossLoss,profitFactor:ratio(grossProfit,grossLoss),riskReward:calculateWinningRiskReward(completed,account.initialBalance,account.breakEvenBand),expectancy:ratio(net.toNumber(),completed.length),
+  grossProfit,grossLoss,profitFactor:ratio(grossProfit,grossLoss),riskReward:options.realizedR?mean(wins.flatMap(t=>{const r=options.realizedR!(t);return r===null?[]:[r];})):calculateWinningRiskReward(completed,account.initialBalance,account.breakEvenBand),expectancy:ratio(net.toNumber(),completed.length),
   largestWin:positive.length?Math.max(...positive.map(t=>Number(t.pnl))):null,
   largestLoss:negative.length?Math.min(...negative.map(t=>Number(t.pnl))):null,
   averageR:mean(realizedR),totalR:sum(realizedR).toNumber(),maxDrawdown:maxDrawdown.toNumber(),

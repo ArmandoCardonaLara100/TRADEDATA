@@ -15,6 +15,8 @@ export const accountIdentitySchema=z.object({
 export const accountSchema=accountIdentitySchema.extend({
  accountType:z.enum(['challenge','funded','own_capital','demo']),
  currentPhase:z.number().int().min(1).max(20).nullable().default(null),rules:z.array(accountRuleSchema).max(20).default([]),
+ color:z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+ defaultRiskPercent:z.preprocess(v=>v===''?null:v,decimal(0.00000001,1).nullable()).optional(),
 }).superRefine((account,context)=>{
  if(account.accountType==='challenge'){
   if(!account.rules.length)context.addIssue({code:'custom',path:['rules'],message:'Add at least one challenge phase.'});
@@ -45,3 +47,12 @@ export const scenarioSchema=z.discriminatedUnion('kind',[
 ]);
 export const reviewSubmissionSchema=z.object({reviewText:z.string().trim().min(3,'Write at least 3 characters.').max(1600,'Keep your review under 1,600 characters.')});
 export const reviewModerationSchema=z.object({action:z.enum(['approve','reject'])});
+export const accountGroupSchema=z.object({name:z.string().trim().min(1).max(60),accountIds:z.array(z.uuid()).min(1).max(100)});
+/** One idea: decision fields shared once, money and risk per account execution. */
+export const tradeIdeaSchema=z.object({
+ shared:z.record(z.string(),z.unknown()),
+ executions:z.array(z.object({
+  accountId:z.uuid(),riskPercent:z.unknown().optional(),grossPnl:z.unknown().optional(),commission:z.unknown().optional(),
+  notes:z.unknown().optional(),
+ })).min(1).max(50).refine(list=>new Set(list.map(e=>e.accountId)).size===list.length,'Each account can appear only once.'),
+});

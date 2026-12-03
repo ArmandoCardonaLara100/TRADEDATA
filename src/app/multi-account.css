@@ -1,0 +1,130 @@
+/* Phase 1: multi-account view. Uses the existing design tokens only. */
+:root{--warning:#a66300;--warning-soft:#fff4e0}
+[data-theme=dark]{--warning:#f5b14c;--warning-soft:#2e2414}
+
+/* Topbar scope picker */
+.scope-picker{position:relative;min-width:0}
+.scope-trigger{display:flex;align-items:center;gap:8px;border:1px solid var(--border);background:var(--surface);border-radius:8px;height:35px;padding:0 10px;min-width:0;max-width:260px;font-size:11px;color:var(--text)}
+.scope-trigger:hover:not(:disabled){border-color:var(--border-strong)}
+.scope-trigger-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.scope-popover{position:absolute;top:calc(100% + 8px);right:0;width:380px;max-height:min(640px,calc(100dvh - 100px));display:flex;flex-direction:column;background:var(--surface-raised);border:1px solid var(--border-strong);border-radius:16px;box-shadow:0 24px 80px #0003;z-index:50;overflow:hidden;animation:fade-in .12s ease-out}
+.scope-search{display:flex;align-items:center;gap:9px;margin:14px 14px 10px;padding:0 12px;border:1px solid var(--border-strong);border-radius:9px;background:var(--canvas);color:var(--text-faint)}
+.scope-search input{border:0;background:transparent;color:var(--text);min-height:38px;width:100%;font-size:13px;outline:none}
+.scope-scroll{overflow:auto;padding:0 14px 8px;flex:1}
+.scope-all{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:12px 14px;border:1px solid transparent;border-radius:10px;background:var(--accent-soft)}
+.scope-all strong,.scope-group strong,.scope-account strong{display:block;font-size:13px;font-weight:600}
+.scope-all small,.scope-group small,.scope-account small{display:block;font-size:11px;color:var(--text-faint);margin-top:2px}
+.scope-check{width:18px;height:18px;border-radius:4px;border:1.5px solid var(--border-strong);display:grid;place-items:center;background:var(--surface);color:#fff;flex-shrink:0}
+.scope-all.checked .scope-check{background:var(--accent);border-color:var(--accent)}
+.scope-section{border-top:1px solid var(--border);margin-top:12px;padding-top:12px}
+.scope-caption{font-size:10px;letter-spacing:1.4px;font-weight:650;color:var(--text-faint);text-transform:uppercase;margin:0 2px 8px}
+.scope-group{display:flex;align-items:center;gap:6px;width:100%;border:1px solid var(--border);border-radius:10px;background:transparent;margin-bottom:8px;padding:0 6px 0 0;text-align:left}
+button.scope-group{padding:10px 12px;gap:12px}
+.scope-group.selected{border-color:var(--accent);background:var(--accent-soft)}
+.scope-group-main{display:flex;align-items:center;gap:12px;flex:1;min-width:0;border:0;background:transparent;text-align:left;padding:10px 12px}
+.scope-group-main>span:last-child{min-width:0}.scope-group-main small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.scope-group-badge{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;font-size:12px;font-weight:700;background:var(--accent-soft);color:var(--accent);flex-shrink:0}
+.scope-group-badge.funded{background:var(--warning-soft);color:var(--warning)}
+.scope-account{display:flex;align-items:center;gap:8px;padding:6px 2px;border-radius:8px}
+.scope-account:hover{background:var(--surface-soft)}
+.scope-account-main{display:flex;align-items:center;gap:10px;flex:1;min-width:0;cursor:pointer;padding:4px 6px}
+.scope-account-main input{width:18px;height:18px;accent-color:var(--accent);flex-shrink:0}
+.scope-account-main strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.scope-row-actions{display:flex;opacity:.55}.scope-account:hover .scope-row-actions,.scope-row-actions:focus-within{opacity:1}
+.scope-row-actions .icon-button{width:28px;height:28px}
+.scope-empty{font-size:12px;color:var(--text-faint);padding:8px 4px}
+.scope-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border-top:1px solid var(--border)}
+.scope-footer-links{display:flex;flex-wrap:wrap;gap:4px 14px}
+.scope-footer .text-link{background:none;border:0;padding:0}
+.scope-popover .error-message{margin:0 14px 8px}
+
+/* Shared account markers */
+.account-dot{display:inline-block;width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.account-dots{display:inline-flex;gap:2px;vertical-align:middle}.account-dots .account-dot{width:7px;height:7px}
+.stage-chip{display:inline-flex;align-items:center;font-size:10px;font-weight:650;border-radius:6px;padding:3px 7px;white-space:nowrap;background:var(--surface-soft);color:var(--text-secondary);flex-shrink:0}
+.stage-chip.phase-1{background:var(--accent-soft);color:var(--accent)}
+.stage-chip.phase-2,.stage-chip.phase-3{background:color-mix(in srgb,var(--green) 14%,transparent);color:var(--green)}
+.stage-chip.funded{background:var(--green-soft);color:var(--green)}
+.group-accounts{border:0;padding:0;margin:0;display:flex;flex-direction:column;gap:6px}
+.group-accounts legend{font-size:12px;font-weight:550;color:var(--text-secondary);margin-bottom:8px}
+.group-account{display:flex;align-items:center;gap:10px;font-size:13px;padding:8px 10px;border:1px solid var(--border);border-radius:8px}
+.group-account input{accent-color:var(--accent);width:17px;height:17px}.group-account>span:nth-of-type(1){flex:1}
+
+/* Scope bar */
+.scope-bar{border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);padding:16px 20px;margin-bottom:20px;display:flex;flex-direction:column;gap:12px}
+.scope-bar-accounts,.scope-bar-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.scope-bar-label{font-size:11px;color:var(--text-faint);margin-right:4px}
+.scope-chip{display:inline-flex;align-items:center;gap:7px;font-size:11px;border:1px solid var(--border);border-radius:999px;padding:4px 11px;background:var(--canvas)}
+.scope-chip small{color:var(--text-faint);font-size:10px}
+.scope-bar .text-link{background:none;border:0;padding:0 4px}
+.scope-bar .segmented button{font-size:11px;padding:6px 12px}
+.scope-period{width:auto;min-height:33px;font-size:11px}
+.scope-bar-note{font-size:11px;color:var(--text-secondary);line-height:1.6;margin:0}
+.scope-bar-note.warning,.warning-text{color:var(--warning)}
+p.scope-bar-note:not(.scope-bar p){margin:-8px 0 16px}
+
+/* Overview */
+.closest-card.warning{border-color:color-mix(in srgb,var(--warning) 55%,var(--border));background:color-mix(in srgb,var(--warning-soft) 60%,var(--surface))}
+.closest-card.warning .metric-value{color:var(--warning)}
+.closest-card .metric-value{font-size:21px;overflow-wrap:anywhere}
+.panel-note{font-size:11px;color:var(--text-faint)}
+.breakdown-table td,.breakdown-table th{padding:12px 16px}
+.breakdown-account,.table-account{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.target-progress{display:flex;align-items:center;gap:10px;min-width:180px}
+.target-progress .progress-track{flex:1;margin:0;height:5px;display:block}
+.target-progress .progress-track>span{display:block;height:100%;background:var(--accent);border-radius:10px}
+.target-progress small{font-size:10px;color:var(--text-faint);font-variant-numeric:tabular-nums}
+.multi-curve-chart{height:280px;padding:0 16px 18px 4px}
+.curve-legend{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:10px;color:var(--text-secondary);justify-content:flex-end}
+.curve-legend span{display:inline-flex;align-items:center;gap:5px}.curve-legend i{width:12px;height:2px;border-radius:2px}
+.idea-list{list-style:none;margin:0;padding:0 23px 12px}
+.idea-list li{display:flex;justify-content:space-between;gap:14px;padding:12px 0;border-top:1px solid var(--border)}
+.idea-list li:first-child{border-top:0}
+.idea-list strong{font-size:12px;font-weight:600}.idea-list small{display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:10px;color:var(--text-faint);margin-top:3px}
+.idea-result{text-align:right;flex-shrink:0}.idea-result small{justify-content:flex-end}
+
+/* Journal */
+.idea-row td{background:color-mix(in srgb,var(--accent-soft) 45%,transparent)}
+.execution-row td{background:var(--surface-soft)}
+.execution-row .operation-number{padding-left:28px}
+.idea-toggle{border:0;background:transparent;color:var(--text-secondary);display:inline-grid;place-items:center;width:24px;height:24px;border-radius:6px}
+.idea-toggle:hover{background:var(--surface-soft);color:var(--text)}
+.link-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;max-height:50vh;overflow:auto}
+.link-list li{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:14px;padding:12px 14px;border:1px solid var(--border);border-radius:10px}
+.link-list strong{font-size:13px}.link-list small{display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:11px;color:var(--text-faint);margin-top:3px}
+
+/* Trade dialog: executions per account */
+.execution-section{border:1px solid var(--border);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.execution-heading h3{font-size:13px}.execution-heading p{font-size:11px;margin-top:4px}
+.execution-list{display:flex;flex-direction:column;gap:8px}
+.execution-row-form{border:1px solid var(--border);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:10px}
+.execution-row-form.main{flex-direction:row;align-items:center;justify-content:space-between;background:var(--surface-soft)}
+.execution-row-form.on{border-color:var(--accent)}
+.execution-account{display:flex;align-items:center;gap:9px;font-size:12px;cursor:pointer;min-width:0}
+.execution-account input{accent-color:var(--accent);width:17px;height:17px}
+.execution-account strong{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.execution-inputs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.idea-executions{margin:20px 0}.idea-executions h3{margin-bottom:10px}
+.idea-executions ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.idea-executions li{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:12px;padding:8px 12px;border:1px solid var(--border);border-radius:9px;font-size:12px}
+.idea-executions li.current{border-color:var(--accent)}
+.idea-executions small{color:var(--text-faint)}
+.account-color-field input{width:64px;min-height:38px;padding:3px}
+
+@media(max-width:1020px){.metric-grid .closest-card{grid-column:span 2}}
+@media(max-width:800px){.scope-trigger{max-width:200px}}
+@media(max-width:580px){
+ .scope-trigger{max-width:150px;padding:0 8px;height:33px;font-size:10px}
+ .scope-trigger .account-symbol{display:none}
+ .scope-popover{position:fixed;left:8px;right:8px;top:72px;width:auto;max-height:calc(100dvh - 88px)}
+ .scope-bar{padding:14px}
+ .scope-bar-controls .segmented{flex-wrap:wrap}
+ .metric-grid .closest-card{grid-column:span 2}
+ .execution-inputs{grid-template-columns:1fr 1fr}
+ .execution-inputs .field:first-child{grid-column:span 2}
+ .link-list li,.idea-executions li{grid-template-columns:1fr auto}
+ .link-list li .button{grid-column:span 2}
+ .curve-legend{justify-content:flex-start}
+ .panel-heading:has(.curve-legend){flex-direction:column}
+}
+@media(max-width:430px){.scope-trigger{max-width:118px}}

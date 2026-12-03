@@ -14,6 +14,24 @@ export type Database = {
   }
   public: {
     Tables: {
+      account_groups: {
+        Row: { created_at: string; id: string; name: string; updated_at: string; user_id: string }
+        Insert: { created_at?: string; id?: string; name: string; updated_at?: string; user_id: string }
+        Update: { created_at?: string; id?: string; name?: string; updated_at?: string; user_id?: string }
+        Relationships: []
+      }
+      account_group_members: {
+        Row: { account_id: string; group_id: string; user_id: string }
+        Insert: { account_id: string; group_id: string; user_id: string }
+        Update: { account_id?: string; group_id?: string; user_id?: string }
+        Relationships: []
+      }
+      trade_ideas: {
+        Row: { created_at: string; id: string; updated_at: string; user_id: string }
+        Insert: { created_at?: string; id?: string; updated_at?: string; user_id: string }
+        Update: { created_at?: string; id?: string; updated_at?: string; user_id?: string }
+        Relationships: []
+      }
       account_rules: {
         Row: {
           account_id: string
@@ -100,18 +118,27 @@ export type Database = {
       }
       preferences: {
         Row: {
+          countBy: string
+          scope: string | null
+          units: string
           selectedAccountId: string | null
           theme: string
           updated_at: string
           user_id: string
         }
         Insert: {
+          countBy?: string
+          scope?: string | null
+          units?: string
           selectedAccountId?: string | null
           theme?: string
           updated_at?: string
           user_id: string
         }
         Update: {
+          countBy?: string
+          scope?: string | null
+          units?: string
           selectedAccountId?: string | null
           theme?: string
           updated_at?: string
@@ -325,6 +352,7 @@ export type Database = {
       }
       trades: {
         Row: {
+          ideaId: string
           accountId: string
           additionalEvidencePaths: string[]
           additionalEvidenceUrls: string[]
@@ -356,6 +384,7 @@ export type Database = {
           version: number
         }
         Insert: {
+          ideaId?: string
           accountId: string
           additionalEvidencePaths?: string[]
           additionalEvidenceUrls?: string[]
@@ -387,6 +416,7 @@ export type Database = {
           version?: number
         }
         Update: {
+          ideaId?: string
           accountId?: string
           additionalEvidencePaths?: string[]
           additionalEvidenceUrls?: string[]
@@ -436,6 +466,8 @@ export type Database = {
       }
       trading_accounts: {
         Row: {
+          color: string
+          defaultRiskPercent: number | null
           accountType: string | null
           baselineBreakEven: boolean
           breakEvenBand: number
@@ -452,6 +484,8 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          color?: string
+          defaultRiskPercent?: number | string | null
           accountType?: string | null
           baselineBreakEven?: boolean
           breakEvenBand?: number
@@ -468,6 +502,8 @@ export type Database = {
           user_id: string
         }
         Update: {
+          color?: string
+          defaultRiskPercent?: number | string | null
           accountType?: string | null
           baselineBreakEven?: boolean
           breakEvenBand?: number
@@ -507,6 +543,8 @@ export type Database = {
     Views: {
       account_records: {
         Row: {
+          color: string | null
+          defaultRiskPercent: string | null
           accountType: string | null
           baselineBreakEven: boolean | null
           breakEvenBand: string | null
@@ -523,6 +561,8 @@ export type Database = {
           user_id: string | null
         }
         Insert: {
+          color?: string | null
+          defaultRiskPercent?: never
           accountType?: string | null
           baselineBreakEven?: boolean | null
           breakEvenBand?: never
@@ -539,6 +579,8 @@ export type Database = {
           user_id?: string | null
         }
         Update: {
+          color?: string | null
+          defaultRiskPercent?: never
           accountType?: string | null
           baselineBreakEven?: boolean | null
           breakEvenBand?: never
@@ -615,6 +657,7 @@ export type Database = {
       }
       trade_records: {
         Row: {
+          ideaId: string | null
           accountId: string | null
           additionalEvidencePaths: string[] | null
           additionalEvidenceUrls: string[] | null
@@ -644,6 +687,7 @@ export type Database = {
           version: number | null
         }
         Insert: {
+          ideaId?: string | null
           accountId?: string | null
           additionalEvidencePaths?: string[] | null
           additionalEvidenceUrls?: string[] | null
@@ -673,6 +717,7 @@ export type Database = {
           version?: number | null
         }
         Update: {
+          ideaId?: string | null
           accountId?: string | null
           additionalEvidencePaths?: string[] | null
           additionalEvidenceUrls?: string[] | null
@@ -720,6 +765,13 @@ export type Database = {
       }
     }
     Functions: {
+      link_trade_executions: { Args: { p_trade_ids: string[] }; Returns: string }
+      save_account_group: {
+        Args: { p_account_ids: string[]; p_id?: string; p_name: string }
+        Returns: string
+      }
+      save_trade_idea: { Args: { p_executions: Json; p_shared: Json }; Returns: Json }
+      unlink_trade_execution: { Args: { p_trade_id: string }; Returns: string }
       get_admin_dashboard: {
         Args: {
           p_range?: string

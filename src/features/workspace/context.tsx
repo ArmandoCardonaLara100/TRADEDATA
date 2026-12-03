@@ -1,17 +1,74 @@
 'use client';
-import {createContext,useContext,useState,useRef,useCallback,type ReactNode} from 'react';
+import {createContext,useCallback,useContext,useEffect,useRef,useState,type ReactNode} from 'react';
+import {usePathname} from 'next/navigation';
 import type {getWorkspace} from '@/lib/server/repository';
 import {api,message} from '@/lib/client';
-import {useTheme} from 'next-themes';
-import type {SimulationResult} from '@/types/trading';
+import {accountsScopeKey} from '@/lib/scope';
+import {localTradeDate} from '@/lib/trade-date';
+import type {CountBy,Period,SimulationResult,Units} from '@/types/trading';
 export type WorkspaceData=Awaited<ReturnType<typeof getWorkspace>>;
-type Context=WorkspaceData&{refresh:(id?:string|null)=>Promise<WorkspaceData>;select:(id:string)=>Promise<void>;deleteAccount:(id:string)=>Promise<void>;loading:boolean;error:string;notify:(text:string)=>void;notice:string;lastSimulation:SimulationResult|null;setLastSimulation:(result:SimulationResult)=>void};
+type View={scope?:string;countBy?:CountBy;period?:Period};
+type Context=WorkspaceData&{
+ refresh:(id?:string|null)=>Promise<WorkspaceData>;
+ select:(id:string)=>Promise<void>;
+ setScope:(scope:string)=>Promise<void>;
+ setCountBy:(countBy:CountBy)=>Promise<void>;
+ setUnits:(units:Units)=>void;
+ setPeriod:(period:Period)=>Promise<void>;
+ deleteAccount:(id:string)=>Promise<void>;
+ /** Query string for scoped API calls: scope=…&countBy=… */
+ scopeQuery:string;
+ loading:boolean;error:string;notify:(text:string)=>void;notice:string;
+ lastSimulation:SimulationResult|null;setLastSimulation:(result:SimulationResult)=>void;
+};
 const WorkspaceContext=createContext<Context|null>(null);
+const URL_KEYS=['scope','countBy','period'] as const;
+
+/** Mirror the view in the address bar without a navigation, so links and reloads keep it. */
+function writeUrl(view:{scope:string;countBy:CountBy;period:Period}){
+ const url=new URL(window.location.href);
+ url.searchParams.set('scope',view.scope);
+ url.searchParams.set('countBy',view.countBy);
+ if(view.period==='all')url.searchParams.delete('period');else url.searchParams.set('period',view.period);
+ if(url.href!==window.location.href)window.history.replaceState(window.history.state,'',url);
+}
+
 export function WorkspaceProvider({initial,children}:{initial:WorkspaceData;children:ReactNode}){
- const [data,setData]=useState(initial),[loading,setLoading]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[lastSimulation,setLastSimulation]=useState<SimulationResult|null>(null);const request=useRef(0);const {theme}=useTheme();
- const selected=useRef(initial.account?.id);const refresh=useCallback(async(id?:string|null)=>{const sequence=++request.current,target=id===null?undefined:id||selected.current;setLoading(true);setError('');try{const next=await api<WorkspaceData>(`/api/workspace${target?`?accountId=${target}`:''}`);if(sequence===request.current){setData(next);selected.current=next.account?.id;}return next;}catch(e){if(sequence===request.current)setError(message(e));throw e;}finally{if(sequence===request.current)setLoading(false);}},[]);
- const select=async(id:string)=>{await refresh(id);try{await api('/api/preferences',{method:'PATCH',body:JSON.stringify({theme:theme||'system',accountId:id})});}catch(e){setError(message(e));}};
- const deleteAccount=async(id:string)=>{await api(`/api/accounts/${id}`,{method:'DELETE'});const next=await refresh(null);try{await api('/api/preferences',{method:'PATCH',body:JSON.stringify({theme:theme||'system',accountId:next.account?.id||null})});}catch(e){setError(message(e));}};
- return <WorkspaceContext.Provider value={{...data,refresh,select,deleteAccount,loading,error,notify:setNotice,notice,lastSimulation,setLastSimulation}}>{children}</WorkspaceContext.Provider>;
+ const [data,setData]=useState(initial),[loading,setLoading]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[lastSimulation,setLastSimulation]=useState<SimulationResult|null>(null);
+ const request=useRef(0),view=useRef({scope:initial.scope.key,countBy:initial.countBy,period:initial.period}),pathname=usePathname();
+ const load=useCallback(async(next:View={})=>{
+  const target={...view.current,...next},sequence=++request.current;
+  setLoading(true);setError('');
+  try{
+   const params=new URLSearchParams({scope:target.scope,countBy:target.countBy,period:target.period,today:localTradeDate()});
+   const result=await api<WorkspaceData>(`/api/workspace?${params}`);
+   if(sequence===request.current){
+    setData(result);view.current={scope:result.scope.key,countBy:result.countBy,period:result.period};writeUrl(view.current);
+   }
+   return result;
+  }catch(e){if(sequence===request.current)setError(message(e));throw e;}
+  finally{if(sequence===request.current)setLoading(false);}
+ },[]);
+ const persist=useCallback(async(body:Record<string,unknown>)=>{try{await api('/api/preferences',{method:'PATCH',body:JSON.stringify(body)});}catch(e){setError(message(e));}},[]);
+ // The URL wins over the saved preference on first load (shared or reloaded links).
+ useEffect(()=>{
+  const params=new URLSearchParams(window.location.search),fromUrl:View={};
+  const scope=params.get('scope'),countBy=params.get('countBy'),period=params.get('period');
+  if(scope&&scope!==view.current.scope)fromUrl.scope=scope;
+  if((countBy==='idea'||countBy==='execution')&&countBy!==view.current.countBy)fromUrl.countBy=countBy;
+  if(period&&['month','30d','ytd','all'].includes(period)&&period!==view.current.period)fromUrl.period=period as Period;
+  if(Object.keys(fromUrl).length)void load(fromUrl).catch(()=>{});else writeUrl(view.current);
+ },[load]);
+ // Page links are plain paths; restore the view's query after each navigation.
+ useEffect(()=>{if(!URL_KEYS.every(key=>new URLSearchParams(window.location.search).has(key)||key==='period'))writeUrl(view.current);},[pathname]);
+ const setScope=useCallback(async(scope:string)=>{const next=await load({scope});await persist({scope:next.scope.key});},[load,persist]);
+ const select=useCallback((id:string)=>setScope(accountsScopeKey([id])),[setScope]);
+ const refresh=useCallback(async(id?:string|null)=>id?load({scope:accountsScopeKey([id])}):load(),[load]);
+ const setCountBy=useCallback(async(countBy:CountBy)=>{await load({countBy});await persist({countBy});},[load,persist]);
+ const setPeriod=useCallback(async(period:Period)=>{await load({period});},[load]);
+ const setUnits=useCallback((units:Units)=>{setData(current=>({...current,units}));void persist({units});},[persist]);
+ const deleteAccount=async(id:string)=>{await api(`/api/accounts/${id}`,{method:'DELETE'});const next=await load();await persist({scope:next.scope.key});};
+ const scopeQuery=new URLSearchParams({scope:data.scope.key,countBy:data.countBy}).toString();
+ return <WorkspaceContext.Provider value={{...data,refresh,select,setScope,setCountBy,setUnits,setPeriod,deleteAccount,scopeQuery,loading,error,notify:setNotice,notice,lastSimulation,setLastSimulation}}>{children}</WorkspaceContext.Provider>;
 }
 export function useWorkspace(){const value=useContext(WorkspaceContext);if(!value)throw new Error('Workspace provider is missing.');return value;}
