@@ -17,7 +17,7 @@ import {scopedAnalytics,summarizeScope} from '@/lib/analytics/multi-account';
 import type {Trade,TradingAccount} from '@/types/trading';
 
 const dir=process.env.REHEARSAL_DIR||'',migration=process.env.REHEARSAL_MIGRATION||'20261203120000';
-const TABLES=['profiles','trading_accounts','account_rules','trades','trade_shares','preferences','saved_instruments','strategies','scenarios'];
+const TABLES=['profiles','trading_accounts','account_rules','trade_ideas','trades','trade_shares','preferences','saved_instruments','strategies','scenarios','account_groups','account_group_members'];
 let h:Awaited<ReturnType<typeof createSupabaseHarness>>;
 type Rows=Record<string,unknown>[];
 let before:{trades:Rows;balances:Rows;accounts:Rows;preferences:Rows;shares:Rows};
@@ -60,7 +60,12 @@ describe.skipIf(!dir||!existsSync(dir))('production data rehearsal',()=>{
   await h.migrate(file=>file<migration);
   // Load rows exactly as stored: no triggers, no FK checks.
   await h.db.exec(`set session_replication_role = replica`);
-  for(const table of TABLES)await h.db.query(`insert into public.${table} select * from jsonb_populate_recordset(null::public.${table},$1::jsonb)`,[data[table]]);
+  for(const table of TABLES){
+   // Tables created by a later migration are skipped until they exist.
+   const exists=(await h.db.query<{ok:boolean}>(`select to_regclass('public.${table}') is not null ok`)).rows[0].ok;
+   if(exists)await h.db.query(`insert into public.${table} select * from jsonb_populate_recordset(null::public.${table},$1::jsonb)`,[data[table]]);
+   else expect(JSON.parse(data[table]),`${table} has rows but no table before the migration`).toEqual([]);
+  }
   await h.db.exec(`set session_replication_role = origin`);
   before=await snapshot();
   analyticsBefore=await analyticsByAccount();
@@ -80,7 +85,7 @@ describe.skipIf(!dir||!existsSync(dir))('production data rehearsal',()=>{
  test('every trade, account, balance, preference and share survives unchanged',async()=>{
   expect(await snapshot()).toEqual(before);
  });
- test('each trade is one idea with one execution, owned by the same user',async()=>{
+ test.skipIf(migration!=='20261203120000')('each trade is one idea with one execution, owned by the same user',async()=>{
   const row=(await h.db.query<Record<string,number>>(`select
    (select count(*)::int from public.trade_ideas) ideas,(select count(*)::int from public.trades) trades,
    (select count(*)::int from public.trades where "ideaId" is null) missing,
@@ -88,7 +93,7 @@ describe.skipIf(!dir||!existsSync(dir))('production data rehearsal',()=>{
    (select count(*)::int from public.trades t join public.trade_ideas i on i.id=t."ideaId" where i.user_id<>t.user_id) "crossOwner"`)).rows[0];
   expect(row).toEqual({ideas:before.trades.length,trades:before.trades.length,missing:0,maxPerIdea:1,crossOwner:0});
  });
- test('every account gets a valid color and no default risk',async()=>{
+ test.skipIf(migration!=='20261203120000')('every account gets a valid color and no default risk',async()=>{
   const rows=(await h.db.query<{color:string;defaultRiskPercent:string|null}>('select color,"defaultRiskPercent" from public.account_records')).rows;
   expect(rows.every(r=>/^#[0-9a-f]{6}$/i.test(r.color)&&r.defaultRiskPercent===null)).toBe(true);
  });
@@ -107,6 +112,19 @@ describe.skipIf(!dir||!existsSync(dir))('production data rehearsal',()=>{
    expect(summary.units).toBe(closed.length); // no ideas are linked yet
    expect(summary.net.usd).toBeCloseTo(closed.reduce((s,t)=>s+Number(t.pnl),0),6);
   }
+ });
+ test.skipIf(migration!=='20261204120000')('each challenge or funded account gets one active stage that holds all its trades',async()=>{
+  const row=(await h.db.query<Record<string,number>>(`select
+   (select count(*)::int from public.trading_accounts a where exists(select 1 from public.account_rules r where r.account_id=a.id and (
+     (a."accountType"='challenge' and r.rule_kind='challenge_phase' and r.phase_number=a."currentPhase") or (a."accountType"='funded' and r.rule_kind='funded')))) eligible,
+   (select count(*)::int from public.account_stages) stages,
+   (select count(*)::int from public.account_stages where ended_at is null) active,
+   (select count(*)::int from public.account_stages s join public.trading_accounts a on a.id=s.account_id where s.starting_balance<>a."initialBalance") "wrongBalance",
+   (select count(*)::int from public.trades t join public.account_stages s on s.account_id=t."accountId" where t.date is not null and t.date::timestamp < s.started_at) "tradesBefore",
+   (select count(*)::int from public.account_stages s join public.trading_accounts a on a.id=s.account_id where
+     (a."accountType"='funded' and s.stage<>'funded') or (a."accountType"='challenge' and s.stage<>'phase_'||a."currentPhase")) "wrongStage"`)).rows[0];
+  console.info(`Rehearsal: ${row.stages} stages created for ${row.eligible} challenge/funded accounts`);
+  expect(row).toEqual({eligible:row.stages,stages:row.stages,active:row.stages,wrongBalance:0,tradesBefore:0,wrongStage:0});
  });
  test('existing write paths still work on real accounts',async()=>{
   const owner=before.accounts[0] as {id:string;user_id:string};

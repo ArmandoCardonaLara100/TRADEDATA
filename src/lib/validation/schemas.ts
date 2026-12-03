@@ -56,3 +56,17 @@ export const tradeIdeaSchema=z.object({
   notes:z.unknown().optional(),
  })).min(1).max(50).refine(list=>new Set(list.map(e=>e.accountId)).size===list.length,'Each account can appear only once.'),
 });
+const wallClock=z.string().trim().regex(/^\d{4}-\d{2}-\d{2}[ T]([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/,'Use a date and time.').transform(v=>v.replace('T',' '));
+const optionalPct=z.preprocess(v=>v===''||v===undefined?null:v,decimal(0.00000001,100).nullable());
+/** Rules and start of an account stage (phase 1, phase 2, funded, breached). */
+export const stageSchema=z.object({
+ stage:z.string().regex(/^(phase_([1-9]|1[0-9]|20)|funded|breached)$/).optional(),
+ startedAt:wallClock,startingBalance:decimal(0.01,1e12),
+ profitTargetPct:optionalPct,maxLossPct:decimal(0.00000001,100),dailyLossPct:optionalPct,
+ drawdownType:z.enum(['static','trailing']).default('static'),profitSplitPct:optionalPct,
+ templateId:z.preprocess(v=>v===''?null:v,z.string().regex(/^[a-z0-9-]{2,60}$/).nullable()).optional(),note:z.string().trim().max(500).default(''),
+}).refine(s=>s.dailyLossPct===null||Number(s.dailyLossPct)<=Number(s.maxLossPct),{path:['dailyLossPct'],message:'Daily loss cannot exceed the maximum loss limit.'});
+export const withdrawalSchema=z.object({
+ withdrawnAt:wallClock,grossProfitWithdrawn:decimal(0.01,1e12),amountReceived:decimal(0,1e12),
+ resetsBalance:z.boolean().default(false),note:z.string().trim().max(500).default(''),
+});

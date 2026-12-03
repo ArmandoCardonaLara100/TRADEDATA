@@ -1,6 +1,7 @@
 import {D,mean,sum} from '../calculations/decimal';
 import {calculateAnalytics,classify} from './journal';
-import type {CountBy,Outcome,Period,Trade,TradingAccount} from '@/types/trading';
+import type {AccountRule,AccountStage,CountBy,Outcome,Period,Trade,TradingAccount,Withdrawal} from '@/types/trading';
+import {stageLedger,tradesByStage} from './stages';
 
 /**
  * Multi-account analytics.
@@ -108,9 +109,14 @@ export function summarizeScope(trades:Trade[],accounts:AccountLike[],countBy:Cou
 }
 export type ScopeSummary=ReturnType<typeof summarizeScope>;
 
-export const activeRule=(account:Pick<TradingAccount,'accountType'|'currentPhase'|'rules'>)=>account.accountType==='challenge'
- ?account.rules.find(rule=>rule.phaseNumber===account.currentPhase)||null
- :account.accountType==='funded'?account.rules.find(rule=>rule.phaseNumber===null)||null:null;
+/** Rules in force: the active stage's when the account tracks stages, else the configured ones. */
+export const activeRule=(account:Pick<TradingAccount,'accountType'|'currentPhase'|'rules'>&{activeStage?:AccountStage|null}):AccountRule|null=>{
+ const stage=account.activeStage;
+ if(stage)return stage.stage==='breached'?null:{phaseNumber:stage.stage.startsWith('phase_')?Number(stage.stage.slice(6)):null,profitTarget:stage.profitTargetPct??'',maxLossLimit:stage.maxLossPct,dailyLossLimit:stage.dailyLossPct??stage.maxLossPct,drawdownType:stage.drawdownType};
+ return account.accountType==='challenge'
+  ?account.rules.find(rule=>rule.phaseNumber===account.currentPhase)||null
+  :account.accountType==='funded'?account.rules.find(rule=>rule.phaseNumber===null)||null:null;
+};
 
 /**
  * Distance to the account's max-loss floor. Static: starting balance - limit.
@@ -135,21 +141,29 @@ export function lossRoom(trades:Trade[],account:Pick<TradingAccount,'initialBala
  * Per-account row. `trades` drive ops, win rate and result (they may be
  * period-filtered); `lifetime` drives balance, target progress and loss room.
  */
-export function accountBreakdown(trades:Trade[],account:TradingAccount,lifetime:Trade[]=trades){
+export function accountBreakdown(trades:Trade[],account:TradingAccount,lifetime:Trade[]=trades,stageData?:{stages:AccountStage[];withdrawals:Withdrawal[];today?:string}){
  const own=trades.filter(t=>t.accountId===account.id),closed=own.filter(t=>t.pnl!==null);
  const ownLifetime=lifetime.filter(t=>t.accountId===account.id),lifetimeNet=sum(ownLifetime.filter(t=>t.pnl!==null).map(t=>t.pnl!));
  const outcomes=closed.map(t=>classify(t.pnl,account.breakEvenBand)),wins=outcomes.filter(o=>o==='win').length,losses=outcomes.filter(o=>o==='loss').length;
  const net=sum(closed.map(t=>t.pnl!)),initial=new D(account.initialBalance),netPct=net.div(initial).times(100).toNumber();
  const rs=closed.flatMap(t=>{const r=executionR(t,account);return r===null?[]:[r];});
- const rule=activeRule(account),target=rule?Number(rule.profitTarget):null;
- return {
+ const rule=activeRule(account),target=rule?.profitTarget?Number(rule.profitTarget):null;
+ const row={
   accountId:account.id,ops:closed.length,open:own.length-closed.length,
   winRate:wins+losses?wins/(wins+losses):null,
   net:{usd:net.toNumber(),pct:netPct,r:rs.length?sum(rs).toNumber():null},
   balance:initial.plus(lifetimeNet).toNumber(),
-  target:target===null?null:{targetPct:target,progressPct:Math.max(0,Math.min(100,target>0?lifetimeNet.div(initial).times(100).toNumber()/target*100:0)),reachedPct:lifetimeNet.div(initial).times(100).toNumber()},
+  target:target===null||!rule?.profitTarget?null:{targetPct:target,progressPct:Math.max(0,Math.min(100,target>0?lifetimeNet.div(initial).times(100).toNumber()/target*100:0)),reachedPct:lifetimeNet.div(initial).times(100).toNumber()},
   loss:lossRoom(ownLifetime,account),
+  withdrawn:null as number|null,
  };
+ // With stages, balance, target and limits belong to the active stage.
+ const stages=stageData?.stages.filter(st=>st.accountId===account.id)||[],active=stages.find(st=>st.endedAt===null);
+ if(!active)return row;
+ const ledger=stageLedger(active,tradesByStage(ownLifetime,stages).get(active.id)!,stageData!.withdrawals,stageData!.today);
+ const withdrawals=stageData!.withdrawals.filter(w=>w.accountId===account.id);
+ return {...row,balance:ledger.balance,target:ledger.target,loss:active.stage==='breached'?null:ledger.loss,
+  withdrawn:withdrawals.length?withdrawals.reduce((total,w)=>total+Number(w.amountReceived),0):null};
 }
 export type AccountBreakdown=ReturnType<typeof accountBreakdown>;
 

@@ -128,3 +128,50 @@ p.scope-bar-note:not(.scope-bar p){margin:-8px 0 16px}
  .panel-heading:has(.curve-legend){flex-direction:column}
 }
 @media(max-width:430px){.scope-trigger{max-width:118px}}
+
+/* Phase 2: account stages and withdrawals */
+.page-tabs{margin-bottom:22px}.page-tabs button{font-size:12px;padding:7px 14px}
+.stages-account-picker{display:inline-flex;align-items:center;gap:10px;font-size:12px;color:var(--text-secondary);margin-bottom:18px}
+.stages-account-picker select{min-width:220px}
+.stages-heading h1{font-size:34px;letter-spacing:-1.2px}
+.button.danger-outline{color:var(--red);border-color:color-mix(in srgb,var(--red) 45%,var(--border))}
+.button.danger-outline:hover:not(:disabled){border-color:var(--red);color:var(--red)}
+.stage-stepper{list-style:none;margin:0 0 18px;padding:18px 22px;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface)}
+.stage-stepper li{display:flex;align-items:center;gap:12px;min-width:0;color:var(--text-faint)}
+.stage-stepper strong{display:block;font-size:13px;color:var(--text-secondary);font-weight:600}
+.stage-stepper small{display:block;font-size:11px;color:var(--text-faint);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stage-step-index{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;flex-shrink:0;background:var(--surface-soft);border:1px solid var(--border);font-size:12px;font-weight:650;color:var(--text-faint)}
+.stage-stepper li.done .stage-step-index{background:var(--green);border-color:var(--green);color:#fff}
+.stage-stepper li.current .stage-step-index{background:var(--accent);border-color:var(--accent);color:#fff}
+.stage-stepper li.current strong,.stage-stepper li.done strong{color:var(--text)}
+.stage-stepper li.breached .stage-step-index{background:var(--red);border-color:var(--red)}
+.stage-banner{border:1px solid color-mix(in srgb,var(--green) 45%,var(--border));background:var(--green-soft);color:var(--text);border-radius:12px;padding:13px 18px;font-size:13px;margin:0 0 18px}
+.stage-banner.danger{border-color:color-mix(in srgb,var(--red) 45%,var(--border));background:var(--red-soft)}
+.stages-layout{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr);gap:20px;align-items:start}
+.stages-main{display:flex;flex-direction:column;gap:20px;min-width:0}
+.stages-side{display:flex;flex-direction:column;gap:20px;min-width:0}
+.stages-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px}
+.stage-chart{height:260px;padding:0 12px 16px 4px}
+.stage-history{list-style:none;margin:0;padding:0 23px 14px}
+.stage-history li{display:grid;grid-template-columns:auto 1fr auto auto;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--border);font-size:13px}
+.stage-history li:first-child{border-top:0}
+.stage-history i{width:8px;height:8px;border-radius:50%}
+.stage-history time{font-size:11px;color:var(--text-faint);white-space:nowrap}
+.stage-history .icon-button{width:28px;height:28px}
+.stage-form-panel{border-color:color-mix(in srgb,var(--accent) 45%,var(--border))}
+.stage-form-panel .panel-body{padding-top:4px}
+.stage-form-intro{font-size:12px;line-height:1.6;margin:0}
+.stage-form .form-grid{gap:14px}
+.stage-reset{align-items:flex-start;border:1px solid var(--border);border-radius:9px;padding:11px 12px}
+.stage-reset strong{display:block;font-size:12px;color:var(--text);font-weight:550}.stage-reset small{display:block;font-size:11px;color:var(--text-faint);margin-top:2px}
+.stage-rules .panel-heading .text-link{background:none;border:0;padding:0}
+.stage-chip.breached{background:var(--red-soft);color:var(--red)}
+@media(max-width:1020px){.stages-layout{grid-template-columns:1fr}.stages-side{order:-1}}
+@media(max-width:580px){
+ .stages-heading h1{font-size:27px}
+ .stages-cards{grid-template-columns:1fr 1fr}.stages-cards .metric:first-child{grid-column:span 2}
+ .stage-stepper{grid-template-columns:1fr 1fr;padding:14px}
+ .stages-account-picker{display:flex;flex-direction:column;align-items:stretch}.stages-account-picker select{min-width:0;width:100%}
+ .stage-history li{grid-template-columns:auto 1fr auto;font-size:12px}.stage-history time{grid-column:2}
+ .stage-form .form-grid{grid-template-columns:1fr 1fr}
+}
