@@ -12,7 +12,7 @@ import {addDays,currenciesFor,localParts,newsHistory,newsWindowHits,nextHighImpa
 import {ensureCalendar,readEvents} from './economic-calendar';
 import {buildUnits} from '../analytics/multi-account';
 import {accountSchema,accountIdentitySchema,accountGroupSchema,stageSchema,withdrawalSchema,ideaLevelsSchema,sessionStartSchema,sessionCloseSchema,sessionRulesSchema,instrumentSpecSchema,tradeSchema,tradeIdeaSchema,scenarioSchema,reviewSubmissionSchema,reviewModerationSchema} from '../validation/schemas';
-import type {AccountGroup,AccountRule,AccountStage,AccountType,CountBy,FirmTemplate,InstrumentSpec,Market,TradingSession,Withdrawal,DrawdownType,Period,SavedInstrument,SavedStrategy,Trade,TradingAccount,Units} from '@/types/trading';
+import type {AccountGroup,AccountRule,AccountStage,AccountType,AppNotification,CountBy,FirmTemplate,InstrumentSpec,Market,NotificationKind,NotificationPreference,NotificationType,TradingSession,Withdrawal,DrawdownType,Period,SavedInstrument,SavedStrategy,Trade,TradingAccount,Units} from '@/types/trading';
 import type {Json} from '../supabase/types';
 import type {parseWorkbook} from '../import/workbook';
 import type {ReviewSubmission,ReviewWorkspace,ReviewStatus} from '@/types/reviews';
@@ -304,6 +304,59 @@ export async function saveInstrumentSpec(userId:string,raw:unknown){
  if(!symbol)throw new HttpError(422,'Enter an instrument.');
  const db=await supabaseServer(),result=await db.from('instrument_specs').upsert({user_id:userId,symbol,point_value:data.pointValue,lot_step:data.lotStep,updated_at:new Date().toISOString()});
  check(result.error);return {symbol,pointValue:data.pointValue,lotStep:data.lotStep};
+}
+const NOTIFICATION_KINDS:NotificationKind[]=['journal','weekly_recap','premarket','news','risk','friend_request','friend_activity','platform'];
+const DEFAULT_TIMES:Partial<Record<NotificationKind,string>>={weekly_recap:'16:00',premarket:'06:30'};
+const TAB_TYPES:Record<string,NotificationType[]>={friends:['friend_request','friend_activity'],reminders:['reminder','news_alert','risk_alert'],platform:['platform']};
+export async function listNotifications(userId:string,params:URLSearchParams){
+ const db=await supabaseServer(),tab=params.get('tab')||'all',limit=Math.min(50,Math.max(1,Number(params.get('limit'))||30));
+ let query=db.from('notifications').select('*').eq('user_id',userId).order('created_at',{ascending:false}).limit(limit);
+ if(TAB_TYPES[tab])query=query.in('type',TAB_TYPES[tab]);
+ const [items,unread]=await Promise.all([query,db.from('notifications').select('id',{count:'exact',head:true}).eq('user_id',userId).is('read_at',null)]);
+ check(items.error);check(unread.error);
+ return {items:(items.data||[]).map((n):AppNotification=>({id:n.id,type:n.type as NotificationType,payload:(n.payload||{}) as Record<string,unknown>,link:n.link,readAt:n.read_at,createdAt:n.created_at})),unread:unread.count||0};
+}
+export async function unreadNotifications(userId:string){
+ const db=await supabaseServer(),{count,error}=await db.from('notifications').select('id',{count:'exact',head:true}).eq('user_id',userId).is('read_at',null);
+ check(error);return {unread:count||0};
+}
+export async function markNotificationsRead(userId:string,raw:unknown){
+ const {ids}=z.object({ids:z.array(z.uuid()).max(100).nullable().default(null)}).parse(raw??{}),db=await supabaseServer();
+ const result=await db.rpc('mark_notifications_read',ids?{p_ids:ids}:{});check(result.error);return {updated:result.data};
+}
+export async function removeNotification(userId:string,id:string){
+ const db=await supabaseServer(),{error}=await db.from('notifications').delete().eq('id',id).eq('user_id',userId);check(error);
+}
+export async function getNotificationPreferences(userId:string):Promise<NotificationPreference[]>{
+ const db=await supabaseServer(),{data,error}=await db.from('notification_preferences').select('*').eq('user_id',userId);check(error);
+ return NOTIFICATION_KINDS.map(kind=>{const row=(data||[]).find(r=>r.kind===kind);
+  return {kind,enabled:row?row.enabled:kind!=='friend_activity',time:row?.time??DEFAULT_TIMES[kind]??null,channels:(row?.channels||['in_app']) as NotificationPreference['channels']};});
+}
+export async function saveNotificationPreferences(userId:string,raw:unknown){
+ const items=z.array(z.object({kind:z.enum(NOTIFICATION_KINDS as [NotificationKind,...NotificationKind[]]),enabled:z.boolean(),
+  time:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().default(null),channels:z.array(z.enum(['in_app','email','browser_push'])).max(3).default(['in_app'])})).max(20).parse(raw);
+ const db=await supabaseServer(),now=new Date().toISOString();
+ const result=await db.from('notification_preferences').upsert(items.map(i=>({user_id:userId,kind:i.kind,enabled:i.enabled,time:i.time,channels:i.channels.includes('in_app')?i.channels:['in_app',...i.channels],updated_at:now})));
+ check(result.error);return getNotificationPreferences(userId);
+}
+/**
+ * After trades change: alert once per stage when 70% (and 90%) of the max
+ * loss is used, and once per day when 70% of the daily limit is used.
+ */
+export async function checkRiskAlerts(userId:string,accountIds:string[],today?:string|null){
+ if(!accountIds.length)return;
+ const db=await supabaseServer(),day=validDay(today),{accounts,stages,withdrawals}=await loadAccountsAndGroups(db,userId);
+ const trades=await loadTrades(db,userId,accountIds);
+ for(const account of accounts.filter(a=>accountIds.includes(a.id))){
+  const own=stages.filter(st=>st.accountId===account.id),active=own.find(st=>st.endedAt===null);
+  if(!active||active.stage==='breached')continue;
+  const ledger=stageLedger(active,tradesByStage(trades.filter(t=>t.accountId===account.id),own).get(active.id)!,withdrawals,day);
+  const alerts:{level:string;payload:Record<string,unknown>}[]=[];
+  for(const level of [90,70])if(ledger.loss.usedPct>=level){alerts.push({level:`${active.id}:max:${level}`,payload:{accountId:account.id,accountName:account.name,limit:'max',usedPct:Math.round(ledger.loss.usedPct),room:ledger.loss.room.toFixed(2)}});break;}
+  if(ledger.daily&&ledger.daily.limit>0){const used=Math.max(0,-ledger.daily.todayNet)/ledger.daily.limit*100;
+   if(used>=70)alerts.push({level:`${active.id}:daily:${day}`,payload:{accountId:account.id,accountName:account.name,limit:'daily',usedPct:Math.round(used),room:Math.max(0,ledger.daily.room).toFixed(2)}});}
+  for(const alert of alerts){const result=await db.rpc('create_own_risk_alert',{p_payload:alert.payload as unknown as Json,p_dedupe:alert.level});if(result.error)console.error('Risk alert failed:',result.error.code);}
+ }
 }
 export async function saveInstrument(userId:string,raw:unknown,id?:string){
  const name=z.string().trim().min(1).max(30).parse((raw as {name?:unknown})?.name),db=await supabaseServer();
