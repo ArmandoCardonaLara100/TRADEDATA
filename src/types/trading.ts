@@ -74,3 +74,7 @@ export interface TradingSession {
  instruments:SessionInstrument[];accounts:{accountId:string;riskPct:string|null}[];
 }
 export interface InstrumentSpec {symbol:string;pointValue:string;lotStep:string}
+export type NotificationType='friend_request'|'friend_activity'|'reminder'|'news_alert'|'risk_alert'|'platform';
+export interface AppNotification {id:string;type:NotificationType;payload:Record<string,unknown>;link:string;readAt:string|null;createdAt:string}
+export type NotificationKind='journal'|'weekly_recap'|'premarket'|'news'|'risk'|'friend_request'|'friend_activity'|'platform';
+export interface NotificationPreference {kind:NotificationKind;enabled:boolean;time:string|null;channels:('in_app'|'email'|'browser_push')[]}

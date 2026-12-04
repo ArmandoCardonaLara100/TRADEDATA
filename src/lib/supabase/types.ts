@@ -14,6 +14,18 @@ export type Database = {
   }
   public: {
     Tables: {
+      notifications: {
+        Row: { created_at: string; dedupe_key: string | null; id: string; link: string; payload: Json; read_at: string | null; type: string; user_id: string }
+        Insert: { dedupe_key?: string | null; link?: string; payload?: Json; type: string; user_id: string }
+        Update: { read_at?: string | null }
+        Relationships: []
+      }
+      notification_preferences: {
+        Row: { channels: string[]; enabled: boolean; kind: string; time: string | null; updated_at: string; user_id: string }
+        Insert: { channels?: string[]; enabled: boolean; kind: string; time?: string | null; updated_at?: string; user_id: string }
+        Update: { channels?: string[]; enabled?: boolean; time?: string | null; updated_at?: string }
+        Relationships: []
+      }
       economic_events: {
         Row: { actual: string | null; country: string; currency: string; direction: string | null; event: string; forecast: string | null; id: string; impact: string; previous: string | null; provider: string; starts_at: string; unit: string | null; updated_at: string }
         Insert: { actual?: string | null; country?: string; currency?: string; direction?: string | null; event: string; forecast?: string | null; id: string; impact: string; previous?: string | null; provider: string; starts_at: string; unit?: string | null; updated_at?: string }
@@ -852,6 +864,8 @@ export type Database = {
       }
     }
     Functions: {
+      create_own_risk_alert: { Args: { p_dedupe: string; p_payload: Json }; Returns: boolean }
+      mark_notifications_read: { Args: { p_ids?: string[] }; Returns: number }
       close_trading_session: { Args: { p_data: Json; p_id: string }; Returns: string }
       set_session_screenshot: { Args: { p_id: string; p_path: string }; Returns: string }
       start_trading_session: { Args: { p_data: Json }; Returns: string }
