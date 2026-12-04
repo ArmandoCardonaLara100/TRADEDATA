@@ -142,7 +142,7 @@ export async function getWorkspace(userId:string,options:WorkspaceOptions={}){
  const accountStagesList=scoped.length===1?stages.filter(st=>st.accountId===scoped[0].id):[];
  const selectedStage=accountStagesList.find(st=>st.id===options.stage)??null;
  const base={accounts,groups,scope,countBy,units,period,instruments,strategies,theme:preference?.theme||'system',account,scopedAccounts:scoped,mixedCurrency:new Set(scoped.map(a=>a.currency)).size>1,
-  stages:accountStagesList,stage:selectedStage?.id??null,openSession,timezone:validTimeZone(preference?.timezone)?preference!.timezone:'UTC'};
+  stages:accountStagesList,stage:selectedStage?.id??null,openSession,pendingFriends:await pendingFriendRequests(),timezone:validTimeZone(preference?.timezone)?preference!.timezone:'UTC'};
  if(!account)return {...base,analytics:null,overview:null,recent:[] as Trade[]};
  const today=validDay(options.today),lifetime=await loadTrades(db,userId,scope.accountIds),bounds=periodBounds(period,today);
  let trades=lifetime.filter(t=>inPeriod(t,bounds));
@@ -357,6 +357,51 @@ export async function checkRiskAlerts(userId:string,accountIds:string[],today?:s
    if(used>=70)alerts.push({level:`${active.id}:daily:${day}`,payload:{accountId:account.id,accountName:account.name,limit:'daily',usedPct:Math.round(used),room:Math.max(0,ledger.daily.room).toFixed(2)}});}
   for(const alert of alerts){const result=await db.rpc('create_own_risk_alert',{p_payload:alert.payload as unknown as Json,p_dedupe:alert.level});if(result.error)console.error('Risk alert failed:',result.error.code);}
  }
+}
+function friendError(error:{code:string;message:string}|null){
+ if(error?.code==='P0002')throw new HttpError(404,error.message);
+ if(error?.code==='22023')throw new HttpError(422,error.message);
+ if(error?.code==='23505')throw new HttpError(409,error.message);
+ if(error?.code==='54000')throw new HttpError(429,error.message);
+ check(error);
+}
+async function rpc<T>(name:string,args:Record<string,unknown>={}):Promise<T>{
+ const db=await supabaseServer(),result=await (db.rpc as unknown as (n:string,a:Record<string,unknown>)=>Promise<{data:unknown;error:{code:string;message:string}|null}>)(name,args);
+ friendError(result.error);return result.data as T;
+}
+export const friendsOverview=()=>rpc<Record<string,unknown>>('friends_overview');
+export async function pendingFriendRequests(){try{return await rpc<number>('pending_friend_requests');}catch{return 0;}}
+/** Accepts "@user", "user", an invite code or a full invite link. */
+export async function sendFriendRequest(raw:unknown){
+ let handle=z.object({handle:z.string().trim().min(1).max(300)}).parse(raw).handle;
+ try{const url=new URL(handle);handle=url.searchParams.get('invite')||handle;}catch{/* Not a link. */}
+ return {id:await rpc<string>('send_friend_request',{p_handle:handle.slice(0,60)})};
+}
+export async function respondFriend(id:string,raw:unknown){
+ const {action}=z.object({action:z.enum(['accept','decline','cancel','remove','block'])}).parse(raw);
+ return {action:await rpc<string>('respond_friend',{p_id:id,p_action:action})};
+}
+export async function setFriendPermissions(friendId:string,raw:unknown){
+ const data=z.object({journal:z.boolean(),statistics:z.boolean(),accounts:z.boolean(),calendar:z.boolean(),premarkets:z.boolean(),showAmounts:z.boolean()}).partial().parse(raw);
+ await rpc('set_friend_permissions',{p_friend:friendId,p_data:data});return {ok:true};
+}
+export async function setUsername(raw:unknown){return {username:await rpc<string>('set_username',{p_username:z.object({username:z.string().max(40)}).parse(raw).username})};}
+export async function friendFeed(params:URLSearchParams){
+ const kind=['premarket','trade','recap'].includes(params.get('kind')||'')?params.get('kind'):null,before=params.get('before');
+ return {posts:await rpc<unknown[]>('friend_feed',{p_kind:kind,p_before:before&&!Number.isNaN(Date.parse(before))?before:null,p_limit:20})};
+}
+export async function reactToPost(postId:string,raw:unknown){
+ const {action,body}=z.object({action:z.enum(['like','unlike','save','unsave','comment']),body:z.string().max(1000).optional()}).parse(raw);
+ await rpc('react_to_post',{p_post:postId,p_action:action,p_body:body??null});return {ok:true};
+}
+export async function deletePost(postId:string){await rpc('delete_post',{p_post:postId});}
+export async function deleteComment(commentId:string){await rpc('delete_comment',{p_comment:commentId});}
+export async function shareToFeed(raw:unknown){
+ const data=z.discriminatedUnion('type',[z.object({type:z.literal('trade'),ideaId:z.uuid()}),z.object({type:z.literal('recap'),weekStart:z.iso.date(),note:z.string().max(600).default('')})]).parse(raw);
+ return {postId:data.type==='trade'?await rpc<string>('share_trade_idea',{p_idea:data.ideaId}):await rpc<string>('share_weekly_recap',{p_week_start:data.weekStart,p_note:data.note})};
+}
+export async function friendProfile(friendId:string,month?:string|null){
+ return rpc<Record<string,unknown>>('friend_profile',{p_friend:friendId,p_month:month&&/^\d{4}-\d{2}(-\d{2})?$/.test(month)?(month.length===7?`${month}-01`:month):null});
 }
 export async function saveInstrument(userId:string,raw:unknown,id?:string){
  const name=z.string().trim().min(1).max(30).parse((raw as {name?:unknown})?.name),db=await supabaseServer();

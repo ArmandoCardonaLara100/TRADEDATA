@@ -24,7 +24,9 @@ export function describe(n:AppNotification,t:Translate){
    return {icon:'P',text:t('notify.premarket'),action:t('notify.premarketAction')};
   case 'news_alert':return {icon:'!',text:fill(t('notify.news'),{event:str(p.event),currency:str(p.currency)}),action:t('notify.newsAction'),tone:'warning'};
   case 'risk_alert':return {icon:'%',text:fill(t(p.limit==='daily'?'notify.riskDaily':'notify.riskMax'),{account:str(p.accountName),pct:str(p.usedPct),room:money(Number(p.room||0))}),action:t('notify.riskAction'),tone:'danger'};
-  case 'friend_request':return {icon:initials(name),text:fill(t('notify.friendRequest'),{name}),action:'',request:str(p.friendshipId)};
+  case 'friend_request':
+   if(p.kind==='accepted')return {icon:initials(name),text:fill(t('notify.friendAccepted'),{name}),action:t('notify.friendAcceptedAction')};
+   return {icon:initials(name),text:fill(t('notify.friendRequest'),{name}),action:'',request:str(p.friendshipId)};
   case 'friend_activity':
    if(p.kind==='accepted')return {icon:initials(name),text:fill(t('notify.friendAccepted'),{name}),action:t('notify.friendAcceptedAction')};
    if(p.kind==='comment')return {icon:initials(name),text:fill(t('notify.friendComment'),{name,text:str(p.text).slice(0,120)}),action:t('notify.friendAction')};

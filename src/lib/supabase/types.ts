@@ -864,6 +864,19 @@ export type Database = {
       }
     }
     Functions: {
+      pending_friend_requests: { Args: never; Returns: number }
+      set_username: { Args: { p_username: string }; Returns: string }
+      send_friend_request: { Args: { p_handle: string }; Returns: string }
+      respond_friend: { Args: { p_id: string; p_action: string }; Returns: string }
+      set_friend_permissions: { Args: { p_friend: string; p_data: Json }; Returns: undefined }
+      friends_overview: { Args: never; Returns: Json }
+      share_trade_idea: { Args: { p_idea: string }; Returns: string }
+      share_weekly_recap: { Args: { p_week_start: string; p_note?: string }; Returns: string }
+      delete_post: { Args: { p_post: string }; Returns: undefined }
+      friend_feed: { Args: { p_kind?: string; p_before?: string; p_limit?: number }; Returns: Json }
+      react_to_post: { Args: { p_post: string; p_action: string; p_body?: string }; Returns: undefined }
+      delete_comment: { Args: { p_comment: string }; Returns: undefined }
+      friend_profile: { Args: { p_friend: string; p_month?: string }; Returns: Json }
       create_own_risk_alert: { Args: { p_dedupe: string; p_payload: Json }; Returns: boolean }
       mark_notifications_read: { Args: { p_ids?: string[] }; Returns: number }
       close_trading_session: { Args: { p_data: Json; p_id: string }; Returns: string }
