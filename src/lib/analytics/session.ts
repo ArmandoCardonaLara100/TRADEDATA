@@ -78,7 +78,7 @@ export function resultAmount(result:SessionResult,lots:number,entry:number,stop:
  return new D(lots).times(new D(target).minus(entry).abs()).times(pointValue).toNumber();
 }
 
-export type RuleViolation={rule:'maxTrades'|'stopAfterLosses'|'allowedSetups'|'riskPct';detail:string};
+export type RuleViolation={rule:'maxTrades'|'stopAfterLosses'|'allowedSetups'|'riskPct'|'newsBuffer';detail:string};
 /** Where the session stands against its rules. Counts are by idea (one decision = one trade). */
 export function sessionStatus(trades:Trade[],accounts:TradingAccount[],rules:SessionRules,riskBase:Map<string,number>){
  const byId=new Map(accounts.map(a=>[a.id,a])),own=trades.filter(t=>byId.has(t.accountId));

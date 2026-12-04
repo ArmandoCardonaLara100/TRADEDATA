@@ -14,6 +14,18 @@ export type Database = {
   }
   public: {
     Tables: {
+      economic_events: {
+        Row: { actual: string | null; country: string; currency: string; direction: string | null; event: string; forecast: string | null; id: string; impact: string; previous: string | null; provider: string; starts_at: string; unit: string | null; updated_at: string }
+        Insert: { actual?: string | null; country?: string; currency?: string; direction?: string | null; event: string; forecast?: string | null; id: string; impact: string; previous?: string | null; provider: string; starts_at: string; unit?: string | null; updated_at?: string }
+        Update: { actual?: string | null; forecast?: string | null; previous?: string | null; updated_at?: string }
+        Relationships: []
+      }
+      economic_calendar_fetches: {
+        Row: { fetched_at: string; provider: string; range_end: string; range_start: string }
+        Insert: { fetched_at?: string; provider: string; range_end: string; range_start: string }
+        Update: { fetched_at?: string }
+        Relationships: []
+      }
       trading_plans: {
         Row: { intention: string; rules: Json; updated_at: string; user_id: string }
         Insert: { intention?: string; rules?: Json; updated_at?: string; user_id: string }
@@ -160,6 +172,7 @@ export type Database = {
       }
       preferences: {
         Row: {
+          timezone: string
           countBy: string
           scope: string | null
           units: string
@@ -169,6 +182,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          timezone?: string
           countBy?: string
           scope?: string | null
           units?: string
@@ -178,6 +192,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          timezone?: string
           countBy?: string
           scope?: string | null
           units?: string

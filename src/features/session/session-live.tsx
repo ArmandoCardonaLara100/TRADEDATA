@@ -50,7 +50,7 @@ export function SessionLive(){
     <div className="session-cards">
      <div className="metric"><div className="metric-label">{t('session.trades')}</div><div className="metric-value">{rules.maxTrades.enabled?fill(t('session.tradesOf'),{count:status.ideas,max:rules.maxTrades.value}):status.ideas}</div>{rules.maxTrades.enabled&&<div className="progress-track session-progress"><div style={{width:`${Math.min(100,status.ideas/rules.maxTrades.value*100)}%`}} className={status.ideas>=rules.maxTrades.value?'full':''}/></div>}</div>
      <div className="metric"><div className="metric-label">{t('session.result')}</div><div className={`metric-value ${(status.summary.net.r??status.summary.net.usd)>=0?'positive':'negative'}`}>{status.summary.net.r===null?signed(status.summary.net.usd):signedR(status.summary.net.r)}</div><div className="metric-detail">{fill(t('session.resultDetail'),{usd:signed(status.summary.net.usd)})}</div></div>
-     <div className="metric news-card"><div className="metric-label">{t('session.nextNews')}</div><div className="metric-value muted">—</div><div className="metric-detail">{t('session.nextNewsPending')}</div></div>
+     <NextNews data={data} buffer={rules.newsBufferMin.enabled?rules.newsBufferMin.value:15} t={t}/>
     </div>
     <PlanCard session={session} rules={rules} t={t}/>
     <SessionTrades data={data} accounts={accounts} t={t} onChanged={()=>void after(t('session.closedTrade'))}/>
@@ -59,6 +59,16 @@ export function SessionLive(){
   </div>
   <Modal open={discarding} onOpenChange={setDiscarding} title={t('session.discard')} description={t('session.discardConfirm')}><div className="dialog-actions"><Button variant="secondary" onClick={()=>setDiscarding(false)}>{t('app.cancel')}</Button><Button variant="danger" loading={busy} onClick={()=>void discard()}>{t('session.discard')}</Button></div></Modal>
  </>;
+}
+
+function NextNews({data,buffer,t}:{data:SessionData;buffer:number;t:Translate}){
+ const [now,setNow]=useState(()=>Date.now());
+ useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),1000);return ()=>clearInterval(timer);},[]);
+ const next=data.calendar.next,pad=(n:number)=>String(n).padStart(2,'0');
+ if(!next)return <div className="metric news-card"><div className="metric-label">{t('session.nextNews')}</div><div className="metric-value muted">—</div><div className="metric-detail">{data.calendar.status==='unavailable'?t('session.nextNewsPending'):t('agenda.nextNone')}</div></div>;
+ const seconds=Math.max(0,Math.floor((new Date(next.startsAt).getTime()-now)/1000)),shift=(delta:number)=>{const m=(Number(next.time.slice(0,2))*60+Number(next.time.slice(3,5))+delta+1440)%1440;return `${pad(Math.floor(m/60))}:${pad(m%60)}`;};
+ return <div className="metric news-card active"><div className="metric-label">{t('session.nextNews')}</div><div className="metric-value countdown">{pad(Math.floor(seconds/3600))}:{pad(Math.floor(seconds/60)%60)}:{pad(seconds%60)}</div>
+  <div className="metric-detail">{next.time} {fill(t('session.newsCountdown'),{event:next.event,currency:next.currency})} · {fill(t('agenda.window'),{from:shift(-buffer),to:shift(buffer)})}</div></div>;
 }
 
 function PlanCard({session,rules,t}:{session:TradingSession;rules:SessionRules;t:Translate}){
