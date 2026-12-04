@@ -1,4 +1,8 @@
 import {handle,requireUser,verifyOrigin,readJson} from '@/lib/server/http';
 import {savePreferences} from '@/lib/server/repository';
 import {z} from 'zod';
-export const PATCH=(request:Request)=>handle(async()=>{verifyOrigin(request);const user=await requireUser();const {theme,accountId}=z.object({theme:z.enum(['light','dark','system']),accountId:z.string().uuid().nullable()}).parse(await readJson(request));await savePreferences(user.id,theme,accountId);return Response.json({ok:true});});
+const schema=z.object({
+ theme:z.enum(['light','dark','system']).optional(),accountId:z.uuid().nullable().optional(),
+ scope:z.string().max(4000).nullable().optional(),countBy:z.enum(['idea','execution']).optional(),units:z.enum(['usd','pct','r']).optional(),
+});
+export const PATCH=(request:Request)=>handle(async()=>{verifyOrigin(request);const user=await requireUser();await savePreferences(user.id,schema.parse(await readJson(request)));return Response.json({ok:true});});

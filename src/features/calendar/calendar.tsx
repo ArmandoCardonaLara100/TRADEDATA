@@ -14,6 +14,8 @@ import {useLanguage, type MessageKey} from '@/lib/i18n';
 import {trackAnalytics,useAnalyticsView} from '@/lib/analytics/client';
 import {useWorkspace} from '@/features/workspace/context';
 import type {Trade} from '@/types/trading';
+import {buildUnits,scopeCapital} from '@/lib/analytics/multi-account';
+import {AccountDot,ScopeBar,useUnitFormat} from '@/features/workspace/account-scope';
 
 type CalendarResponse = {trades: Trade[]};
 const weekdayKeys:MessageKey[] = [
@@ -53,7 +55,11 @@ function formattedDate(date:string, locale:string) {
 
 export function Calendar() {
   useAnalyticsView('calendar','calendar_viewed');
-  const {account} = useWorkspace();
+  const {account,scopeQuery,scopedAccounts,countBy} = useWorkspace();
+  const unit = useUnitFormat();
+  const multi = scopedAccounts.length>1;
+  const byId = useMemo(()=>new Map(scopedAccounts.map(a=>[a.id,a])),[scopedAccounts]);
+  const capital = useMemo(()=>scopeCapital(scopedAccounts),[scopedAccounts]);
   const {language,t} = useLanguage();
   const locale = language==='es'?'es-MX':'en-US';
   const [month,setMonth] = useState('');
@@ -62,10 +68,10 @@ export function Calendar() {
   const [revision,setRevision] = useState(0);
   const [loading,setLoading] = useState(false);
   const [error,setError] = useState('');
-  const key = account&&month?`${account.id}:${month}`:'';
+  const key = account&&month?`${scopeQuery}:${month}`:'';
 
   useEffect(()=>setMonth(localMonth()),[]);
-  useEffect(()=>setSelectedDate(null),[account?.id]);
+  useEffect(()=>setSelectedDate(null),[scopeQuery]);
   useEffect(()=>{
     const onFocus=()=>setRevision(value=>value+1);
     const onVisible=()=>{if(document.visibilityState==='visible')onFocus();};
@@ -77,16 +83,23 @@ export function Calendar() {
     if(!key||!account)return;
     const controller=new AbortController();
     setLoading(true);setError('');
-    api<CalendarResponse>(`/api/calendar?accountId=${encodeURIComponent(account.id)}&month=${month}`,{signal:controller.signal})
+    api<CalendarResponse>(`/api/calendar?${scopeQuery}&month=${month}`,{signal:controller.signal})
       .then(data=>{if(!controller.signal.aborted)setResult({key,trades:data.trades});})
       .catch(()=>{if(!controller.signal.aborted)setError(t('calendar.loadError'));})
       .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
     return ()=>controller.abort();
-  },[account,month,key,revision,t]);
+  },[account,month,key,revision,t,scopeQuery]);
 
   const trades=result?.key===key?result.trades:[];
   const days=useMemo(()=>aggregateCalendarDays(trades),[trades]);
   const cells=useMemo(()=>calendarCells(month),[month]);
+  // Per-day value in the chosen unit; counts follow "count by".
+  const measure=(list:Trade[])=>{
+    const units=buildUnits(list,byId,countBy),usd=units.reduce((total,u)=>total.plus(u.usd),new D(0)).toNumber();
+    const withR=units.filter(u=>u.r!==null);
+    return {usd,pct:capital>0?usd/capital*100:null,r:withR.length?withR.reduce((total,u)=>total+u.r!,0):null};
+  };
+  const countOf=(list:Trade[])=>countBy==='idea'?new Set(list.map(t=>t.ideaId)).size:list.length;
   const selected=selectedDate?days.get(selectedDate):undefined;
   const dayList=[...days.values()];
   const monthlyTotal=dayList.reduce((total,day)=>total.plus(day.total),new D(0));
@@ -101,10 +114,12 @@ export function Calendar() {
 
   if(!account)return <><PageHeading eyebrow={t('calendar.eyebrow')} title={t('calendar.title')} description={t('calendar.description')}/><Panel><Empty icon={<CalendarDays size={25}/>} title={t('calendar.noAccount')} description={t('calendar.noAccountText')} action={<Link className="button primary" href="/dashboard">{t('calendar.overview')}</Link>}/></Panel></>;
 
-  const dayAmount=(day:CalendarDay)=>day.closed?signedMoney(Number(day.total),account.currency):t('calendar.noResult');
+  const dayAmount=(day:CalendarDay)=>day.closed?unit.value(measure(day.trades)):t('calendar.noResult');
+  const monthMeasure=measure(trades);
   return <>
     <PageHeading eyebrow={t('calendar.eyebrow')} title={t('calendar.title')} description={t('calendar.description')}/>
-    <div className="account-context calendar-context"><span className="context-label"><span className="status-dot"/>{account.name}</span><span>{account.currency} {t('calendar.account')}</span><span>{t('calendar.datedOnly')}</span></div>
+    <ScopeBar period={false} explain={false}/>
+    {!multi&&<div className="account-context calendar-context"><span className="context-label"><span className="status-dot"/>{account.name}</span><span>{account.currency} {t('calendar.account')}</span><span>{t('calendar.datedOnly')}</span></div>}
     <div className="calendar-layout">
       <Panel className="calendar-panel">
         <div className="calendar-toolbar">
@@ -124,18 +139,18 @@ export function Calendar() {
           {cells.map((date,index)=>{
             if(!date)return <div className="calendar-spacer" key={`spacer-${index}`} aria-hidden="true"/>;
             const day=days.get(date);
-            const label=`${formattedDate(date,locale)}. ${day?`${day.trades.length} ${t('calendar.operations')}. ${dayAmount(day)}`:t('calendar.noTrades')}`;
+            const label=`${formattedDate(date,locale)}. ${day?`${countOf(day.trades)} ${t('calendar.operations')}. ${dayAmount(day)}`:t('calendar.noTrades')}`;
             return day?<button type="button" key={date} className={`calendar-day ${day.state}`} aria-label={label} onClick={()=>{setSelectedDate(date);trackAnalytics('calendar','calendar_day_opened');}}>
               <span className={`calendar-day-number ${date===todayKey?'today':''}`}>{Number(date.slice(-2))}</span>
               <span className="calendar-day-result">{day.closed?dayAmount(day):t('calendar.incomplete')}</span>
-              <span className="calendar-day-count">{day.trades.length} {t('calendar.tradesShort')}</span>
+              <span className="calendar-day-count">{countOf(day.trades)} {t('calendar.tradesShort')}</span>
             </button>:<div className="calendar-day no-trades" key={date} aria-label={label}><span className={`calendar-day-number ${date===todayKey?'today':''}`}>{Number(date.slice(-2))}</span></div>;
           })}
         </div>
         <div className="calendar-legend"><span><i className="profit"/>{t('calendar.profitable')}</span><span><i className="loss"/>{t('calendar.losing')}</span><span><i className="neutral"/>{t('calendar.breakEven')}</span></div>
       </Panel>
       <Panel className="calendar-summary" title={t('calendar.monthlyOverview')} description={t('calendar.summaryDescription')}>
-        <div className="calendar-summary-total"><span>{t('calendar.netResult')}</span><strong className={monthlyTotal.gt(0)?'positive':monthlyTotal.lt(0)?'negative':''}>{signedMoney(monthlyTotal.toNumber(),account.currency)}</strong></div>
+        <div className="calendar-summary-total"><span>{t('calendar.netResult')}</span><strong className={monthlyTotal.gt(0)?'positive':monthlyTotal.lt(0)?'negative':''}>{unit.value(monthMeasure)}</strong></div>
         <dl className="calendar-summary-grid">
           <div><dt>{t('calendar.tradingDays')}</dt><dd>{dayList.length}</dd></div>
           <div><dt>{t('calendar.closedTrades')}</dt><dd>{closed}</dd></div>
@@ -146,12 +161,13 @@ export function Calendar() {
         {!loading&&!dayList.length&&<div className="calendar-summary-empty"><CalendarDays size={20}/><p>{t('calendar.emptyMonth')}</p></div>}
       </Panel>
     </div>
-    <Modal open={Boolean(selected)} onOpenChange={open=>{if(!open)setSelectedDate(null);}} title={selected?formattedDate(selected.date,locale):t('calendar.title')} description={selected?`${selected.trades.length} ${t('calendar.operations')}`:undefined}>
+    <Modal open={Boolean(selected)} onOpenChange={open=>{if(!open)setSelectedDate(null);}} title={selected?formattedDate(selected.date,locale):t('calendar.title')} description={selected?`${countOf(selected.trades)} ${t('calendar.operations')}`:undefined}>
       {selected&&<><div className="calendar-dialog-total"><span>{t('calendar.dailyTotal')}</span><strong className={new D(selected.total).gt(0)?'positive':new D(selected.total).lt(0)?'negative':''}>{dayAmount(selected)}</strong></div><div className="calendar-dialog-list">{selected.trades.map(trade=>{
-        const outcome=classify(trade.pnl,account.breakEvenBand);
+        const owner=byId.get(trade.accountId)||account;
+        const outcome=classify(trade.pnl,owner.breakEvenBand);
         return <article className="calendar-trade" key={trade.id}>
-          <div className="calendar-trade-head"><div><strong>{trade.symbol||t('calendar.unspecified')}</strong><span>#{trade.sequence} · {t(outcomeKeys[outcome])}{trade.tradeTime?` · ${trade.tradeTime.slice(0,5)}`:''}</span></div><strong className={trade.pnl===null?'':Number(trade.pnl)>=0?'positive':'negative'}>{trade.pnl===null?'—':signedMoney(Number(trade.pnl),account.currency)}</strong></div>
-          {trade.pnl!==null&&<p>{t('journal.grossResult')}: {signedMoney(Number(trade.grossPnl??trade.pnl),account.currency)} · {t('journal.commission')}: {signedMoney(Number(trade.commission||0),account.currency)} · {t('journal.netResult')}: {signedMoney(Number(trade.pnl),account.currency)}</p>}
+          <div className="calendar-trade-head"><div><strong>{trade.symbol||t('calendar.unspecified')}</strong><span>{multi&&<><AccountDot color={owner.color}/>{owner.name} · </>}#{trade.sequence} · {t(outcomeKeys[outcome])}{trade.tradeTime?` · ${trade.tradeTime.slice(0,5)}`:''}</span></div><strong className={trade.pnl===null?'':Number(trade.pnl)>=0?'positive':'negative'}>{trade.pnl===null?'—':signedMoney(Number(trade.pnl),owner.currency)}</strong></div>
+          {trade.pnl!==null&&<p>{t('journal.grossResult')}: {signedMoney(Number(trade.grossPnl??trade.pnl),owner.currency)} · {t('journal.commission')}: {signedMoney(Number(trade.commission||0),owner.currency)} · {t('journal.netResult')}: {signedMoney(Number(trade.pnl),owner.currency)}</p>}
           {(trade.strategy||trade.session||trade.direction)&&<p>{[trade.strategy,trade.session,trade.direction?t(trade.direction==='long'?'calendar.long':'calendar.short'):null].filter(Boolean).join(' · ')}</p>}
           {(trade.riskPercent||trade.rewardRisk||trade.duration!==null)&&<p>{[trade.riskPercent?`${t('calendar.risk')} ${number(Number(trade.riskPercent)*100)}%`:null,trade.rewardRisk?`${t('calendar.plannedR')} ${number(Number(trade.rewardRisk))}R`:null,trade.duration!==null?`${number(trade.duration)} ${t('calendar.minutes')}`:null].filter(Boolean).join(' · ')}</p>}
           {trade.notes&&<p className="calendar-trade-notes">{trade.notes}</p>}
