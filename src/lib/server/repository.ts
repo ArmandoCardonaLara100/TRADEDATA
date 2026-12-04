@@ -7,6 +7,8 @@ import {accountBreakdown,chronological,closestToLimit,combinedCurve,ideaOutcome,
 import {resolveScope,type ResolvedScope} from '../scope';
 import {accountStages,stageLedger,tradesByStage,nextStages,stagePhase,tradeMoment} from '../analytics/stages';
 import {normalizeRules,normalizeSymbol,sessionStatus} from '../analytics/session';
+import {toInsightUnit} from '../analytics/what-works';
+import {buildUnits} from '../analytics/multi-account';
 import {accountSchema,accountIdentitySchema,accountGroupSchema,stageSchema,withdrawalSchema,ideaLevelsSchema,sessionStartSchema,sessionCloseSchema,sessionRulesSchema,instrumentSpecSchema,tradeSchema,tradeIdeaSchema,scenarioSchema,reviewSubmissionSchema,reviewModerationSchema} from '../validation/schemas';
 import type {AccountGroup,AccountRule,AccountStage,AccountType,CountBy,FirmTemplate,InstrumentSpec,Market,TradingSession,Withdrawal,DrawdownType,Period,SavedInstrument,SavedStrategy,Trade,TradingAccount,Units} from '@/types/trading';
 import type {Json} from '../supabase/types';
@@ -400,6 +402,13 @@ export async function listTrades(userId:string,params:URLSearchParams){
  if(reporting&&total>5000)throw new HttpError(422,'The PDF report supports up to 5,000 operations. Export CSV for larger histories.');
  const pageUnits=exporting?units:units.slice((page-1)*20,page*20);
  return {trades:pageUnits.flatMap(u=>u.executions),groups:pageUnits.map(u=>u.executions.map(t=>t.id)),total,page,pageSize:exporting?50000:20,countBy,scope};
+}
+/** Closed units for "¿Qué te funciona?" in the scope and period; grouping happens on the client. */
+export async function listInsightUnits(userId:string,params:URLSearchParams){
+ const db=await supabaseServer(),{accounts}=await scopeFor(db,userId,params);
+ const countBy:CountBy=params.get('countBy')==='execution'?'execution':'idea',period:Period=isPeriod(params.get('period'))?params.get('period') as Period:'all';
+ const bounds=periodBounds(period,validDay(params.get('today'))),trades=(await loadTrades(db,userId,accounts.map(a=>a.id))).filter(t=>inPeriod(t,bounds));
+ return {units:buildUnits(trades,new Map(accounts.map(a=>[a.id,a])),countBy).map(toInsightUnit),countBy,accounts:accounts.length,period};
 }
 export async function listCalendarTrades(userId:string,params:URLSearchParams,month:string):Promise<Trade[]> {
  const bounds=calendarMonthBounds(month);

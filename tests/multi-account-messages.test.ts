@@ -2,8 +2,9 @@ import {expect,test} from 'vitest';
 import {multiAccountMessages} from '@/lib/multi-account-messages';
 import {stageMessages} from '@/lib/stage-messages';
 import {sessionMessages} from '@/lib/session-messages';
+import {whatWorksMessages} from '@/lib/what-works-messages';
 
-for(const [name,module] of [['multi-account',multiAccountMessages],['stages',stageMessages],['sessions',sessionMessages]] as const)test(`every ${name} string exists in Spanish and English`,()=>{
+for(const [name,module] of [['multi-account',multiAccountMessages],['stages',stageMessages],['sessions',sessionMessages],['what-works',whatWorksMessages]] as const)test(`every ${name} string exists in Spanish and English`,()=>{
  const multiAccountMessages=module as {en:Record<string,string>;es:Record<string,string>};
  const en=Object.keys(multiAccountMessages.en).sort(),es=Object.keys(multiAccountMessages.es).sort();
  expect(es).toEqual(en);

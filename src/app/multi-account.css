@@ -285,3 +285,31 @@ p.scope-bar-note:not(.scope-bar p){margin:-8px 0 16px}
  .form-grid.three{grid-template-columns:1fr 1fr 1fr}
  .session-trade-list li{flex-direction:column;align-items:flex-start}.close-as{justify-content:flex-start}
 }
+
+/* Phase 4: ¿Qué te funciona? */
+.page-tabs-inline button{font-size:12px;padding:7px 14px}
+.works{display:flex;flex-direction:column;gap:20px}
+.works-controls{border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);padding:16px 20px;display:flex;flex-direction:column;gap:12px}
+.works-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.works-row>span{font-size:11px;color:var(--text-faint);min-width:72px}
+.chip-group{display:flex;gap:7px;flex-wrap:wrap}.chip-group .choice{padding:7px 13px;font-size:11px}
+.works-context{margin-left:auto;font-size:10px;color:var(--text-faint)}
+.works-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px}
+.works-card{border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);padding:18px 20px;display:flex;flex-direction:column;gap:8px}
+.works-card h2{font-size:22px;letter-spacing:-.6px}.works-card p{font-size:12px}
+.works-card.good{border-color:color-mix(in srgb,var(--green) 45%,var(--border));background:color-mix(in srgb,var(--green-soft) 70%,var(--surface))}.works-card.good .eyebrow{color:var(--green)}
+.works-card.bad{border-color:color-mix(in srgb,var(--red) 45%,var(--border));background:color-mix(in srgb,var(--red-soft) 70%,var(--surface))}.works-card.bad .eyebrow{color:var(--red)}
+.min-sample{font-size:11px;color:var(--text-faint);display:flex;align-items:center;gap:6px}.min-sample input{width:56px;border:1px solid var(--border-strong);background:var(--canvas);border-radius:6px;padding:3px 6px;color:var(--text)}
+.works-note{padding:0 23px 8px}
+.works-table td,.works-table th{padding:11px 16px}
+.works-table td:first-child{white-space:nowrap}.works-table td strong{font-size:12px}
+.small-sample{margin-left:8px;font-size:9px;font-weight:700;letter-spacing:.4px;color:var(--warning);background:var(--warning-soft);border-radius:4px;padding:2px 5px}
+.bar-cell{position:relative;width:45%;min-width:140px}
+.bar-axis{position:absolute;left:50%;top:6px;bottom:6px;width:1px;background:var(--border-strong)}
+.bar{position:absolute;top:50%;height:12px;transform:translateY(-50%);border-radius:3px}.bar.up{background:var(--green)}.bar.down{background:var(--red)}
+.heatmap{border-collapse:separate;border-spacing:6px;width:100%;padding:0 16px 16px}
+.heatmap th{font-size:11px;font-weight:500;color:var(--text-faint);text-align:center}.heatmap th[scope=row]{text-align:left;white-space:nowrap}
+.heat{display:block;text-align:center;border-radius:7px;padding:10px 6px;font-size:12px;font-weight:650;font-variant-numeric:tabular-nums;min-width:64px}
+.heat.empty{background:var(--surface-soft);color:var(--text-faint);font-weight:400}.heat.flat{background:var(--surface-soft)}
+.heat.up{background:color-mix(in srgb,var(--green) calc(var(--heat) * 70%),var(--surface))}
+.heat.down{background:color-mix(in srgb,var(--red) calc(var(--heat) * 70%),var(--surface))}
+@media(max-width:900px){.works-cards{grid-template-columns:1fr}.works-context{margin-left:0;width:100%}}

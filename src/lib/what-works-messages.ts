@@ -1,0 +1,31 @@
+/** Copy for "¿Qué te funciona?" (Phase 4). ES and EN must keep identical keys (tested). */
+export const whatWorksMessages={
+ en:{
+  'works.tabTrades':'Trades','works.tab':'What works for you?','works.groupBy':'Group by','works.measure':'Measure with',
+  'works.by.rr':'Planned R:R','works.by.hour':'Entry time','works.by.weekday':'Day','works.by.setup':'Setup','works.by.instrument':'Instrument','works.by.session':'Session','works.by.account':'Account',
+  'works.m.expectancy':'Expectancy','works.m.winRate':'Win rate','works.m.net':'Net result','works.m.profitFactor':'Profit factor',
+  'works.context':'{units} {kind} · {accounts} accounts · {period}','works.ideas':'ideas','works.executions':'executions',
+  'works.best':'Works best for you','works.worst':'Costs you money','works.bestDetail':'{exp} per {kind} · win rate {wr} · {count} {kind}s',
+  'works.none':'Not enough data yet','works.noneDetail':'Record more closed trades with planned R:R, time and setup to compare groups.',
+  'works.confidence':'Sample confidence','works.confidenceTitle':'{small} of {total} with a small sample',
+  'works.confidenceText':'With few trades a result can be luck. TradeData marks them so you don’t draw conclusions too early.','works.minSample':'Small sample below',
+  'works.chartTitle':'{measure} by {by}','works.baseline':'Center line = {value}','works.small':'SMALL SAMPLE','works.colExp':'Exp.','works.colCount':'Count','works.colNet':'Net',
+  'works.heatmap':'Heat map · entry time × day','works.heatmapNote':'Expectancy in R · times as recorded in your journal','works.empty':'No closed trades in this selection.',
+  'works.rrNone':'Trades without planned R:R are left out of this grouping.',
+  'works.day.mon':'Mon','works.day.tue':'Tue','works.day.wed':'Wed','works.day.thu':'Thu','works.day.fri':'Fri','works.day.sat':'Sat','works.day.sun':'Sun',
+ },
+ es:{
+  'works.tabTrades':'Operaciones','works.tab':'¿Qué te funciona?','works.groupBy':'Agrupar por','works.measure':'Medir con',
+  'works.by.rr':'R:R planeado','works.by.hour':'Hora de entrada','works.by.weekday':'Día','works.by.setup':'Setup','works.by.instrument':'Instrumento','works.by.session':'Sesión','works.by.account':'Cuenta',
+  'works.m.expectancy':'Expectativa','works.m.winRate':'Win rate','works.m.net':'Resultado neto','works.m.profitFactor':'Profit factor',
+  'works.context':'{units} {kind} · {accounts} cuentas · {period}','works.ideas':'ideas','works.executions':'ejecuciones',
+  'works.best':'Te funciona mejor','works.worst':'Te cuesta dinero','works.bestDetail':'{exp} por {kind} · win rate {wr} · {count} {kind}s',
+  'works.none':'Aún no hay suficientes datos','works.noneDetail':'Registra más operaciones cerradas con R:R planeado, hora y setup para comparar grupos.',
+  'works.confidence':'Confianza de la muestra','works.confidenceTitle':'{small} de {total} con poca muestra',
+  'works.confidenceText':'Con pocas operaciones, el resultado puede ser suerte. TradeData lo marca para que no saques conclusiones antes de tiempo.','works.minSample':'Muestra chica por debajo de',
+  'works.chartTitle':'{measure} por {by}','works.baseline':'Línea central = {value}','works.small':'MUESTRA CHICA','works.colExp':'Exp.','works.colCount':'Cant.','works.colNet':'Neto',
+  'works.heatmap':'Mapa de calor · hora de entrada × día','works.heatmapNote':'Expectativa en R · horas como las registras en tu diario','works.empty':'No hay operaciones cerradas en esta selección.',
+  'works.rrNone':'Las operaciones sin R:R planeado quedan fuera de esta agrupación.',
+  'works.day.mon':'Lun','works.day.tue':'Mar','works.day.wed':'Mié','works.day.thu':'Jue','works.day.fri':'Vie','works.day.sat':'Sáb','works.day.sun':'Dom',
+ },
+};
