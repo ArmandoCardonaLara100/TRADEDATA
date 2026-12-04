@@ -128,8 +128,9 @@ begin
       end if;
     end if;
 
+    -- Time-of-day reminders wait until the app has stored the user's real timezone.
     -- Weekly recap: Friday at the chosen local time (default 16:00).
-    if public.notification_enabled(r.user_id,'weekly_recap') and extract(isodow from v_local)=5
+    if r.tz<>'UTC' and public.notification_enabled(r.user_id,'weekly_recap') and extract(isodow from v_local)=5
        and v_local::time >= public.notification_time(r.user_id,'weekly_recap','16:00') then
       v_week_start := v_date - 4;
       select count(distinct t."ideaId"),coalesce(sum(t.pnl),0) into v_ideas,v_net from public.trades t
@@ -141,7 +142,7 @@ begin
     end if;
 
     -- Premarket: weekdays from the chosen local time (default 06:30) for 3 hours, if no session started today.
-    if public.notification_enabled(r.user_id,'premarket') and extract(isodow from v_local) between 1 and 5
+    if r.tz<>'UTC' and public.notification_enabled(r.user_id,'premarket') and extract(isodow from v_local) between 1 and 5
        and v_local::time >= public.notification_time(r.user_id,'premarket','06:30')
        and v_local::time < public.notification_time(r.user_id,'premarket','06:30') + interval '3 hours'
        and not exists(select 1 from public.trading_sessions s where s.user_id=r.user_id and s.local_date=v_date) then

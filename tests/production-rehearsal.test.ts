@@ -17,7 +17,7 @@ import {scopedAnalytics,summarizeScope} from '@/lib/analytics/multi-account';
 import type {Trade,TradingAccount} from '@/types/trading';
 
 const dir=process.env.REHEARSAL_DIR||'',migration=process.env.REHEARSAL_MIGRATION||'20261203120000';
-const TABLES=['profiles','trading_accounts','account_rules','trade_ideas','trades','trade_shares','preferences','saved_instruments','strategies','scenarios','account_groups','account_group_members','account_stages','withdrawals'];
+const TABLES=['profiles','trading_accounts','account_rules','trade_ideas','trades','trade_shares','preferences','saved_instruments','strategies','scenarios','account_groups','account_group_members','account_stages','withdrawals','trading_plans','trading_sessions','session_instruments','session_accounts','instrument_specs'];
 let h:Awaited<ReturnType<typeof createSupabaseHarness>>;
 type Rows=Record<string,unknown>[];
 let before:{trades:Rows;balances:Rows;accounts:Rows;preferences:Rows;shares:Rows};
@@ -134,6 +134,15 @@ describe.skipIf(!dir||!existsSync(dir))('production data rehearsal',()=>{
    (select count(*)::int from public.trading_sessions) sessions,(select count(*)::int from public.account_stages) stages`)).rows[0];
   const stages=(JSON.parse(readFileSync(path.join(dir,'account_stages.json'),'utf8')) as unknown[]).length;
   expect(row).toEqual({filled:0,sessions:0,stages});
+ });
+ test.skipIf(migration!=='20261206120000')('calendar, notifications and friends start empty and every profile gets an invite code',async()=>{
+  const row=(await h.db.query<Record<string,number>>(`select (select count(*)::int from public.economic_events) events,(select count(*)::int from public.notifications) notifications,
+   (select count(*)::int from public.friendships) friendships,(select count(*)::int from public.feed_posts) posts,
+   (select count(*)::int from public.profiles where invite_code !~ '^[a-f0-9]{18}$') "badInvites",(select count(distinct invite_code)::int-count(*)::int from public.profiles) "duplicateInvites",
+   (select count(*)::int from public.preferences where timezone<>'UTC') "nonUtc"`)).rows[0];
+  expect(row).toEqual({events:0,notifications:0,friendships:0,posts:0,badInvites:0,duplicateInvites:0,nonUtc:0});
+  // The reminder job runs cleanly over real data.
+  expect((await h.db.query<{n:number}>('select public.run_notification_jobs() n')).rows[0].n).toBeGreaterThanOrEqual(0);
  });
  test('existing write paths still work on real accounts',async()=>{
   const owner=before.accounts[0] as {id:string;user_id:string};
