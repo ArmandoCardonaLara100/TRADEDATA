@@ -5,8 +5,9 @@ import {classify} from '../analytics/journal';
 import {calendarMonthBounds} from '../analytics/calendar';
 import {accountBreakdown,chronological,closestToLimit,combinedCurve,ideaOutcome,inPeriod,latestIdeas,periodBounds,scopedAnalytics,suggestExecutionLinks,summarizeScope} from '../analytics/multi-account';
 import {resolveScope,type ResolvedScope} from '../scope';
-import {accountSchema,accountGroupSchema,tradeSchema,tradeIdeaSchema,scenarioSchema,reviewSubmissionSchema,reviewModerationSchema} from '../validation/schemas';
-import type {AccountGroup,AccountRule,AccountType,CountBy,DrawdownType,Period,SavedInstrument,SavedStrategy,Trade,TradingAccount,Units} from '@/types/trading';
+import {accountStages,stageLedger,tradesByStage,nextStages,stagePhase,tradeMoment} from '../analytics/stages';
+import {accountSchema,accountIdentitySchema,accountGroupSchema,stageSchema,withdrawalSchema,tradeSchema,tradeIdeaSchema,scenarioSchema,reviewSubmissionSchema,reviewModerationSchema} from '../validation/schemas';
+import type {AccountGroup,AccountRule,AccountStage,AccountType,CountBy,FirmTemplate,Withdrawal,DrawdownType,Period,SavedInstrument,SavedStrategy,Trade,TradingAccount,Units} from '@/types/trading';
 import type {Json} from '../supabase/types';
 import type {parseWorkbook} from '../import/workbook';
 import type {ReviewSubmission,ReviewWorkspace,ReviewStatus} from '@/types/reviews';
@@ -64,19 +65,33 @@ export async function ownedAccount(userId:string,id:string){
 }
 type Db=Awaited<ReturnType<typeof supabaseServer>>;
 /** Accounts (with rules) and saved groups, both limited to the user by RLS and by user_id. */
+function stageDto(raw:Record<string,unknown>):AccountStage{
+ if(!raw.id||!raw.account_id||typeof raw.starting_balance!=='string'||typeof raw.started_at!=='string')throw new Error('Invalid stage response.');
+ return {id:String(raw.id),accountId:String(raw.account_id),stage:String(raw.stage),stageOrder:Number(raw.stage_order),startedAt:String(raw.started_at),endedAt:(raw.ended_at as string)||null,
+  startingBalance:raw.starting_balance as string,profitTargetPct:(raw.profit_target_pct as string)??null,maxLossPct:String(raw.max_loss_pct),dailyLossPct:(raw.daily_loss_pct as string)??null,
+  drawdownType:raw.drawdown_type==='trailing'?'trailing':'static',profitSplitPct:(raw.profit_split_pct as string)??null,templateId:(raw.template_id as string)??null,note:String(raw.note??'')};
+}
+function withdrawalDto(raw:Record<string,unknown>):Withdrawal{
+ if(!raw.id||typeof raw.gross_profit_withdrawn!=='string')throw new Error('Invalid withdrawal response.');
+ return {id:String(raw.id),accountId:String(raw.account_id),stageId:String(raw.stage_id),withdrawnAt:String(raw.withdrawn_at),date:String(raw.date),grossProfitWithdrawn:raw.gross_profit_withdrawn as string,
+  amountReceived:String(raw.amount_received),balanceBefore:String(raw.balance_before),balanceAfter:String(raw.balance_after),resetsBalance:Boolean(raw.resets_balance),note:String(raw.note??'')};
+}
 async function loadAccountsAndGroups(db:Db,userId:string){
- const [accountsResult,rulesResult,groupsResult,membersResult]=await Promise.all([
+ const [accountsResult,rulesResult,groupsResult,membersResult,stagesResult,withdrawalsResult]=await Promise.all([
   db.from('account_records').select('*').eq('user_id',userId).order('createdAt'),
   db.from('account_rule_records').select('*').eq('user_id',userId).order('phase_number'),
   db.from('account_groups').select('id,name').eq('user_id',userId).order('name'),
   db.from('account_group_members').select('group_id,account_id').eq('user_id',userId),
+  db.from('account_stage_records').select('*').eq('user_id',userId).order('stage_order'),
+  db.from('withdrawal_records').select('*').eq('user_id',userId).order('withdrawn_at'),
  ]);
- check(accountsResult.error);check(rulesResult.error);check(groupsResult.error);check(membersResult.error);
+ check(accountsResult.error);check(rulesResult.error);check(groupsResult.error);check(membersResult.error);check(stagesResult.error);check(withdrawalsResult.error);
+ const stages=(stagesResult.data||[]).map(raw=>stageDto(raw as Record<string,unknown>)),withdrawals=(withdrawalsResult.data||[]).map(raw=>withdrawalDto(raw as Record<string,unknown>));
  const rulesByAccount=new Map<string,AccountRule[]>();
  for(const raw of rulesResult.data||[]){if(!raw.account_id)continue;const rules=rulesByAccount.get(raw.account_id)||[];rules.push(ruleDto(raw));rulesByAccount.set(raw.account_id,rules);}
- const accounts=(accountsResult.data||[]).map((raw,index)=>accountDto(raw,rulesByAccount.get(raw.id!)||[],index));
+ const accounts=(accountsResult.data||[]).map((raw,index)=>({...accountDto(raw,rulesByAccount.get(raw.id!)||[],index),activeStage:stages.find(st=>st.accountId===raw.id&&st.endedAt===null)??null}));
  const groups:AccountGroup[]=(groupsResult.data||[]).map(g=>({id:g.id,name:g.name,accountIds:accounts.filter(a=>(membersResult.data||[]).some(m=>m.group_id===g.id&&m.account_id===a.id)).map(a=>a.id)}));
- return {accounts,groups};
+ return {accounts,groups,stages,withdrawals};
 }
 /** Every trade of the given accounts, paginated past PostgREST's row cap. */
 async function loadTrades(db:Db,userId:string,accountIds:string[],range?:{start:string;end:string}){
@@ -99,10 +114,10 @@ function downsampleEquity<T extends {sequence:number;balance:number}>(original:T
  for(let i=1;i<original.length;i+=step){const bucket=original.slice(i,i+step);const min=bucket.reduce((a,b)=>a.balance<b.balance?a:b),max=bucket.reduce((a,b)=>a.balance>b.balance?a:b);sample.push(...[min,max].sort((a,b)=>a.sequence-b.sequence));}
  sample.push(original.at(-1)!);return [...new Map(sample.map(p=>[p.sequence,p])).values()];
 }
-export interface WorkspaceOptions {scope?:string|null;countBy?:string|null;period?:string|null;today?:string|null}
+export interface WorkspaceOptions {scope?:string|null;countBy?:string|null;period?:string|null;today?:string|null;stage?:string|null}
 export async function getWorkspace(userId:string,options:WorkspaceOptions={}){
  const db=await supabaseServer();
- const [{accounts,groups},preferencesResult,instrumentsResult,strategiesResult]=await Promise.all([
+ const [{accounts,groups,stages,withdrawals},preferencesResult,instrumentsResult,strategiesResult]=await Promise.all([
   loadAccountsAndGroups(db,userId),
   db.from('preferences').select('*').eq('user_id',userId).maybeSingle(),
   db.from('saved_instruments').select('*').eq('user_id',userId).order('name'),
@@ -115,14 +130,79 @@ export async function getWorkspace(userId:string,options:WorkspaceOptions={}){
  const units:Units=isUnits(preference?.units)?preference.units:'usd';
  const period:Period=isPeriod(options.period)?options.period:'all';
  const scoped=accounts.filter(a=>scope.accountIds.includes(a.id)),account=scoped[0]||null;
- const base={accounts,groups,scope,countBy,units,period,instruments,strategies,theme:preference?.theme||'system',account,scopedAccounts:scoped,mixedCurrency:new Set(scoped.map(a=>a.currency)).size>1};
+ // Per-stage statistics apply when exactly one account is selected.
+ const accountStagesList=scoped.length===1?stages.filter(st=>st.accountId===scoped[0].id):[];
+ const selectedStage=accountStagesList.find(st=>st.id===options.stage)??null;
+ const base={accounts,groups,scope,countBy,units,period,instruments,strategies,theme:preference?.theme||'system',account,scopedAccounts:scoped,mixedCurrency:new Set(scoped.map(a=>a.currency)).size>1,
+  stages:accountStagesList,stage:selectedStage?.id??null};
  if(!account)return {...base,analytics:null,overview:null,recent:[] as Trade[]};
- const lifetime=await loadTrades(db,userId,scope.accountIds),bounds=periodBounds(period,validDay(options.today));
- const trades=lifetime.filter(t=>inPeriod(t,bounds));
- const analytics=scopedAnalytics(trades,scoped,countBy);analytics.equity=downsampleEquity(analytics.equity);
- const breakdown=scoped.map(a=>accountBreakdown(trades,a,lifetime));
+ const today=validDay(options.today),lifetime=await loadTrades(db,userId,scope.accountIds),bounds=periodBounds(period,today);
+ let trades=lifetime.filter(t=>inPeriod(t,bounds));
+ if(selectedStage)trades=tradesByStage(trades,accountStagesList).get(selectedStage.id)!;
+ const statsAccounts=selectedStage?[{...scoped[0],initialBalance:selectedStage.startingBalance}]:scoped;
+ const analytics=scopedAnalytics(trades,statsAccounts,countBy);analytics.equity=downsampleEquity(analytics.equity);
+ const breakdown=scoped.map(a=>accountBreakdown(trades,a,lifetime,{stages,withdrawals,today}));
  const overview={summary:summarizeScope(trades,scoped,countBy),breakdown,closest:closestToLimit(breakdown),curve:combinedCurve(trades,scoped,countBy),latestIdeas:latestIdeas(lifetime,scoped)};
  return {...base,analytics,overview,recent:[...lifetime].sort(chronological).slice(-6).reverse()};
+}
+/** The account page: stages, withdrawals, per-stage ledgers and templates. */
+export async function getAccountStages(userId:string,accountId:string,today?:string|null){
+ const db=await supabaseServer();
+ const [{accounts,stages,withdrawals},templatesResult]=await Promise.all([loadAccountsAndGroups(db,userId),db.from('firm_templates').select('*').order('sort_order')]);
+ check(templatesResult.error);
+ const account=accounts.find(a=>a.id===accountId);if(!account)throw new HttpError(404,'Trading account not found.');
+ const own=stages.filter(st=>st.accountId===accountId),ownWithdrawals=withdrawals.filter(w=>w.accountId===accountId);
+ const trades=await loadTrades(db,userId,[accountId]),view=accountStages(account,trades,own,ownWithdrawals,validDay(today));
+ const phaseCount=Math.max(account.rules.filter(r=>r.phaseNumber!==null).length,...own.map(st=>stagePhase(st.stage)??0),own.length?1:0);
+ const templates:FirmTemplate[]=(templatesResult.data||[]).map(t=>({id:t.id,firm:t.firm,program:t.program,note:t.note,phases:t.phases as FirmTemplate['phases'],funded:t.funded as FirmTemplate['funded']}));
+ return {
+  account,stages:own,withdrawals:ownWithdrawals,templates,phaseCount,
+  ledgers:view.ledgers.map(({ledger})=>({...ledger,points:ledger.points.length>600?ledger.points.filter((_,i,all)=>i%Math.ceil(all.length/600)===0||i===all.length-1):ledger.points})),
+  activeStageId:view.active?.stage.id??null,withdrawn:view.withdrawn,
+  next:nextStages(view.active?.stage??null,phaseCount),
+  totalOperations:trades.filter(t=>t.pnl!==null).length,
+ };
+}
+function stageError(error:{code:string;message:string}|null){
+ if(error?.code==='22023')throw new HttpError(422,error.message);
+ if(error?.code==='P0002')throw new HttpError(404,error.message);
+ check(error);
+}
+export async function transitionStage(userId:string,accountId:string,raw:unknown){
+ const data=stageSchema.parse(raw);if(!data.stage)throw new HttpError(422,'Choose the next stage.');
+ const db=await supabaseServer(),result=await db.rpc('transition_account_stage',{p_account_id:accountId,p_data:data as unknown as Json});
+ stageError(result.error);return {stageId:result.data};
+}
+export async function startStages(userId:string,accountId:string,raw:unknown){
+ const data=stageSchema.parse(raw);if(!data.stage||data.stage==='breached')throw new HttpError(422,'Choose the current stage.');
+ const db=await supabaseServer(),result=await db.rpc('start_account_stages',{p_account_id:accountId,p_data:data as unknown as Json});
+ stageError(result.error);return {stageId:result.data};
+}
+export async function updateActiveStage(userId:string,accountId:string,raw:unknown){
+ const data=stageSchema.parse(raw),db=await supabaseServer(),result=await db.rpc('update_active_stage',{p_account_id:accountId,p_data:data as unknown as Json});
+ stageError(result.error);return {stageId:result.data};
+}
+export async function undoLastStage(userId:string,accountId:string){
+ const db=await supabaseServer(),result=await db.rpc('undo_last_stage',{p_account_id:accountId});
+ stageError(result.error);return {stageId:result.data};
+}
+/** Balance before the withdrawal comes from the journal, not from the browser. */
+export async function recordWithdrawal(userId:string,accountId:string,raw:unknown){
+ const data=withdrawalSchema.parse(raw),db=await supabaseServer();
+ const {stages,withdrawals}=await loadAccountsAndGroups(db,userId);
+ const own=stages.filter(st=>st.accountId===accountId),active=own.find(st=>st.endedAt===null);
+ if(!active||active.stage!=='funded')throw new HttpError(422,'Withdrawals need an active funded stage.');
+ const at=data.withdrawnAt.length===16?`${data.withdrawnAt}:00`:data.withdrawnAt;
+ if(at<active.startedAt)throw new HttpError(422,'The withdrawal is before the funded stage started.');
+ const trades=(await loadTrades(db,userId,[accountId])).filter(t=>{const moment=tradeMoment(t);return moment!==null&&moment<=at;});
+ const earlier=withdrawals.filter(w=>w.accountId===accountId&&w.withdrawnAt<at);
+ const before=stageLedger(active,tradesByStage(trades,own).get(active.id)!,earlier).balance;
+ const result=await db.rpc('record_withdrawal',{p_account_id:accountId,p_data:{...data,balanceBefore:String(before)} as unknown as Json});
+ stageError(result.error);return {withdrawalId:result.data};
+}
+export async function removeWithdrawal(userId:string,id:string){
+ const db=await supabaseServer(),{data,error}=await db.from('withdrawals').delete().eq('id',id).eq('user_id',userId).select('id');
+ check(error);if(!data?.length)throw new HttpError(404,'Withdrawal not found.');
 }
 export async function saveInstrument(userId:string,raw:unknown,id?:string){
  const name=z.string().trim().min(1).max(30).parse((raw as {name?:unknown})?.name),db=await supabaseServer();
@@ -159,6 +239,14 @@ export async function createAccount(userId:string,raw:unknown){
  check(result.error);await savePresentation(db,userId,result.data!,{color,defaultRiskPercent});return ownedAccount(userId,result.data!);
 }
 export async function updateAccount(userId:string,id:string,raw:unknown){
+ if((raw as {identityOnly?:unknown})?.identityOnly===true){
+  // Accounts with stage history: type and rules belong to the stages.
+  const db=await supabaseServer(),{stages}=await loadAccountsAndGroups(db,userId);
+  if(stages.filter(st=>st.accountId===id).length<2)throw new HttpError(422,'Use the full account form for this account.');
+  const {color,defaultRiskPercent,...identity}=accountIdentitySchema.extend({color:z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),defaultRiskPercent:z.preprocess(v=>v===''?null:v,z.string().regex(/^\d+(\.\d{1,8})?$/).refine(v=>Number(v)>0&&Number(v)<=1).nullable()).optional()}).parse(raw);
+  const result=await db.rpc('save_trading_account',{p_data:{...identity,accountType:'demo',currentPhase:null,rules:[]} as unknown as Json,p_id:id});
+  check(result.error);await savePresentation(db,userId,id,{color,defaultRiskPercent});return ownedAccount(userId,id);
+ }
  const {color,defaultRiskPercent,...data}=accountSchema.parse(raw),db=await supabaseServer();
  const result=await db.rpc('save_trading_account',{p_data:data as unknown as Json,p_id:id});
  check(result.error);await savePresentation(db,userId,id,{color,defaultRiskPercent});return ownedAccount(userId,result.data!);

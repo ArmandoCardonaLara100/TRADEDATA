@@ -23,6 +23,26 @@ export interface TradingAccount {
  riskMetric: 'planned' | 'average-win'; createdAt: string;
  accountType: AccountType | null; currentPhase: number | null; rules: AccountRule[];
  color: string; defaultRiskPercent: string | null;
+ /** Active stage, when the account tracks stages. */
+ activeStage?: AccountStage | null;
+}
+export type StageKey = `phase_${number}` | 'funded' | 'breached';
+export interface AccountStage {
+ id: string; accountId: string; stage: string; stageOrder: number;
+ /** Wall-clock 'YYYY-MM-DD HH:MM:SS', like trade date + time. */
+ startedAt: string; endedAt: string | null; startingBalance: string;
+ profitTargetPct: string | null; maxLossPct: string; dailyLossPct: string | null;
+ drawdownType: DrawdownType; profitSplitPct: string | null; templateId: string | null; note: string;
+}
+export interface Withdrawal {
+ id: string; accountId: string; stageId: string; withdrawnAt: string; date: string;
+ grossProfitWithdrawn: string; amountReceived: string; balanceBefore: string; balanceAfter: string;
+ resetsBalance: boolean; note: string;
+}
+export interface FirmTemplate {
+ id: string; firm: string; program: string; note: string;
+ phases: {profitTargetPct: number | null; maxLossPct: number; dailyLossPct: number | null; drawdownType: DrawdownType}[];
+ funded: {profitTargetPct: number | null; maxLossPct: number; dailyLossPct: number | null; drawdownType: DrawdownType; profitSplitPct: number | null; resetsBalance: boolean};
 }
 export type CountBy = 'idea' | 'execution';
 export type Units = 'usd' | 'pct' | 'r';

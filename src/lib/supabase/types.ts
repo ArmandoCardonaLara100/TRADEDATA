@@ -14,6 +14,24 @@ export type Database = {
   }
   public: {
     Tables: {
+      account_stages: {
+        Row: { account_id: string; created_at: string; daily_loss_pct: number | null; drawdown_type: string; ended_at: string | null; id: string; max_loss_pct: number; note: string; profit_split_pct: number | null; profit_target_pct: number | null; stage: string; stage_order: number; started_at: string; starting_balance: number; template_id: string | null; user_id: string }
+        Insert: { account_id: string; daily_loss_pct?: number | null; drawdown_type?: string; ended_at?: string | null; max_loss_pct: number; note?: string; profit_split_pct?: number | null; profit_target_pct?: number | null; stage: string; stage_order: number; started_at: string; starting_balance: number; template_id?: string | null; user_id: string }
+        Update: { ended_at?: string | null; note?: string }
+        Relationships: []
+      }
+      withdrawals: {
+        Row: { account_id: string; amount_received: number; balance_after: number; balance_before: number; created_at: string; date: string; gross_profit_withdrawn: number; id: string; note: string; resets_balance: boolean; stage_id: string; user_id: string; withdrawn_at: string }
+        Insert: { account_id: string; amount_received: number; balance_after: number; balance_before: number; gross_profit_withdrawn: number; note?: string; resets_balance?: boolean; stage_id: string; user_id: string; withdrawn_at: string }
+        Update: { note?: string }
+        Relationships: []
+      }
+      firm_templates: {
+        Row: { firm: string; funded: Json; id: string; note: string; phases: Json; program: string; sort_order: number }
+        Insert: { firm: string; funded: Json; id: string; note?: string; phases: Json; program: string; sort_order?: number }
+        Update: { note?: string }
+        Relationships: []
+      }
       account_groups: {
         Row: { created_at: string; id: string; name: string; updated_at: string; user_id: string }
         Insert: { created_at?: string; id?: string; name: string; updated_at?: string; user_id: string }
@@ -541,6 +559,14 @@ export type Database = {
       }
     }
     Views: {
+      account_stage_records: {
+        Row: { account_id: string | null; daily_loss_pct: string | null; drawdown_type: string | null; ended_at: string | null; id: string | null; max_loss_pct: string | null; note: string | null; profit_split_pct: string | null; profit_target_pct: string | null; stage: string | null; stage_order: number | null; started_at: string | null; starting_balance: string | null; template_id: string | null; user_id: string | null }
+        Relationships: []
+      }
+      withdrawal_records: {
+        Row: { account_id: string | null; amount_received: string | null; balance_after: string | null; balance_before: string | null; date: string | null; gross_profit_withdrawn: string | null; id: string | null; note: string | null; resets_balance: boolean | null; stage_id: string | null; user_id: string | null; withdrawn_at: string | null }
+        Relationships: []
+      }
       account_records: {
         Row: {
           color: string | null
@@ -765,6 +791,11 @@ export type Database = {
       }
     }
     Functions: {
+      record_withdrawal: { Args: { p_account_id: string; p_data: Json }; Returns: string }
+      start_account_stages: { Args: { p_account_id: string; p_data: Json }; Returns: string }
+      transition_account_stage: { Args: { p_account_id: string; p_data: Json }; Returns: string }
+      undo_last_stage: { Args: { p_account_id: string }; Returns: string }
+      update_active_stage: { Args: { p_account_id: string; p_data: Json }; Returns: string }
       link_trade_executions: { Args: { p_trade_ids: string[] }; Returns: string }
       save_account_group: {
         Args: { p_account_ids: string[]; p_id?: string; p_name: string }

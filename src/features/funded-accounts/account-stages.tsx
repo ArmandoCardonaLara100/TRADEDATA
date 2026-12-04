@@ -1,0 +1,257 @@
+'use client';
+import {useCallback,useEffect,useMemo,useState,type FormEvent} from 'react';
+import Link from 'next/link';
+import {Check,ChartNoAxesCombined,Pencil,RotateCcw,Trash2,TriangleAlert} from 'lucide-react';
+import {CartesianGrid,Line,LineChart,ReferenceLine,ResponsiveContainer,Tooltip,XAxis,YAxis} from 'recharts';
+import {Button,Empty,ErrorMessage,Field,Modal,Panel} from '@/components/ui';
+import {api,message} from '@/lib/client';
+import {money,percent} from '@/lib/format';
+import {useLanguage,type MessageKey} from '@/lib/i18n';
+import {localTradeDate} from '@/lib/trade-date';
+import {accountsScopeKey} from '@/lib/scope';
+import {stagePhase} from '@/lib/analytics/stages';
+import {useWorkspace} from '@/features/workspace/context';
+import {fill} from '@/features/workspace/account-scope';
+import type {getAccountStages} from '@/lib/server/repository';
+import type {AccountStage,FirmTemplate,TradingAccount} from '@/types/trading';
+
+type Data=Awaited<ReturnType<typeof getAccountStages>>;
+type Ledger=Data['ledgers'][number];
+type Translate=(key:MessageKey)=>string;
+type FormMode={kind:'advance'|'funded'|'lost'|'start'|'edit'}|{kind:'withdraw'};
+
+export function stageName(stage:string,t:Translate){
+ const phase=stagePhase(stage);
+ return phase!==null?fill(t('stages.phase'),{phase}):t(stage==='funded'?'stages.funded':'stages.breached');
+}
+const nowLocal=()=>{const d=new Date(),pad=(n:number)=>String(n).padStart(2,'0');return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;};
+const toInput=(wallClock:string)=>wallClock.slice(0,16).replace(' ','T');
+const pct=(value:string|number|null)=>value===null||value===''?'':String(Number(value));
+const signed=(value:number,currency:string)=>`${value>0?'+':''}${money(value,currency)}`;
+const stageColor=(stage:string)=>stage==='funded'?'#36b88f':stage==='breached'?'#ed7186':'#4c8dff';
+
+/** Pick the account to show: the single selected one, else the first with stages, else a challenge/funded one. */
+function defaultAccount(accounts:TradingAccount[],scopeIds:string[]){
+ if(scopeIds.length===1)return scopeIds[0];
+ return (accounts.find(a=>a.activeStage)||accounts.find(a=>a.accountType==='challenge'||a.accountType==='funded')||accounts[0])?.id||'';
+}
+
+export function AccountStagesView(){
+ const {accounts,scope,refresh,notify}=useWorkspace(),{t,language}=useLanguage();
+ const locale=language==='es'?'es-MX':'en-US';
+ const [accountId,setAccountId]=useState(()=>defaultAccount(accounts,scope.accountIds));
+ const [data,setData]=useState<Data|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(false),[form,setForm]=useState<FormMode|null>(null),[confirmUndo,setConfirmUndo]=useState(false),[deleting,setDeleting]=useState<string|null>(null),[busy,setBusy]=useState(false);
+ useEffect(()=>{const fromUrl=new URLSearchParams(window.location.search).get('account');if(fromUrl&&accounts.some(a=>a.id===fromUrl))setAccountId(fromUrl);},[accounts]);
+ const load=useCallback(async()=>{
+  if(!accountId)return;setLoading(true);setError('');
+  try{setData(await api<Data>(`/api/accounts/${accountId}/stages?today=${localTradeDate()}`));}catch(e){setError(message(e));}finally{setLoading(false);}
+ },[accountId]);
+ useEffect(()=>{setForm(null);void load();const url=new URL(window.location.href);if(accountId){url.searchParams.set('account',accountId);window.history.replaceState(window.history.state,'',url);}},[accountId,load]);
+ const after=async(text:string)=>{setForm(null);notify(text);await load();await refresh();};
+ const formatDate=(wallClock:string)=>new Intl.DateTimeFormat(locale,{day:'numeric',month:'short',timeZone:'UTC'}).format(new Date(`${wallClock.slice(0,10)}T12:00:00Z`));
+ if(!accounts.length)return <Panel><Empty title={t('stages.titleNone')} description={t('stages.noAccounts')}/></Panel>;
+ const account=data?.account,currency=account?.currency||'USD';
+ const picker=<label className="stages-account-picker"><span>{t('stages.account')}</span><select className="filter-control" value={accountId} onChange={e=>setAccountId(e.target.value)}>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>;
+ if(!data||!account)return <>{picker}<ErrorMessage error={error}/>{loading&&<p className="table-status" role="status">{t('common.loading')}</p>}</>;
+
+ const stages=data.stages,active=stages.find(s=>s.id===data.activeStageId)||null,ledger=data.ledgers.find(l=>l.stageId===active?.id)||null;
+ const template=data.templates.find(tp=>tp.id===(active?.templateId||stages.find(s=>s.templateId)?.templateId));
+ const next=data.next.find(s=>s!=='breached');
+ const actionLabel=next?.startsWith('phase_')?fill(t('stages.advance'),{phase:stagePhase(next)!}):next==='funded'?fill(t('stages.toFunded'),{phase:stagePhase(active!.stage)!}):'';
+ const canUndo=Boolean(active&&active.stageOrder>1&&!data.withdrawals.some(w=>w.stageId===active.id));
+ const title=!active?t('stages.titleNone'):active.stage==='breached'?t('stages.titleBreached'):active.stage==='funded'?t('stages.titleFunded'):fill(t(ledger?.target?.reached?'stages.titlePhaseReached':'stages.titlePhase'),{phase:stagePhase(active.stage)!});
+ const program=template?`${template.firm} ${template.program}`:t(`account.type.${account.accountType||'unclassified'}` as MessageKey);
+
+ async function undo(){setBusy(true);try{await api(`/api/accounts/${accountId}/stages/undo`,{method:'POST'});setConfirmUndo(false);await after(t('stages.undone'));}catch(e){setError(message(e));}finally{setBusy(false);}}
+ async function removeWithdrawal(id:string){setBusy(true);try{await api(`/api/withdrawals/${id}`,{method:'DELETE'});setDeleting(null);await after(t('stages.withdrawalDeleted'));}catch(e){setError(message(e));}finally{setBusy(false);}}
+
+ return <>
+  {picker}
+  <div className="page-heading stages-heading"><div><div className="eyebrow">{fill(t('stages.eyebrow'),{name:account.name.toUpperCase(),program:program.toUpperCase(),size:money(Number(account.initialBalance),currency)})}</div><h1>{title}</h1></div>
+   {active&&<div className="heading-actions">
+    {canUndo&&<Button variant="ghost" onClick={()=>setConfirmUndo(true)}><RotateCcw size={15}/>{t('stages.undo')}</Button>}
+    {active.stage!=='breached'&&<Button variant="secondary" className="danger-outline" onClick={()=>setForm({kind:'lost'})}>{t('stages.markLost')}</Button>}
+    {active.stage==='funded'?<Button onClick={()=>setForm({kind:'withdraw'})}>{t('stages.withdraw')}</Button>:next&&<Button onClick={()=>setForm({kind:next==='funded'?'funded':'advance'})}>{actionLabel}</Button>}
+   </div>}
+  </div>
+  <ErrorMessage error={error}/>
+  {!active?<Panel><Empty title={t('stages.titleNone')} description={t(account.accountType==='own_capital'||account.accountType==='demo'?'stages.noneOwn':'stages.noneText')} action={<Button onClick={()=>setForm({kind:'start'})}>{t('stages.start')}</Button>}/>{form?.kind==='start'&&<div className="panel-body"><StageForm mode="start" data={data} onDone={()=>void after(t('stages.saved'))} onCancel={()=>setForm(null)}/></div>}</Panel>:<>
+   <Stepper data={data} active={active} t={t} currency={currency}/>
+   <Banner active={active} ledger={ledger} actionLabel={actionLabel} t={t} formatDate={formatDate}/>
+   <div className="stages-layout">
+    <div className="stages-main">
+     <div className="stages-cards">
+      <div className="metric"><div className="metric-label">{t('stages.balance')}</div><div className="metric-value">{money(ledger?.balance??Number(active.startingBalance),currency)}</div><div className="metric-detail">{fill(t('stages.startingBalance'),{value:money(Number(active.startingBalance),currency)})}</div></div>
+      <div className="metric"><div className="metric-label">{t('stages.stageResult')}</div><div className={`metric-value ${(ledger?.net??0)>=0?'positive':'negative'}`}>{signed(ledger?.net??0,currency)}</div><div className="metric-detail">{fill(t('stages.stageResultDetail'),{count:ledger?.operations??0,pct:`${(ledger?.netPct??0)>0?'+':''}${percent(ledger?.netPct??0)}`})}</div></div>
+      <div className="metric"><div className="metric-label">{t('stages.received')}</div><div className="metric-value positive">{money(data.withdrawn.received,currency)}</div><div className="metric-detail">{active.stage==='funded'&&ledger?.withdrawable!==null&&ledger?.withdrawable!==undefined&&ledger.withdrawable>0?fill(t('stages.withdrawable'),{value:money(ledger.withdrawable,currency),split:percent(Number(active.profitSplitPct),0)}):data.withdrawn.count?fill(t('stages.receivedDetail'),{count:data.withdrawn.count,gross:money(data.withdrawn.gross,currency)}):t('stages.noWithdrawals')}</div></div>
+     </div>
+     <Panel title={t('stages.chart')} actions={<span className="panel-note">{t('stages.chartNote')}</span>}><StageChart data={data} t={t} currency={currency}/></Panel>
+     <Panel title={t('stages.history')} actions={<Link className="text-link" href={`/statistics?scope=${accountsScopeKey([account.id])}&stage=${active.id}`}><ChartNoAxesCombined size={14}/>{t('stages.statsLink')}</Link>}>
+      <History data={data} t={t} currency={currency} formatDate={formatDate} onDelete={setDeleting}/>
+     </Panel>
+    </div>
+    <aside className="stages-side">
+     {form&&form.kind!=='start'&&<Panel className="stage-form-panel" title={form.kind==='withdraw'?t('stages.formWithdraw'):form.kind==='lost'?t('stages.formLost'):form.kind==='edit'?t('stages.formEdit'):form.kind==='funded'?fill(t('stages.formFunded'),{phase:stagePhase(active.stage)!}):fill(t('stages.formAdvance'),{phase:stagePhase(next||'')??''})}>
+      <div className="panel-body">{form.kind==='withdraw'?<WithdrawalForm data={data} active={active} ledger={ledger} onDone={()=>void after(t('stages.withdrawalSaved'))} onCancel={()=>setForm(null)}/>:<StageForm mode={form.kind} data={data} onDone={()=>void after(t(form.kind==='lost'?'stages.lostSaved':form.kind==='edit'?'stages.rulesSaved':'stages.saved'))} onCancel={()=>setForm(null)}/>}</div>
+     </Panel>}
+     <RulesCard active={active} ledger={ledger} t={t} currency={currency} onEdit={active.stage==='breached'?undefined:()=>setForm({kind:'edit'})}/>
+    </aside>
+   </div>
+  </>}
+  <Modal open={confirmUndo} onOpenChange={setConfirmUndo} title={t('stages.undo')} description={active?fill(t('stages.undoConfirm'),{stage:stageName(active.stage,t)}):undefined}><div className="dialog-actions"><Button variant="secondary" onClick={()=>setConfirmUndo(false)}>{t('app.cancel')}</Button><Button loading={busy} onClick={()=>void undo()}>{t('stages.undo')}</Button></div></Modal>
+  <Modal open={Boolean(deleting)} onOpenChange={value=>{if(!value)setDeleting(null);}} title={t('stages.deleteWithdrawal')} description={t('stages.deleteWithdrawalConfirm')}><div className="dialog-actions"><Button variant="secondary" onClick={()=>setDeleting(null)}>{t('app.cancel')}</Button><Button variant="danger" loading={busy} onClick={()=>deleting&&void removeWithdrawal(deleting)}>{t('stages.deleteWithdrawal')}</Button></div></Modal>
+ </>;
+}
+
+function Stepper({data,active,t,currency}:{data:Data;active:AccountStage;t:Translate;currency:string}){
+ const reachedFunded=data.stages.some(s=>s.stage==='funded'),activePhase=stagePhase(active.stage),stageFor=(key:string)=>[...data.stages].reverse().find(s=>s.stage===key);
+ const rule=(phase:number|null)=>data.account.rules.find(r=>r.phaseNumber===phase);
+ const steps=[
+  ...Array.from({length:data.phaseCount},(_,i)=>{const key=`phase_${i+1}`,stage=stageFor(key),target=stage?.profitTargetPct??rule(i+1)?.profitTarget??null;
+   return {key,title:stageName(key,t),detail:target?fill(t('stages.stepTarget'),{value:`${pct(target)}%`}):'',done:reachedFunded||(activePhase!==null&&i+1<activePhase)||Boolean(stage&&stage.endedAt&&active.stage!=='breached'&&(activePhase??99)>i+1),current:active.stage===key};}),
+  {key:'funded',title:t('stages.funded'),detail:stageFor('funded')?.profitSplitPct?fill(t('stages.stepSplit'),{value:`${pct(stageFor('funded')!.profitSplitPct)}%`}):'',done:reachedFunded&&active.stage!=='funded',current:active.stage==='funded'},
+  {key:'withdrawals',title:t('stages.withdrawals'),detail:data.withdrawn.count?fill(t('stages.stepWithdrawals'),{count:data.withdrawn.count,amount:money(data.withdrawn.received,currency)}):t('stages.stepNoWithdrawals'),done:data.withdrawn.count>0,current:false},
+ ];
+ return <ol className={`stage-stepper ${active.stage==='breached'?'is-breached':''}`}>{steps.map((step,i)=><li key={step.key} className={step.current?'current':step.done?'done':''} aria-current={step.current?'step':undefined}>
+  <span className="stage-step-index">{step.done?<Check size={14}/>:i+1}</span><span><strong>{step.title}</strong><small>{step.detail}</small></span></li>)}
+  {active.stage==='breached'&&<li className="current breached"><span className="stage-step-index"><TriangleAlert size={14}/></span><span><strong>{t('stages.breached')}</strong><small/></span></li>}
+ </ol>;
+}
+
+function Banner({active,ledger,actionLabel,t,formatDate}:{active:AccountStage;ledger:Ledger|null;actionLabel:string;t:Translate;formatDate:(v:string)=>string}){
+ if(active.stage==='breached')return <p className="stage-banner danger">{fill(t('stages.bannerBreached'),{date:formatDate(active.startedAt)})}</p>;
+ if(ledger?.loss.breached)return <p className="stage-banner danger">{t('stages.bannerLimit')}</p>;
+ if(active.stage==='funded')return <p className="stage-banner">{t('stages.bannerFunded')}</p>;
+ if(ledger?.target?.reached&&actionLabel)return <p className="stage-banner">{fill(t('stages.bannerReached'),{reached:percent(ledger.target.reachedPct),target:`${pct(ledger.target.targetPct)}%`,action:actionLabel})}</p>;
+ return null;
+}
+
+function StageChart({data,t,currency}:{data:Data;t:Translate;currency:string}){
+ const {rows,starts}=useMemo(()=>{
+  const rows:Record<string,number|string|null>[]=[],starts:{x:number;label:string;color:string}[]=[];
+  for(const ledger of data.ledgers){
+   const stage=data.stages.find(s=>s.id===ledger.stageId)!;starts.push({x:rows.length,label:stageName(stage.stage,t),color:stageColor(stage.stage)});
+   for(const point of ledger.points)rows.push({x:rows.length,label:point.label,[ledger.stageId]:point.balance});
+  }
+  return {rows,starts};
+ },[data,t]);
+ if(rows.length<=data.ledgers.length)return <Empty title={t('stages.chart')} description={t('stages.chartEmpty')}/>;
+ return <div className="chart stage-chart" role="img" aria-label={t('stages.chart')}><ResponsiveContainer width="100%" height="100%"><LineChart data={rows} margin={{top:24,right:16,bottom:4,left:0}}>
+  <CartesianGrid vertical={false} stroke="var(--chart-grid)" strokeDasharray="3 5"/>
+  <XAxis dataKey="x" type="number" domain={[0,Math.max(rows.length-1,1)]} hide/>
+  <YAxis stroke="var(--text-faint)" fontSize={11} tickLine={false} axisLine={false} width={64} domain={['auto','auto']} tickFormatter={v=>new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:1}).format(Number(v))}/>
+  {starts.map(s=><ReferenceLine key={s.x} x={s.x} stroke="var(--border-strong)" strokeDasharray="3 4" label={{value:s.label,position:'insideTopLeft',fill:'var(--text-faint)',fontSize:11}}/>)}
+  <ReferenceLine y={Number(data.stages[0]?.startingBalance)} stroke="var(--border-strong)" strokeDasharray="2 4"/>
+  <Tooltip contentStyle={{background:'var(--surface-raised)',border:'1px solid var(--border)',borderRadius:10,fontSize:12,color:'var(--text)'}} labelFormatter={(_,payload)=>String(payload?.[0]?.payload?.label??'')} formatter={value=>money(Number(value),currency)}/>
+  {data.ledgers.map(l=>{const stage=data.stages.find(s=>s.id===l.stageId)!;return <Line key={l.stageId} dataKey={l.stageId} name={stageName(stage.stage,t)} stroke={stageColor(stage.stage)} strokeWidth={2} dot={false} connectNulls isAnimationActive={false}/>;})}
+ </LineChart></ResponsiveContainer></div>;
+}
+
+function History({data,t,currency,formatDate,onDelete}:{data:Data;t:Translate;currency:string;formatDate:(v:string)=>string;onDelete:(id:string)=>void}){
+ type Item={at:string;text:string;color:string;withdrawalId?:string};
+ const items:Item[]=[];
+ data.stages.forEach((stage,index)=>{
+  const previous=data.stages[index-1],previousLedger=previous&&data.ledgers.find(l=>l.stageId===previous.id);
+  const balance=money(Number(stage.startingBalance),currency);
+  const text=!previous?fill(t('stages.historyStart'),{stage:stageName(stage.stage,t),balance})
+   :stage.stage==='breached'?fill(t('stages.historyLost'),{previous:stageName(previous.stage,t),result:signed(previousLedger?.net??0,currency),count:previousLedger?.operations??0})
+   :fill(t('stages.historyMove'),{stage:stageName(stage.stage,t),balance,previous:stageName(previous.stage,t),result:signed(previousLedger?.net??0,currency),count:previousLedger?.operations??0});
+  items.push({at:stage.startedAt,text,color:stageColor(stage.stage)});
+ });
+ for(const w of data.withdrawals){
+  const stage=data.stages.find(s=>s.id===w.stageId),split=stage?.profitSplitPct;
+  const head=split?fill(t('stages.historyWithdrawal'),{received:money(Number(w.amountReceived),currency),split:`${pct(split)}%`,gross:money(Number(w.grossProfitWithdrawn),currency)}):fill(t('stages.historyWithdrawalNoSplit'),{received:money(Number(w.amountReceived),currency),gross:money(Number(w.grossProfitWithdrawn),currency)});
+  items.push({at:w.withdrawnAt,text:`${head} · ${fill(t(w.resetsBalance?'stages.historyReset':'stages.historyReduced'),{balance:money(Number(w.balanceAfter),currency)})}`,color:'#f5a524',withdrawalId:w.id});
+ }
+ items.sort((a,b)=>b.at.localeCompare(a.at));
+ return <ul className="stage-history">{items.map(item=><li key={`${item.at}-${item.text}`}><i style={{background:item.color}}/><span>{item.text}</span><time>{formatDate(item.at)}</time>{item.withdrawalId&&<button type="button" className="icon-button" aria-label={t('stages.deleteWithdrawal')} onClick={()=>onDelete(item.withdrawalId!)}><Trash2 size={14}/></button>}</li>)}</ul>;
+}
+
+function RulesCard({active,ledger,t,currency,onEdit}:{active:AccountStage;ledger:Ledger|null;t:Translate;currency:string;onEdit?:()=>void}){
+ const rows:[string,string][]=[
+  [t('stages.target'),active.profitTargetPct?`${percent(Number(active.profitTargetPct))}`:t('stages.noTarget')],
+  [t('stages.maxLoss'),percent(Number(active.maxLossPct))],
+  [t('stages.dailyLoss'),active.dailyLossPct?`${percent(Number(active.dailyLossPct))}${ledger?.daily?` · ${fill(t('stages.dailyLeft'),{value:money(Math.max(0,ledger.daily.room),currency)})}`:''}`:'—'],
+  active.stage==='funded'&&active.profitSplitPct?[t('stages.split'),`${pct(active.profitSplitPct)}%`]:[t('stages.drawdown'),t(`account.drawdown.${active.drawdownType}` as MessageKey)],
+ ];
+ if(ledger&&active.stage!=='breached')rows.push([t('stages.room'),fill(t('stages.roomValue'),{value:money(Math.max(0,ledger.loss.room),currency),pct:percent(ledger.loss.roomPctOfSize,1)})]);
+ return <Panel className="stage-rules" title={t('stages.rules')} actions={onEdit&&<button type="button" className="text-link" onClick={onEdit}><Pencil size={13}/>{t('stages.editRules')}</button>}><dl className="stat-list">{rows.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl><div style={{height:12}}/></Panel>;
+}
+
+type StageValues={stage:string;startedAt:string;startingBalance:string;profitTargetPct:string;maxLossPct:string;dailyLossPct:string;drawdownType:'static'|'trailing';profitSplitPct:string;templateId:string;note:string};
+/** Values for the next stage: the account's own rules first, then the chosen firm template. */
+function prefill(target:string,data:Data,templateId:string,active:AccountStage|null):StageValues{
+ const phase=stagePhase(target),template:FirmTemplate|undefined=data.templates.find(tp=>tp.id===templateId);
+ const own=data.account.rules.find(r=>r.phaseNumber===(target==='funded'?null:phase)&&(target!=='funded'||data.account.accountType==='funded'));
+ const fromTemplate=target==='funded'?template?.funded:phase?template?.phases[phase-1]:undefined;
+ const base={stage:target,startedAt:nowLocal(),startingBalance:active?.startingBalance?String(Number(active.startingBalance)):String(Number(data.account.initialBalance)),templateId,note:''};
+ if(target==='breached'&&active)return {...base,startingBalance:String(data.ledgers.find(l=>l.stageId===active.id)?.balance??Number(active.startingBalance)),profitTargetPct:'',maxLossPct:pct(active.maxLossPct),dailyLossPct:pct(active.dailyLossPct),drawdownType:active.drawdownType,profitSplitPct:pct(active.profitSplitPct)};
+ if(!templateId&&own)return {...base,profitTargetPct:target==='funded'?'':pct(own.profitTarget),maxLossPct:pct(own.maxLossLimit),dailyLossPct:pct(own.dailyLossLimit),drawdownType:own.drawdownType,profitSplitPct:''};
+ if(fromTemplate)return {...base,profitTargetPct:pct(fromTemplate.profitTargetPct),maxLossPct:pct(fromTemplate.maxLossPct),dailyLossPct:pct(fromTemplate.dailyLossPct),drawdownType:fromTemplate.drawdownType,profitSplitPct:target==='funded'&&template?pct(template.funded.profitSplitPct):''};
+ return {...base,profitTargetPct:'',maxLossPct:active?pct(active.maxLossPct):'',dailyLossPct:active?pct(active.dailyLossPct):'',drawdownType:active?.drawdownType||'static',profitSplitPct:''};
+}
+
+function StageForm({mode,data,onDone,onCancel}:{mode:'advance'|'funded'|'lost'|'start'|'edit';data:Data;onDone:()=>void;onCancel:()=>void}){
+ const {t}=useLanguage(),active=data.stages.find(s=>s.id===data.activeStageId)||null;
+ const initialTarget=mode==='lost'?'breached':mode==='edit'?active!.stage:mode==='start'?(data.account.accountType==='funded'?'funded':`phase_${data.account.currentPhase||1}`):data.next.find(s=>s!=='breached')!;
+ const firstTemplate=active?.templateId||'';
+ const [values,setValues]=useState<StageValues>(()=>mode==='edit'&&active?{stage:active.stage,startedAt:toInput(active.startedAt),startingBalance:String(Number(active.startingBalance)),profitTargetPct:pct(active.profitTargetPct),maxLossPct:pct(active.maxLossPct),dailyLossPct:pct(active.dailyLossPct),drawdownType:active.drawdownType,profitSplitPct:pct(active.profitSplitPct),templateId:active.templateId||'',note:active.note}:prefill(initialTarget,data,firstTemplate,active));
+ const [busy,setBusy]=useState(false),[error,setError]=useState('');
+ const set=(patch:Partial<StageValues>)=>setValues(v=>({...v,...patch}));
+ const template=data.templates.find(tp=>tp.id===values.templateId);
+ const showTarget=values.stage!=='funded'&&values.stage!=='breached',showSplit=values.stage==='funded',lost=mode==='lost';
+ async function submit(event:FormEvent){
+  event.preventDefault();setBusy(true);setError('');
+  try{
+   const body={...values,startedAt:values.startedAt.replace('T',' '),profitTargetPct:showTarget?values.profitTargetPct:'',profitSplitPct:showSplit?values.profitSplitPct:''};
+   if(mode==='edit')await api(`/api/accounts/${data.account.id}/stages/active`,{method:'PATCH',body:JSON.stringify(body)});
+   else await api(`/api/accounts/${data.account.id}/stages`,{method:'POST',body:JSON.stringify(mode==='start'?{...body,start:true}:body)});
+   onDone();
+  }catch(e){setError(message(e));}finally{setBusy(false);}
+ }
+ const phaseOptions=Array.from({length:Math.max(data.phaseCount,1)},(_,i)=>`phase_${i+1}`);
+ return <form className="form-stack stage-form" onSubmit={submit}>
+  <ErrorMessage error={error}/>
+  {!lost&&mode!=='edit'&&<p className="muted stage-form-intro">{fill(t('stages.prefilled'),{source:template?fill(t('stages.sourceTemplate'),{firm:template.firm,program:template.program}):t('stages.sourceAccount')})}</p>}
+  {!lost&&mode!=='edit'&&<Field label={t('stages.template')} hint={template?t('stages.templateNote'):undefined}><select value={values.templateId} onChange={e=>setValues(v=>({...prefill(v.stage,data,e.target.value,active),startedAt:v.startedAt}))}><option value="">{t('stages.templateAccount')}</option>{data.templates.map(tp=><option key={tp.id} value={tp.id}>{tp.firm} · {tp.program}</option>)}</select></Field>}
+  {mode==='start'&&<Field label={t('stages.currentStage')}><select value={values.stage} onChange={e=>setValues(v=>({...prefill(e.target.value,data,v.templateId,active),startedAt:v.startedAt}))}>{[...phaseOptions,'funded'].map(s=><option key={s} value={s}>{stageName(s,t)}</option>)}</select></Field>}
+  <Field label={t(lost?'stages.lostDate':mode==='start'||mode==='edit'?'stages.startDate':'stages.approvalDate')}><input type="datetime-local" required value={values.startedAt} onChange={e=>set({startedAt:e.target.value})}/></Field>
+  {!lost&&<>
+   <Field label={t('stages.newStartingBalance')}><input type="number" required min="0.01" step="0.01" value={values.startingBalance} onChange={e=>set({startingBalance:e.target.value})}/></Field>
+   <div className="form-grid">
+    {showTarget&&<Field label={t('stages.targetField')}><input type="number" min="0.01" max="100" step="0.01" value={values.profitTargetPct} placeholder={t('stages.optional')} onChange={e=>set({profitTargetPct:e.target.value})}/></Field>}
+    {showSplit&&<Field label={t('stages.splitField')}><input type="number" min="0.01" max="100" step="0.01" value={values.profitSplitPct} placeholder={t('stages.optional')} onChange={e=>set({profitSplitPct:e.target.value})}/></Field>}
+    <Field label={t('stages.maxLossField')}><input type="number" required min="0.01" max="100" step="0.01" value={values.maxLossPct} onChange={e=>set({maxLossPct:e.target.value})}/></Field>
+    <Field label={t('stages.dailyLossField')}><input type="number" min="0.01" max="100" step="0.01" value={values.dailyLossPct} placeholder={t('stages.optional')} onChange={e=>set({dailyLossPct:e.target.value})}/></Field>
+    <Field label={t('stages.drawdown')}><select value={values.drawdownType} onChange={e=>set({drawdownType:e.target.value as 'static'|'trailing'})}><option value="static">{t('account.drawdown.static')}</option><option value="trailing">{t('account.drawdown.trailing')}</option></select></Field>
+   </div>
+  </>}
+  {mode!=='edit'&&<Field label={t('stages.note')}><input maxLength={500} value={values.note} placeholder={t('stages.optional')} onChange={e=>set({note:e.target.value})}/></Field>}
+  {mode!=='edit'&&mode!=='start'&&<p className="info-note">{t('stages.keepTrades')}</p>}
+  <div className="dialog-actions"><Button type="button" variant="secondary" onClick={onCancel}>{t('app.cancel')}</Button><Button loading={busy} variant={lost?'danger':'primary'}>{t('stages.confirm')}</Button></div>
+ </form>;
+}
+
+function WithdrawalForm({data,active,ledger,onDone,onCancel}:{data:Data;active:AccountStage;ledger:Ledger|null;onDone:()=>void;onCancel:()=>void}){
+ const {t}=useLanguage(),currency=data.account.currency,split=active.profitSplitPct?Number(active.profitSplitPct):null,profit=ledger?.profitAvailable??0;
+ const template=data.templates.find(tp=>tp.id===active.templateId);
+ const [values,setValues]=useState({withdrawnAt:nowLocal(),grossProfitWithdrawn:profit>0?profit.toFixed(2):'',amountReceived:profit>0?(split?profit*split/100:profit).toFixed(2):'',resetsBalance:template?template.funded.resetsBalance:true,note:''});
+ const [busy,setBusy]=useState(false),[error,setError]=useState('');
+ const after=values.resetsBalance?Number(active.startingBalance):(ledger?.balance??0)-Number(values.grossProfitWithdrawn||0);
+ async function submit(event:FormEvent){
+  event.preventDefault();setBusy(true);setError('');
+  try{await api(`/api/accounts/${data.account.id}/withdrawals`,{method:'POST',body:JSON.stringify({...values,withdrawnAt:values.withdrawnAt.replace('T',' ')})});onDone();}
+  catch(e){setError(message(e));}finally{setBusy(false);}
+ }
+ return <form className="form-stack stage-form" onSubmit={submit}>
+  <ErrorMessage error={error}/>
+  <p className="muted stage-form-intro">{split?fill(t('stages.withdrawIntro'),{profit:money(profit,currency),split:`${pct(split)}%`,received:money(profit*split/100,currency)}):fill(t('stages.withdrawIntroNoSplit'),{profit:money(profit,currency)})}</p>
+  <Field label={t('stages.withdrawDate')}><input type="datetime-local" required value={values.withdrawnAt} onChange={e=>setValues(v=>({...v,withdrawnAt:e.target.value}))}/></Field>
+  <Field label={`${t('stages.amountReceived')} (${currency})`}><input type="number" required min="0" step="0.01" value={values.amountReceived} onChange={e=>setValues(v=>({...v,amountReceived:e.target.value}))}/></Field>
+  <Field label={`${t('stages.grossWithdrawn')} (${currency})`}><input type="number" required min="0.01" step="0.01" value={values.grossProfitWithdrawn} onChange={e=>setValues(v=>({...v,grossProfitWithdrawn:e.target.value,amountReceived:split&&e.target.value?(Number(e.target.value)*split/100).toFixed(2):v.amountReceived}))}/></Field>
+  <label className="switch-row stage-reset"><span><strong>{t('stages.resets')}</strong><small>{t('stages.resetsHint')}</small></span><input type="checkbox" checked={values.resetsBalance} onChange={e=>setValues(v=>({...v,resetsBalance:e.target.checked}))}/></label>
+  <Field label={t('stages.balanceAfter')}><output className="net-result-preview">{values.resetsBalance?fill(t('stages.balanceAfterReset'),{value:money(after,currency)}):money(after,currency)}</output></Field>
+  <p className="info-note">{t('stages.keepTrades')}</p>
+  <div className="dialog-actions"><Button type="button" variant="secondary" onClick={onCancel}>{t('app.cancel')}</Button><Button loading={busy}>{t('stages.confirm')}</Button></div>
+ </form>;
+}

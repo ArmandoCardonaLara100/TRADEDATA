@@ -14,15 +14,20 @@ export const OPEN_SCOPE_EVENT='tradedata:open-scope-picker';
 type Translate=(key:MessageKey)=>string;
 const fill=(text:string,values:Record<string,string|number>)=>Object.entries(values).reduce((out,[k,v])=>out.replaceAll(`{${k}}`,String(v)),text);
 
-export function stageLabel(account:Pick<TradingAccount,'accountType'|'currentPhase'>,t:Translate){
+export function stageLabel(account:Pick<TradingAccount,'accountType'|'currentPhase'|'activeStage'>,t:Translate){
+ const stage=account.activeStage?.stage;
+ if(stage==='breached')return t('stages.breached');
+ if(stage==='funded')return t('overview.stage.funded');
+ if(stage?.startsWith('phase_'))return fill(t('overview.stage.phase'),{phase:stage.slice(6)});
  if(account.accountType==='challenge')return fill(t('overview.stage.phase'),{phase:account.currentPhase??1});
  if(account.accountType==='funded')return t('overview.stage.funded');
  if(account.accountType==='own_capital')return t('overview.stage.own');
  if(account.accountType==='demo')return t('overview.stage.demo');
  return t('overview.stage.none');
 }
-export function StageChip({account}:{account:Pick<TradingAccount,'accountType'|'currentPhase'>}){
- const {t}=useLanguage(),tone=account.accountType==='funded'?'funded':account.accountType==='challenge'?`phase-${Math.min(account.currentPhase??1,3)}`:'neutral';
+export function StageChip({account}:{account:Pick<TradingAccount,'accountType'|'currentPhase'|'activeStage'>}){
+ const {t}=useLanguage(),stage=account.activeStage?.stage;
+ const tone=stage==='breached'?'breached':stage==='funded'||(!stage&&account.accountType==='funded')?'funded':stage?.startsWith('phase_')?`phase-${Math.min(Number(stage.slice(6)),3)}`:account.accountType==='challenge'?`phase-${Math.min(account.currentPhase??1,3)}`:'neutral';
  return <span className={`stage-chip ${tone}`}>{stageLabel(account,t)}</span>;
 }
 export function AccountDot({color}:{color:string}){return <i className="account-dot" style={{background:color}} aria-hidden="true"/>;}
@@ -134,8 +139,8 @@ function GroupDialog({group,initialIds,onClose}:{group?:AccountGroup;initialIds:
 }
 
 /** "Showing" chips plus count-by, units and period controls for scoped pages. */
-export function ScopeBar({units:showUnits=true,period:showPeriod=true,explain=true}:{units?:boolean;period?:boolean;explain?:boolean}){
- const {scopedAccounts,countBy,units,period,setCountBy,setUnits,setPeriod,mixedCurrency,loading}=useWorkspace(),{t}=useLanguage();
+export function ScopeBar({units:showUnits=true,period:showPeriod=true,explain=true,stage:showStage=false}:{units?:boolean;period?:boolean;explain?:boolean;stage?:boolean}){
+ const {scopedAccounts,countBy,units,period,setCountBy,setUnits,setPeriod,mixedCurrency,loading,stages,stage,setStage}=useWorkspace(),{t}=useLanguage();
  const multi=scopedAccounts.length>1;
  const segmented=<T extends string>(label:string,value:T,options:[T,string][],onChange:(v:T)=>void)=><div className="segmented" role="group" aria-label={label}>{options.map(([v,text])=><button type="button" key={v} aria-pressed={value===v} className={value===v?'selected':''} disabled={loading} onClick={()=>value!==v&&onChange(v)}>{text}</button>)}</div>;
  return <section className="scope-bar" aria-label={t('scope.showing')}>
@@ -146,6 +151,7 @@ export function ScopeBar({units:showUnits=true,period:showPeriod=true,explain=tr
   <div className="scope-bar-controls">
    {multi&&<><span className="scope-bar-label">{t('scope.countBy')}</span>{segmented<CountBy>(t('scope.countBy'),countBy,[['idea',t('scope.idea')],['execution',t('scope.execution')]],v=>void setCountBy(v).catch(()=>{}))}</>}
    {showUnits&&segmented<Units>(t('scope.units'),units,[['usd','$'],['pct','%'],['r','R']],setUnits)}
+   {showStage&&stages.length>0&&<select className="filter-control scope-period" aria-label={t('statistics.stage')} value={stage||''} disabled={loading} onChange={e=>void setStage(e.target.value||null).catch(()=>{})}><option value="">{t('statistics.stageAll')}</option>{stages.map(st=><option key={st.id} value={st.id}>{stageLabel({accountType:null,currentPhase:null,activeStage:st},t)} · {st.startedAt.slice(0,10)}</option>)}</select>}
    {showPeriod&&<select className="filter-control scope-period" aria-label={t('scope.period')} value={period} disabled={loading} onChange={e=>void setPeriod(e.target.value as Period).catch(()=>{})}>{(['all','month','30d','ytd'] as Period[]).map(p=><option key={p} value={p}>{t(`scope.period.${p}` as MessageKey)}</option>)}</select>}
   </div>
   {multi&&explain&&<p className="scope-bar-note">{t(countBy==='idea'?'scope.explainIdea':'scope.explainExecution')}</p>}
