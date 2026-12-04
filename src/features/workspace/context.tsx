@@ -65,6 +65,8 @@ export function WorkspaceProvider({initial,children}:{initial:WorkspaceData;chil
   if(period&&['month','30d','ytd','all'].includes(period)&&period!==view.current.period)fromUrl.period=period as Period;
   if(Object.keys(fromUrl).length)void load(fromUrl).catch(()=>{});else writeUrl(view.current);
  },[load]);
+ // Keep the saved timezone in step with this browser (agenda times, hour buckets, reminders).
+ useEffect(()=>{try{const zone=Intl.DateTimeFormat().resolvedOptions().timeZone;if(zone&&zone!==initial.timezone)void persist({timezone:zone});}catch{/* Older browsers keep UTC. */}},[initial.timezone,persist]);
  // Page links are plain paths; restore the view's query after each navigation.
  useEffect(()=>{if(!URL_KEYS.every(key=>new URLSearchParams(window.location.search).has(key)||key==='period'))writeUrl(view.current);},[pathname]);
  const setScope=useCallback(async(scope:string)=>{const next=await load({scope});await persist({scope:next.scope.key});},[load,persist]);

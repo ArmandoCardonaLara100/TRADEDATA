@@ -11,6 +11,7 @@ import {useLanguage,type MessageKey} from '@/lib/i18n';
 import {localTradeDate} from '@/lib/trade-date';
 import {MAX_EVIDENCE_BYTES} from '@/lib/evidence';
 import {normalizeSymbol,type SessionRules} from '@/lib/analytics/session';
+import {currenciesFor} from '@/lib/analytics/economic';
 import {useWorkspace} from '@/features/workspace/context';
 import {AccountDot,StageChip,fill} from '@/features/workspace/account-scope';
 import type {Bias,Market,SessionInstrument} from '@/types/trading';
@@ -77,7 +78,12 @@ function StartSessionModal({onClose}:{onClose:()=>void}){
        <button type="button" className="icon-button" aria-label={fill(t('session.removeInstrument'),{symbol:item.symbol||'—'})} onClick={()=>setInstruments(c=>c.filter((_,i)=>i!==index))}><X size={15}/></button>
       </div>)}</div>
      </fieldset>
-     <div className="session-news"><strong>{t('session.news')}</strong><p>{t('session.newsPending')}</p></div>
+     <div className="session-news"><div className="legend-row"><strong>{t('session.news')}</strong><Link className="text-link" href="/news" onClick={onClose}>{t('agenda.nav')}</Link></div>
+      {(()=>{const currencies=currenciesFor(instruments.map(i=>i.symbol)),events=(data?.calendar.todayEvents||[]).filter(e=>currencies.includes(e.currency));
+       if(!data||data.calendar.status==='unavailable')return <p>{t('session.newsPending')}</p>;
+       if(!events.length)return <p>{t('session.newsNone')}</p>;
+       return <ul className="session-news-list">{events.map(e=><li key={e.id}><span className="mono">{e.time}</span><strong>{e.currency}</strong><span>{e.event}</span><em className={e.impact}>{t(`agenda.impact.${e.impact}` as MessageKey)}</em></li>)}</ul>;})()}
+     </div>
      <div className="premarket-notes"><Field label={t('session.notes')}><textarea rows={4} maxLength={5000} placeholder={t('session.notesPlaceholder')} value={notes} onChange={e=>setNotes(e.target.value)}/></Field>
       <label className={`premarket-upload ${screenshot?'chosen':''}`}><ImagePlus size={18}/><span>{screenshot?t('session.screenshotChosen'):t('session.screenshot')}</span>{screenshot&&<small>{screenshot.name}</small>}
        <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={e=>{const file=e.target.files?.[0];if(file&&file.size<=MAX_EVIDENCE_BYTES)setScreenshot(file);else if(file)setError(t('journal.evidenceSizeError'));e.target.value='';}}/></label>

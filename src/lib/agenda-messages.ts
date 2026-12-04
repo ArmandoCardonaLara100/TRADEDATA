@@ -1,0 +1,33 @@
+/** Copy for the economic calendar (Phase 7). ES and EN must keep identical keys (tested). */
+export const agendaMessages={
+ en:{
+  'agenda.nav':'Economic calendar','agenda.eyebrow':'MACROECONOMICS','agenda.title':'Economic calendar','agenda.description':'The releases that move your instruments, in your timezone ({tz}).',
+  'agenda.tabCalendar':'Calendar','agenda.tabHeadlines':'Headlines','agenda.prevWeek':'Previous week','agenda.nextWeek':'Next week','agenda.thisWeek':'This week',
+  'agenda.onlyMine':'Only what affects my instruments','agenda.noInstruments':'Save instruments or record trades to filter by them.','agenda.impact':'Impact',
+  'agenda.impact.high':'High','agenda.impact.medium':'Medium','agenda.impact.low':'Low','agenda.currencies':'Currencies','agenda.allCurrencies':'All',
+  'agenda.colTime':'Time','agenda.colCurrency':'Currency','agenda.colImpact':'Impact','agenda.colEvent':'Event','agenda.colActual':'Actual','agenda.colForecast':'Forecast','agenda.colPrevious':'Previous','agenda.colAffects':'Affects',
+  'agenda.today':'Today','agenda.empty':'No events match these filters this week.','agenda.unavailable':'The economic calendar is not available right now. Check your provider plan or try again later.',
+  'agenda.stale':'Showing saved data; the provider could not be reached for an update.','agenda.updated':'Updated {time}',
+  'agenda.next':'Next event · {time}','agenda.nextNone':'No more high-impact events this week for your instruments.','agenda.inTime':'in {value}','agenda.window':'No-trade window {from}–{to}',
+  'agenda.history':'Your history with these releases','agenda.historyNote':'Last 90 days · ideas on days with each high-impact release for your currencies','agenda.historyQuiet':'Days without high-impact news',
+  'agenda.historyRow':'{ideas} ideas · {result}','agenda.historyEmpty':'Not enough trades on news days yet.','agenda.historyUnavailable':'History needs the calendar provider.',
+  'agenda.type.nfp':'NFP days','agenda.type.cpi':'CPI days','agenda.type.fomc':'Fed decision days','agenda.type.ism':'ISM days','agenda.type.gdp':'GDP days','agenda.type.retail':'Retail sales days','agenda.type.jobless':'Jobless claims days','agenda.type.pmi':'PMI days',
+  'agenda.source':'Data: Financial Modeling Prep. Actual is colored only when the provider says whether it beat the forecast.',
+  'session.ruleWarning.newsBuffer':'Trade inside the news window: {value}','session.newsNone':'No medium or high impact events today for these instruments.','session.newsCountdown':'{event} · {currency}',
+ },
+ es:{
+  'agenda.nav':'Agenda económica','agenda.eyebrow':'MACROECONOMÍA','agenda.title':'Agenda económica','agenda.description':'Los datos que mueven tus instrumentos, en tu zona horaria ({tz}).',
+  'agenda.tabCalendar':'Agenda','agenda.tabHeadlines':'Titulares','agenda.prevWeek':'Semana anterior','agenda.nextWeek':'Semana siguiente','agenda.thisWeek':'Esta semana',
+  'agenda.onlyMine':'Solo lo que afecta mis instrumentos','agenda.noInstruments':'Guarda instrumentos o registra operaciones para filtrar por ellos.','agenda.impact':'Impacto',
+  'agenda.impact.high':'Alto','agenda.impact.medium':'Medio','agenda.impact.low':'Bajo','agenda.currencies':'Divisas','agenda.allCurrencies':'Todas',
+  'agenda.colTime':'Hora','agenda.colCurrency':'Divisa','agenda.colImpact':'Impacto','agenda.colEvent':'Evento','agenda.colActual':'Actual','agenda.colForecast':'Pronóstico','agenda.colPrevious':'Anterior','agenda.colAffects':'Afecta',
+  'agenda.today':'Hoy','agenda.empty':'No hay eventos con estos filtros esta semana.','agenda.unavailable':'La agenda económica no está disponible en este momento. Revisa el plan del proveedor o inténtalo más tarde.',
+  'agenda.stale':'Mostrando datos guardados; no se pudo consultar al proveedor para actualizar.','agenda.updated':'Actualizado {time}',
+  'agenda.next':'Próximo evento · {time}','agenda.nextNone':'No hay más eventos de alto impacto esta semana para tus instrumentos.','agenda.inTime':'en {value}','agenda.window':'Ventana sin operar {from}–{to}',
+  'agenda.history':'Tu historial con estas noticias','agenda.historyNote':'Últimos 90 días · ideas en días con cada noticia de alto impacto de tus divisas','agenda.historyQuiet':'Días sin noticias de alto impacto',
+  'agenda.historyRow':'{ideas} ideas · {result}','agenda.historyEmpty':'Aún no hay suficientes operaciones en días de noticias.','agenda.historyUnavailable':'El historial necesita al proveedor de la agenda.',
+  'agenda.type.nfp':'Días de NFP','agenda.type.cpi':'Días de IPC','agenda.type.fomc':'Días de decisión de la Fed','agenda.type.ism':'Días de ISM','agenda.type.gdp':'Días de PIB','agenda.type.retail':'Días de ventas minoristas','agenda.type.jobless':'Días de solicitudes de desempleo','agenda.type.pmi':'Días de PMI',
+  'agenda.source':'Datos: Financial Modeling Prep. El dato actual se colorea solo cuando el proveedor indica si superó el pronóstico.',
+  'session.ruleWarning.newsBuffer':'Operación dentro de la ventana de noticias: {value}','session.newsNone':'Hoy no hay noticias de impacto medio o alto para estos instrumentos.','session.newsCountdown':'{event} · {currency}',
+ },
+};

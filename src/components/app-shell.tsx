@@ -3,7 +3,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import {usePathname} from 'next/navigation';
 import {useState} from 'react';
-import {LayoutDashboard,BookOpen,ChartNoAxesCombined,CalendarDays,MessageSquareQuote,Shuffle,Landmark,Settings,Menu,LogOut,Upload,Check,X,ArrowUpRight,LoaderCircle,Newspaper,ShieldCheck} from 'lucide-react';
+import {LayoutDashboard,BookOpen,ChartNoAxesCombined,CalendarDays,MessageSquareQuote,Shuffle,Landmark,Settings,Menu,LogOut,Upload,Check,X,ArrowUpRight,LoaderCircle,ShieldCheck,Activity} from 'lucide-react';
 import {useWorkspace} from '@/features/workspace/context';
 import {AccountDialog} from '@/features/workspace/account-dialog';
 import {ImportDialog} from '@/features/workspace/import-dialog';
@@ -17,7 +17,7 @@ import {AccountScopePicker} from '@/features/workspace/account-scope';
 import {SessionButton} from '@/features/session/start-session';
 import type {TradingAccount} from '@/types/trading';
 import {QuoteTicker} from './quote-ticker';
-const navigation=[{href:'/dashboard',label:'app.overview',icon:LayoutDashboard},{href:'/journal',label:'app.journal',icon:BookOpen},{href:'/statistics',label:'app.statistics',icon:ChartNoAxesCombined},{href:'/calendar',label:'app.calendar',icon:CalendarDays},{href:'/news',label:'app.news',icon:Newspaper},{href:'/monte-carlo',label:'app.monteCarlo',icon:Shuffle},{href:'/funded-accounts',label:'app.funded',icon:Landmark},{href:'/review',label:'app.review',icon:MessageSquareQuote}] as const;
+const navigation=[{href:'/dashboard',label:'app.overview',icon:LayoutDashboard},{href:'/journal',label:'app.journal',icon:BookOpen},{href:'/statistics',label:'app.statistics',icon:ChartNoAxesCombined},{href:'/calendar',label:'app.calendar',icon:CalendarDays},{href:'/news',label:'agenda.nav',icon:Activity,dot:true},{href:'/monte-carlo',label:'app.monteCarlo',icon:Shuffle},{href:'/funded-accounts',label:'app.funded',icon:Landmark},{href:'/review',label:'app.review',icon:MessageSquareQuote}] as const;
 export function Brand({compact=false}:{compact?:boolean;themeAware?:boolean}){return <div className={`brand${compact?' compact':''}`}><span className="brand-logo-swap theme-aware" aria-hidden="true"><Image className="brand-logo brand-logo-light" src="/logo3.png" width={32} height={32} alt="" priority/><Image className="brand-logo brand-logo-dark" src="/logo2.png" width={32} height={32} alt="" priority/></span><span>TRADE<span className="brand-light">DATA</span></span></div>;}
 export function AppShell({children,user,fullAdmin=false}:{children:React.ReactNode;user:{name:string;email:string};fullAdmin?:boolean}){
  const pathname=usePathname(),{t}=useLanguage();const {error,notice,notify,loading}=useWorkspace();
@@ -26,7 +26,7 @@ export function AppShell({children,user,fullAdmin=false}:{children:React.ReactNo
  const active=linksForUser.find(n=>n.href===pathname);const title=active?t(active.label as MessageKey):pathname==='/session'?t('session.breadcrumb'):t('app.settings');
  const showQuoteTicker=!pathname.startsWith('/admin');
  const logout=async()=>{if(logoutBusy)return;setLogoutBusy(true);setLogoutError('');const result=await authClient.signOut();if(result.error){setLogoutError(t('auth.logoutError'));setLogoutBusy(false);return;}window.location.replace('/');};
- const navLinks=<nav aria-label={t('common.mainNavigation')}>{linksForUser.map(({href,label,icon:Icon})=><Link href={href} key={href} className={`nav-link ${pathname===href?'active':''}`} aria-current={pathname===href?'page':undefined} onClick={()=>setMenu(false)}><Icon size={19}/>{t(label as MessageKey)}{pathname===href&&<span className="nav-marker"/>}</Link>)}</nav>;
+ const navLinks=<nav aria-label={t('common.mainNavigation')}>{linksForUser.map(link=>{const {href,label,icon:Icon}=link;return <Link href={href} key={href} className={`nav-link ${pathname===href?'active':''}`} aria-current={pathname===href?'page':undefined} onClick={()=>setMenu(false)}><Icon size={19}/>{t(label as MessageKey)}{'dot' in link&&link.dot&&pathname!==href?<span className="nav-new" aria-hidden="true"/>:pathname===href&&<span className="nav-marker"/>}</Link>;})}</nav>;
  const settingsLink=<Link href="/settings" className={`nav-link ${pathname==='/settings'?'active':''}`} onClick={()=>setMenu(false)}><Settings size={19}/>{t('app.settings')}</Link>;
  const profile=<div className="profile"><span className="avatar">{user.name.slice(0,2).toUpperCase()}</span><div><strong>{user.name}</strong><span>{t('app.personal')}</span></div><button className="profile-logout" aria-label={t('app.logout')} aria-busy={logoutBusy} disabled={logoutBusy} onClick={logout}>{logoutBusy?<LoaderCircle size={15} className="spin"/>:<LogOut size={15}/>}<span>{t('app.logout')}</span></button></div>;
  const principle=<div className="principle"><span className="eyebrow">{t('app.perspective')}</span><p>{t('app.dataEmotion')}</p><span>{t('app.recordReview')}</span></div>;

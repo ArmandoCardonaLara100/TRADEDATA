@@ -8,6 +8,8 @@ import {resolveScope,type ResolvedScope} from '../scope';
 import {accountStages,stageLedger,tradesByStage,nextStages,stagePhase,tradeMoment} from '../analytics/stages';
 import {normalizeRules,normalizeSymbol,sessionStatus} from '../analytics/session';
 import {toInsightUnit} from '../analytics/what-works';
+import {addDays,currenciesFor,localParts,newsHistory,newsWindowHits,nextHighImpact,toLocal,validTimeZone,weekStart} from '../analytics/economic';
+import {ensureCalendar,readEvents} from './economic-calendar';
 import {buildUnits} from '../analytics/multi-account';
 import {accountSchema,accountIdentitySchema,accountGroupSchema,stageSchema,withdrawalSchema,ideaLevelsSchema,sessionStartSchema,sessionCloseSchema,sessionRulesSchema,instrumentSpecSchema,tradeSchema,tradeIdeaSchema,scenarioSchema,reviewSubmissionSchema,reviewModerationSchema} from '../validation/schemas';
 import type {AccountGroup,AccountRule,AccountStage,AccountType,CountBy,FirmTemplate,InstrumentSpec,Market,TradingSession,Withdrawal,DrawdownType,Period,SavedInstrument,SavedStrategy,Trade,TradingAccount,Units} from '@/types/trading';
@@ -140,7 +142,7 @@ export async function getWorkspace(userId:string,options:WorkspaceOptions={}){
  const accountStagesList=scoped.length===1?stages.filter(st=>st.accountId===scoped[0].id):[];
  const selectedStage=accountStagesList.find(st=>st.id===options.stage)??null;
  const base={accounts,groups,scope,countBy,units,period,instruments,strategies,theme:preference?.theme||'system',account,scopedAccounts:scoped,mixedCurrency:new Set(scoped.map(a=>a.currency)).size>1,
-  stages:accountStagesList,stage:selectedStage?.id??null,openSession};
+  stages:accountStagesList,stage:selectedStage?.id??null,openSession,timezone:validTimeZone(preference?.timezone)?preference!.timezone:'UTC'};
  if(!account)return {...base,analytics:null,overview:null,recent:[] as Trade[]};
  const today=validDay(options.today),lifetime=await loadTrades(db,userId,scope.accountIds),bounds=periodBounds(period,today);
  let trades=lifetime.filter(t=>inPeriod(t,bounds));
@@ -255,8 +257,15 @@ export async function getCurrentSession(userId:string,today?:string|null){
  });
  const session=open.data?toSession(open.data as Record<string,unknown>):null;
  const status=session?sessionStatus(sessionTrades.filter(t=>t.sessionId===session.id),accounts,normalizeRules(session.rules),new Map(accountInfo.map(i=>[i.accountId,i.riskBase]))):null;
+ // Today's medium/high events in the user's timezone, for the premarket and the live view.
+ const tz=await userTimezone(db,userId),todayIso=new Date().toISOString();
+ const calendar=await ensureCalendar(addDays(day,-1),addDays(day,1),30);
+ const todayEvents=calendar.status==='unavailable'?[]:toLocal(await readEvents(`${addDays(day,-1)}T00:00:00Z`,`${addDays(day,2)}T00:00:00Z`).catch(()=>[]),tz).filter(e=>e.date===day&&e.impact!=='low');
+ const sessionCurrencies=session?currenciesFor(session.instruments.map(i=>i.symbol)):[];
+ if(session&&status){const rules=normalizeRules(session.rules);if(rules.newsBufferMin.enabled)for(const hit of newsWindowHits(sessionTrades.filter(t=>t.sessionId===session.id),todayEvents,rules.newsBufferMin.value))status.violations.push({rule:'newsBuffer',detail:`${hit.event.time} ${hit.event.currency} ${hit.event.event}`});}
  return {
   plan:{rules:normalizeRules(plan.data?.rules),intention:plan.data?.intention||''},
+  calendar:{status:calendar.status,timezone:tz,todayEvents,next:nextHighImpact(todayEvents,sessionCurrencies,todayIso)},
   session,status,trades:session?sessionTrades.filter(t=>t.sessionId===session.id).sort((a,b)=>chronological(b,a)):[],
   accountInfo,specs:(specs.data||[]).map(r=>({symbol:r.symbol!,pointValue:r.point_value!,lotStep:r.lot_step!})) as InstrumentSpec[],
   recent:(recent.data||[]).map(raw=>{const item=toSession(raw as Record<string,unknown>),own=sessionTrades.filter(t=>t.sessionId===item.id),closed=own.filter(t=>t.pnl!==null);
@@ -403,6 +412,45 @@ export async function listTrades(userId:string,params:URLSearchParams){
  const pageUnits=exporting?units:units.slice((page-1)*20,page*20);
  return {trades:pageUnits.flatMap(u=>u.executions),groups:pageUnits.map(u=>u.executions.map(t=>t.id)),total,page,pageSize:exporting?50000:20,countBy,scope};
 }
+async function userTimezone(db:Db,userId:string){
+ const {data}=await db.from('preferences').select('timezone').eq('user_id',userId).maybeSingle();
+ return validTimeZone(data?.timezone)?data!.timezone:'UTC';
+}
+/**
+ * The economic calendar for one week in the user's timezone, the user's
+ * instruments and currencies, the next high-impact event and how the user
+ * has traded on news days over the last 90 days.
+ */
+export async function getAgenda(userId:string,params:URLSearchParams){
+ const db=await supabaseServer(),requestedTz=params.get('tz'),tz=validTimeZone(requestedTz)?requestedTz:await userTimezone(db,userId);
+ const now=new Date(),today=localParts(now.toISOString(),tz).date,requested=params.get('week');
+ const week=weekStart(requested&&/^\d{4}-\d{2}-\d{2}$/.test(requested)?requested:today),end=addDays(week,7);
+ const historyFrom=addDays(today,-90);
+ const currentWeek=week===weekStart(today);
+ const [weekFetch,historyFetch]=await Promise.all([ensureCalendar(addDays(week,-1),addDays(week,8),currentWeek?10:360),ensureCalendar(addDays(historyFrom,-1),addDays(today,1),24*60)]);
+ const [weekEvents,historyEvents,{accounts},instruments,recentTrades,open]=await Promise.all([
+  readEvents(`${addDays(week,-1)}T00:00:00Z`,`${addDays(end,1)}T00:00:00Z`).catch(()=>[]),
+  readEvents(`${addDays(historyFrom,-1)}T00:00:00Z`,`${addDays(today,1)}T00:00:00Z`).catch(()=>[]),
+  loadAccountsAndGroups(db,userId),
+  db.from('saved_instruments').select('name').eq('user_id',userId),
+  db.from('trades').select('symbol').eq('user_id',userId).gte('date',historyFrom).limit(2000),
+  db.from('trading_session_records').select('id').eq('user_id',userId).is('ended_at',null).maybeSingle(),
+ ]);
+ check(instruments.error);check(recentTrades.error);check(open.error);
+ const sessionSymbols=open.data?.id?((await db.from('session_instruments').select('symbol').eq('user_id',userId).eq('session_id',open.data.id)).data||[]).map(r=>r.symbol):[];
+ const myInstruments=[...new Set([...(instruments.data||[]).map(i=>normalizeSymbol(i.name)),...(recentTrades.data||[]).map(t=>normalizeSymbol(t.symbol)),...sessionSymbols.map(normalizeSymbol)].filter(Boolean))].sort();
+ const myCurrencies=currenciesFor(myInstruments);
+ const events=toLocal(weekEvents,tz).filter(e=>e.date>=week&&e.date<end);
+ const lifetime=await loadTrades(db,userId,accounts.map(a=>a.id));
+ const units=buildUnits(lifetime.filter(t=>t.date&&t.date>=historyFrom),new Map(accounts.map(a=>[a.id,a])),'idea').map(u=>({date:u.date,r:u.r,usd:u.usd}));
+ const status=weekFetch.status==='unavailable'&&!events.length?'unavailable':weekFetch.status;
+ return {
+  week,timezone:tz,today,events,currencies:[...new Set(events.map(e=>e.currency).filter(Boolean))].sort(),myInstruments,myCurrencies,
+  next:nextHighImpact(toLocal(weekEvents,tz),myCurrencies,now.toISOString()),
+  history:{from:historyFrom,available:historyFetch.status!=='unavailable',...newsHistory(units,toLocal(historyEvents,tz),myCurrencies,historyFrom)},
+  status,fetchedAt:weekFetch.fetchedAt,
+ };
+}
 /** Closed units for "¿Qué te funciona?" in the scope and period; grouping happens on the client. */
 export async function listInsightUnits(userId:string,params:URLSearchParams){
  const db=await supabaseServer(),{accounts}=await scopeFor(db,userId,params);
@@ -445,7 +493,7 @@ export async function removeScenario(userId:string,id:string){
  const db=await supabaseServer(),{data,error}=await db.from('scenarios').delete().eq('user_id',userId).eq('id',id).select('id');
  check(error);if(!data?.length)throw new HttpError(404,'Scenario not found.');
 }
-export interface PreferencePatch {theme?:'light'|'dark'|'system';accountId?:string|null;scope?:string|null;countBy?:CountBy;units?:Units}
+export interface PreferencePatch {theme?:'light'|'dark'|'system';accountId?:string|null;scope?:string|null;countBy?:CountBy;units?:Units;timezone?:string}
 export async function savePreferences(userId:string,patch:PreferencePatch){
  const db=await supabaseServer(),update:Record<string,unknown>={user_id:userId,updated_at:new Date().toISOString()};
  if(patch.theme)update.theme=patch.theme;
@@ -456,6 +504,7 @@ export async function savePreferences(userId:string,patch:PreferencePatch){
  }
  if(patch.countBy)update.countBy=patch.countBy;
  if(patch.units)update.units=patch.units;
+ if(patch.timezone){if(!validTimeZone(patch.timezone))throw new HttpError(422,'Choose a valid timezone.');update.timezone=patch.timezone;}
  const r=await db.from('preferences').upsert(update as {user_id:string});
  check(r.error);
 }

@@ -1,2 +1,2 @@
-import {News} from '@/features/news/news';
-export default function Page(){return <News/>;}
+import {AgendaPage} from '@/features/news/agenda';
+export default function Page(){return <AgendaPage/>;}
