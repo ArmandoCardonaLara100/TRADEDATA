@@ -17,7 +17,7 @@ import {scopedAnalytics,summarizeScope} from '@/lib/analytics/multi-account';
 import type {Trade,TradingAccount} from '@/types/trading';
 
 const dir=process.env.REHEARSAL_DIR||'',migration=process.env.REHEARSAL_MIGRATION||'20261203120000';
-const TABLES=['profiles','trading_accounts','account_rules','trade_ideas','trades','trade_shares','preferences','saved_instruments','strategies','scenarios','account_groups','account_group_members','account_stages','withdrawals','trading_plans','trading_sessions','session_instruments','session_accounts','instrument_specs'];
+const TABLES=['profiles','trading_accounts','account_rules','trade_ideas','trades','trade_shares','preferences','saved_instruments','strategies','scenarios','account_groups','account_group_members','account_stages','withdrawals','trading_plans','trading_sessions','session_instruments','session_accounts','instrument_specs','notification_preferences','friendships','friend_permissions'];
 let h:Awaited<ReturnType<typeof createSupabaseHarness>>;
 type Rows=Record<string,unknown>[];
 let before:{trades:Rows;balances:Rows;accounts:Rows;preferences:Rows;shares:Rows};
@@ -84,8 +84,40 @@ describe.skipIf(!dir||!existsSync(dir))('production data rehearsal',()=>{
   expect(before.trades.length).toBe((JSON.parse(readFileSync(path.join(dir,'trades.json'),'utf8')) as unknown[]).length);
   console.info(`Rehearsal: ${new Set(before.accounts.map(a=>a.user_id)).size} users, ${before.accounts.length} accounts, ${before.trades.length} trades, ${before.shares.length} shared trades`);
  });
+ // From the shared-trades migration on, executions of one trade share notes and
+ // images (merged without loss), so only those fields may change.
+ const SHARED=migration>='20261210120000';
+ const SHARED_FIELDS=['notes','feelings','evidenceUrl','evidencePath','additionalEvidenceUrls','additionalEvidencePaths','setupGrade','mindset','duration','version','updated_at'];
+ const strip=(rows:Rows)=>rows.map(r=>Object.fromEntries(Object.entries(r).filter(([k])=>!SHARED_FIELDS.includes(k))));
  test('every trade, account, balance, preference and share survives unchanged',async()=>{
-  expect(await snapshot()).toEqual(before);
+  const after=await snapshot();
+  if(!SHARED){expect(after).toEqual(before);return;}
+  expect(strip(after.trades)).toEqual(strip(before.trades));
+  expect({...after,trades:[]}).toEqual({...before,trades:[]});
+ });
+ test.skipIf(!SHARED)('no note, image or link is lost; single-account trades are untouched',async()=>{
+  const ideaOf=new Map((await h.db.query<{id:string;ideaId:string}>('select id,"ideaId" from public.trades')).rows.map(r=>[r.id,r.ideaId]));
+  const after=new Map((await snapshot()).trades.map(r=>[r.id as string,r]));
+  const siblings=new Map<string,number>();for(const idea of ideaOf.values())siblings.set(idea,(siblings.get(idea)||0)+1);
+  let merged=0;
+  for(const old of before.trades){
+   const now=after.get(old.id as string)!,idea=ideaOf.get(old.id as string)!;
+   if(siblings.get(idea)===1){expect(strip([now])[0],String(old.id)).toEqual(strip([old])[0]);for(const k of ['notes','feelings','evidenceUrl','evidencePath','additionalEvidenceUrls','additionalEvidencePaths'])expect(now[k],k).toEqual(old[k]);continue;}
+   merged++;
+   for(const k of ['notes','feelings'])if(String(old[k]||'').trim())expect(String(now[k]),k).toContain(String(old[k]).trim());
+   const pathsNow=[now.evidencePath,...(now.additionalEvidencePaths as string[]||[])],linksNow=[now.evidenceUrl,...(now.additionalEvidenceUrls as string[]||[])];
+   for(const p of [old.evidencePath,...(old.additionalEvidencePaths as string[]||[])].filter(Boolean))expect(pathsNow,'image').toContain(p);
+   for(const l of [old.evidenceUrl,...(old.additionalEvidenceUrls as string[]||[])].filter(Boolean))expect(linksNow,'link').toContain(l);
+  }
+  const linked=(await h.db.query<{n:number}>(`select count(*)::int n from public.trades where "instrumentId" is not null`)).rows[0].n;
+  console.info(`Rehearsal: ${merged} executions in shared trades merged; ${linked}/${before.trades.length} trades linked to the catalog`);
+ });
+ test.skipIf(migration>'20261210140000'||!SHARED)('friendships and permissions are kept; new modules start off',async()=>{
+  const read=(file:string)=>existsSync(path.join(dir,file))?JSON.parse(readFileSync(path.join(dir,file),'utf8')) as Rows:[];
+  const permissions=(await h.db.query<Record<string,unknown>>('select owner,friend,journal,statistics,accounts,calendar,premarkets,show_amounts,overview,monte_carlo,sessions from public.friend_permissions order by owner,friend')).rows;
+  expect(permissions.length).toBe(read('friend_permissions.json').length);
+  expect(permissions.every(p=>!p.overview&&!p.monte_carlo&&!p.sessions)).toBe(true);
+  expect((await h.db.query<{n:number}>('select count(*)::int n from public.friendships')).rows[0].n).toBe(read('friendships.json').length);
  });
  test.skipIf(migration!=='20261203120000')('each trade is one idea with one execution, owned by the same user',async()=>{
   const row=(await h.db.query<Record<string,number>>(`select
@@ -111,7 +143,7 @@ describe.skipIf(!dir||!existsSync(dir))('production data rehearsal',()=>{
    const own=accounts.filter(a=>a.user_id===user),ownTrades=trades.filter(t=>t.user_id===user).map(t=>({...t,commission:t.commission??'0'}));
    const summary=summarizeScope(ownTrades,own,'idea'),closed=ownTrades.filter(t=>t.pnl!==null);
    expect(summary.executions).toBe(closed.length);
-   expect(summary.units).toBe(closed.length); // no ideas are linked yet
+   expect(summary.units).toBe(new Set(closed.map(t=>t.ideaId||t.id)).size); // a trade on several accounts counts once
    expect(summary.net.usd).toBeCloseTo(closed.reduce((s,t)=>s+Number(t.pnl),0),6);
   }
  });
