@@ -1,6 +1,7 @@
 'use client';
 
 import {useEffect, useMemo, useState} from 'react';
+import {InstrumentIcon} from '@/components/instrument-icon';
 import Link from 'next/link';
 import {CalendarDays, ChevronLeft, ChevronRight, RefreshCw} from 'lucide-react';
 
@@ -166,7 +167,7 @@ export function Calendar() {
         const owner=byId.get(trade.accountId)||account;
         const outcome=classify(trade.pnl,owner.breakEvenBand);
         return <article className="calendar-trade" key={trade.id}>
-          <div className="calendar-trade-head"><div><strong>{trade.symbol||t('calendar.unspecified')}</strong><span>{multi&&<><AccountDot color={owner.color}/>{owner.name} · </>}#{trade.sequence} · {t(outcomeKeys[outcome])}{trade.tradeTime?` · ${trade.tradeTime.slice(0,5)}`:''}</span></div><strong className={trade.pnl===null?'':Number(trade.pnl)>=0?'positive':'negative'}>{trade.pnl===null?'—':signedMoney(Number(trade.pnl),owner.currency)}</strong></div>
+          <div className="calendar-trade-head"><div><strong className="inline-instrument"><InstrumentIcon instrumentId={trade.instrumentId} symbol={trade.symbol} size={18}/>{trade.symbol||t('calendar.unspecified')}</strong><span>{multi&&<><AccountDot color={owner.color}/>{owner.name} · </>}#{trade.sequence} · {t(outcomeKeys[outcome])}{trade.tradeTime?` · ${trade.tradeTime.slice(0,5)}`:''}</span></div><strong className={trade.pnl===null?'':Number(trade.pnl)>=0?'positive':'negative'}>{trade.pnl===null?'—':signedMoney(Number(trade.pnl),owner.currency)}</strong></div>
           {trade.pnl!==null&&<p>{t('journal.grossResult')}: {signedMoney(Number(trade.grossPnl??trade.pnl),owner.currency)} · {t('journal.commission')}: {signedMoney(Number(trade.commission||0),owner.currency)} · {t('journal.netResult')}: {signedMoney(Number(trade.pnl),owner.currency)}</p>}
           {(trade.strategy||trade.session||trade.direction)&&<p>{[trade.strategy,trade.session,trade.direction?t(trade.direction==='long'?'calendar.long':'calendar.short'):null].filter(Boolean).join(' · ')}</p>}
           {(trade.riskPercent||trade.rewardRisk||trade.duration!==null)&&<p>{[trade.riskPercent?`${t('calendar.risk')} ${number(Number(trade.riskPercent)*100)}%`:null,trade.rewardRisk?`${t('calendar.plannedR')} ${number(Number(trade.rewardRisk))}R`:null,trade.duration!==null?`${number(trade.duration)} ${t('calendar.minutes')}`:null].filter(Boolean).join(' · ')}</p>}

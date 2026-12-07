@@ -14,6 +14,18 @@ export type Database = {
   }
   public: {
     Tables: {
+      instruments: {
+        Row: { active: boolean; category: string; currencies: string[]; icon: Json; id: string; kind: string; name: string; sort_order: number; symbol: string; updated_at: string }
+        Insert: { id: string; symbol: string; name: string; kind: string; category: string; icon: Json }
+        Update: { active?: boolean }
+        Relationships: []
+      }
+      instrument_favorites: {
+        Row: { created_at: string; instrument_id: string; user_id: string }
+        Insert: { instrument_id: string; user_id: string }
+        Update: { instrument_id?: string }
+        Relationships: []
+      }
       notifications: {
         Row: { created_at: string; dedupe_key: string | null; id: string; link: string; payload: Json; read_at: string | null; type: string; user_id: string }
         Insert: { dedupe_key?: string | null; link?: string; payload?: Json; type: string; user_id: string }
@@ -751,6 +763,8 @@ export type Database = {
       }
       trade_records: {
         Row: {
+          exitPrice: string | null
+          instrumentId: string | null
           entryPrice: string | null
           lots: string | null
           sessionId: string | null
@@ -864,6 +878,7 @@ export type Database = {
       }
     }
     Functions: {
+      unreferenced_evidence_paths: { Args: { p_paths: string[] }; Returns: string[] }
       pending_friend_requests: { Args: never; Returns: number }
       set_username: { Args: { p_username: string }; Returns: string }
       send_friend_request: { Args: { p_handle: string }; Returns: string }

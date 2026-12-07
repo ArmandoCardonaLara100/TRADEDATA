@@ -83,7 +83,8 @@ describe('ideas and executions after migration',()=>{
    expect(saved).toHaveLength(3);
    expect(new Set(saved.map(s=>s.ideaId)).size).toBe(1);
    const rows=(await h.db.query<{notes:string;pnl:string}>('select t.notes,t.pnl::text from public.trades t where t."ideaId"=$1 order by t.pnl',[saved[0].ideaId])).rows;
-   expect(rows).toEqual([{notes:'',pnl:'70.00000000'},{notes:'',pnl:'140.00000000'},{notes:'Only here',pnl:'280.00000000'}]);
+   // Notes belong to the idea: a per-account note is ignored, the shared one applies to all.
+   expect(rows).toEqual([{notes:'',pnl:'70.00000000'},{notes:'',pnl:'140.00000000'},{notes:'',pnl:'280.00000000'}]);
    // No orphan ideas from the per-execution inserts.
    expect((await h.db.query<{n:number}>('select count(*)::int n from public.trade_ideas i where not exists(select 1 from public.trades t where t."ideaId"=i.id)')).rows[0].n).toBe(0);
    // Editing the symbol of one execution updates its siblings; money stays per execution.

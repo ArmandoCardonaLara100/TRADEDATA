@@ -405,3 +405,79 @@ p.scope-bar-note:not(.scope-bar p){margin:-8px 0 16px}
 .friend-actions{display:flex;justify-content:space-between}.danger-text{color:var(--red)!important}
 @media(max-width:1250px){.friends-layout{grid-template-columns:240px minmax(0,1fr)}.friends-right{grid-column:1 / -1}}
 @media(max-width:800px){.friends-layout{grid-template-columns:1fr}.add-friend{width:100%}.add-friend input{min-width:0;flex:1}}
+
+/* Instrument catalog icons */
+.instrument-icon{position:relative;flex-shrink:0;overflow:visible;line-height:1}
+.instrument-icon.catalog{border:0;background:none;padding:0}
+.instrument-icon.round img{width:100%;height:100%;border-radius:50%;object-fit:cover;box-shadow:0 0 0 1px var(--border)}
+.instrument-icon.pair img{position:absolute;width:68%;height:68%;border-radius:50%;object-fit:cover;box-shadow:0 0 0 1.5px var(--surface)}
+.instrument-icon.pair img:first-child{top:0;left:0}
+.instrument-icon.pair img:last-child{bottom:0;right:0}
+.instrument-icon.glyph{color:#fff;border-radius:28%;font-weight:700;letter-spacing:-.3px;display:grid;place-items:center}
+.instrument-icon .corner-flag{position:absolute;right:-3px;bottom:-3px;width:42%;height:42%;border-radius:50%;object-fit:cover;box-shadow:0 0 0 1.5px var(--surface)}
+.instrument-icon.symbol{border-radius:28%;display:grid;place-items:center;color:#fff}
+.instrument-icon.glyph,.instrument-icon.symbol{box-shadow:inset 0 0 0 1px #ffffff1f}
+.instrument-icon .symbol-label{position:absolute;bottom:-4px;left:50%;transform:translateX(-50%);font-size:7px;font-weight:700;line-height:1;padding:1px 3px;border-radius:3px;background:var(--surface);color:var(--text-secondary);box-shadow:0 0 0 1px var(--border);white-space:nowrap}
+.instrument-label{display:inline-flex;align-items:center;gap:10px;min-width:0}
+.instrument-label>span:not(.instrument-icon){display:flex;flex-direction:column;min-width:0}
+.instrument-label strong{font-size:11px;font-weight:550}
+.instrument-label small{font-size:10px;color:var(--text-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Trade details: complete shared view */
+.trade-detail-identity{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
+.trade-detail-identity .instrument-label strong{font-size:15px}
+.trade-detail-identity .instrument-label small{font-size:11px}
+.trade-detail-total{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.trade-detail-total small{font-size:10px;color:var(--text-faint)}
+.trade-detail-total strong{font-size:28px;font-weight:550;letter-spacing:-.75px;font-variant-numeric:tabular-nums}
+.direction-chip{font-size:10px;font-weight:600;border-radius:5px;padding:3px 7px;background:var(--surface-soft);color:var(--text-secondary)}
+.direction-chip.long{color:var(--green);background:var(--green-soft)}
+.direction-chip.short{color:var(--red);background:var(--red-soft)}
+.trade-shared-note{display:flex;gap:8px;align-items:flex-start;margin-top:16px;padding:11px 13px;border-radius:10px;background:var(--accent-soft);color:var(--text-secondary);font-size:11px;line-height:1.6}
+.trade-shared-note svg{color:var(--accent);margin-top:2px}
+.trade-shared-note strong{color:var(--text);font-weight:600}
+.trade-prices{margin:0 0 22px}
+.trade-prices h3{margin-bottom:10px}
+.trade-prices dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;margin:0;border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--border)}
+.trade-prices dl>div{background:var(--surface);padding:10px 12px}
+.trade-prices dt{font-size:10px;color:var(--text-faint)}
+.trade-prices dd{margin:4px 0 0;font-size:13px;font-weight:550}
+.execution-table{font-size:12px}
+.idea-executions .table-scroll{border:1px solid var(--border);border-radius:10px}
+.idea-executions .table-scroll td{padding:9px 12px}
+.idea-executions .table-scroll th{padding:9px 12px}
+.execution-table tr.current td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
+@media (max-width:640px){
+ .trade-prices dl{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .trade-detail-result{flex-wrap:wrap}
+ .trade-detail-total{align-items:flex-start}
+}
+.instrument-button.static{cursor:default}
+.inline-instrument{display:inline-flex;align-items:center;gap:7px}
+
+/* Instrument picker */
+.instrument-browser{display:flex;flex-direction:column;gap:12px}
+.instrument-categories{display:flex;flex-wrap:wrap;gap:6px}
+.instrument-results{list-style:none;margin:0;padding:0;max-height:min(52dvh,460px);overflow:auto;border:1px solid var(--border);border-radius:12px}
+.instrument-results li+li .instrument-row{border-top:1px solid var(--border)}
+.instrument-group-label{display:block;padding:9px 14px 5px;font-size:10px;font-weight:650;letter-spacing:1px;text-transform:uppercase;color:var(--text-faint);background:var(--surface-soft)}
+.instrument-row{display:flex;align-items:center;gap:4px;padding-right:8px}
+.instrument-row.selected{background:var(--accent-soft)}
+.instrument-row-pick{flex:1;display:flex;align-items:center;gap:12px;min-width:0;border:0;background:none;text-align:left;padding:10px 6px 10px 14px;min-height:52px}
+.instrument-row-pick:hover{background:var(--surface-soft)}
+.instrument-row-pick>span:nth-child(2){display:flex;flex-direction:column;min-width:0;flex:1}
+.instrument-row-pick strong{font-size:13px;font-weight:600}
+.instrument-row-pick small{font-size:11px;color:var(--text-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.instrument-kind{font-size:10px;color:var(--text-faint);border:1px solid var(--border);border-radius:5px;padding:2px 6px}
+.instrument-check{color:var(--accent)}
+.favorite-toggle{color:var(--text-faint)}
+.favorite-toggle.on{color:#e3a008}
+.favorite-toggle.on svg{fill:currentColor}
+.instrument-field-button{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:7px 11px;border:1px solid var(--border-strong);border-radius:7px;background:var(--canvas);text-align:left;color:var(--text)}
+.instrument-field-button>span:not(.instrument-icon){display:flex;flex-direction:column;flex:1;min-width:0}
+.instrument-field-button strong{font-size:13px;font-weight:600}
+.instrument-field-button small{font-size:11px;color:var(--text-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.instrument-field-button>svg:last-child{color:var(--text-faint)}
+.price-fields{border:0;padding:0;margin:18px 0 0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.price-fields legend{font-size:12px;font-weight:550;color:var(--text-secondary);margin-bottom:10px;padding:0}
+@media (max-width:640px){.price-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}

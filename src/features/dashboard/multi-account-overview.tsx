@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import {InstrumentIcon} from '@/components/instrument-icon';
 import {useMemo} from 'react';
 import {ArrowUpRight,ShieldAlert} from 'lucide-react';
 import {Empty,Panel} from '@/components/ui';
@@ -47,7 +48,7 @@ export function MultiAccountOverview(){
    </Panel>
    <Panel title={t('overview.latestIdeas')} actions={<Link className="text-link" href="/journal">{t('dashboard.viewJournal')}<ArrowUpRight size={15}/></Link>}>
     <ul className="idea-list">{overview.latestIdeas.map(idea=><li key={idea.ideaId}>
-     <div><strong>{[idea.symbol||t('journal.unspecified'),idea.direction?t(directionKey[idea.direction]):null,idea.tradeTime?.slice(0,5)].filter(Boolean).join(' · ')}</strong>
+     <div><strong className="inline-instrument"><InstrumentIcon symbol={idea.symbol} size={18}/>{[idea.symbol||t('journal.unspecified'),idea.direction?t(directionKey[idea.direction]):null,idea.tradeTime?.slice(0,5)].filter(Boolean).join(' · ')}</strong>
       <small>{idea.strategy?`${idea.strategy} · `:''}<AccountDots ids={idea.accountIds} accounts={scopedAccounts}/> {idea.accountIds.length===1?t('overview.accountsOne'):fill(t('overview.accountsMany'),{count:idea.accountIds.length})}</small></div>
      <div className="idea-result">{idea.open&&idea.usd===null?<span className="outcome-badge open"><i/>{t('overview.open')}</span>:<><strong className={(idea.r??idea.usd??0)>=0?'positive':'negative'}>{idea.r===null?'—':`${idea.r>0?'+':''}${Number(idea.r.toFixed(2))}R`}</strong><small>{idea.usd===null?'—':`${idea.usd>0?'+':''}${money(idea.usd,currency)}`}</small></>}</div>
     </li>)}</ul>

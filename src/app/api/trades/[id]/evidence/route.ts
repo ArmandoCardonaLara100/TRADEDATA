@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {handle,HttpError,requireUser,verifyOrigin} from '@/lib/server/http';
 import {supabaseServer} from '@/lib/supabase/server';
-import {check} from '@/lib/server/repository';
+import {check,removeEvidenceFiles} from '@/lib/server/repository';
 import {EVIDENCE_BUCKET,EVIDENCE_SLOTS,MAX_EVIDENCE_BYTES,evidenceExtension,evidencePathForSlot} from '@/lib/evidence';
 
 export const runtime='nodejs';
@@ -43,7 +43,7 @@ export const POST=(request:Request,context:Context)=>handle(async()=>{
   if(uploaded.error)throw new HttpError(500,'The image could not be uploaded. Please try again.');
   const update=await db.rpc('set_trade_evidence_path',{p_trade_id:id,p_slot:slot,p_path:path});
   if(update.error){await db.storage.from(EVIDENCE_BUCKET).remove([path]);check(update.error);}
-  if(update.data)await db.storage.from(EVIDENCE_BUCKET).remove([update.data]);
+  if(update.data)await removeEvidenceFiles([update.data]);
   return Response.json({ok:true,slot,path});
 });
 
@@ -52,6 +52,6 @@ export const DELETE=(request:Request,context:Context)=>handle(async()=>{
   const user=await requireUser(),{id}=await context.params,{db,trade}=await ownedTrade(id,user.id),slot=evidenceSlot(request),path=evidencePathForSlot(trade,slot);
   if(!path)return Response.json({ok:true,slot});
   const result=await db.rpc('set_trade_evidence_path',{p_trade_id:id,p_slot:slot,p_path:''});
-  check(result.error);if(result.data)await db.storage.from(EVIDENCE_BUCKET).remove([result.data]);
+  check(result.error);if(result.data)await removeEvidenceFiles([result.data]);
   return Response.json({ok:true,slot});
 });

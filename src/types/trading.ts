@@ -15,7 +15,9 @@ export interface Trade {
  session: string; tags: string; sourceRow: number | null; version: number;
  ideaId: string;
  /** Planned levels and size (trading sessions); null on older trades. */
- entryPrice?: string | null; stopPrice?: string | null; targetPrice?: string | null; lots?: string | null; sessionId?: string | null;
+ entryPrice?: string | null; stopPrice?: string | null; targetPrice?: string | null; exitPrice?: string | null; lots?: string | null; sessionId?: string | null;
+ /** Catalog instrument; null for historical symbols that are not in the catalog. */
+ instrumentId?: string | null;
 }
 export interface SavedInstrument {id:string;name:string;createdAt:string;updatedAt:string;}
 export interface SavedStrategy {id:string;name:string;}

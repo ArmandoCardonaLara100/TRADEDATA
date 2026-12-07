@@ -43,7 +43,7 @@ function tradeDto(raw:unknown):Trade {
  const t=raw as Trade&{tradeTime?:string|null;grossPnl?:string|null;commission?:string|null;ideaId?:string|null};
  if(!t?.id||(t.pnl!==null&&typeof t.pnl!=='string')||(t.grossPnl!=null&&typeof t.grossPnl!=='string')||(t.commission!=null&&typeof t.commission!=='string'))throw new Error('Invalid operation response.');
  return {...t,tradeTime:t.tradeTime??null,grossPnl:t.grossPnl??t.pnl,commission:t.commission??'0',ideaId:t.ideaId||t.id,
-  entryPrice:t.entryPrice??null,stopPrice:t.stopPrice??null,targetPrice:t.targetPrice??null,lots:t.lots??null,sessionId:t.sessionId??null};
+  entryPrice:t.entryPrice??null,stopPrice:t.stopPrice??null,targetPrice:t.targetPrice??null,exitPrice:t.exitPrice??null,lots:t.lots??null,sessionId:t.sessionId??null,instrumentId:t.instrumentId??null};
 }
 function instrumentDto(raw:unknown):SavedInstrument {
  const item=raw as {id?:string;name?:string;created_at?:string;updated_at?:string};
@@ -123,12 +123,13 @@ function downsampleEquity<T extends {sequence:number;balance:number}>(original:T
 export interface WorkspaceOptions {scope?:string|null;countBy?:string|null;period?:string|null;today?:string|null;stage?:string|null}
 export async function getWorkspace(userId:string,options:WorkspaceOptions={}){
  const db=await supabaseServer();
- const [{accounts,groups,stages,withdrawals},preferencesResult,instrumentsResult,strategiesResult,openSessionResult]=await Promise.all([
+ const [{accounts,groups,stages,withdrawals},preferencesResult,instrumentsResult,strategiesResult,openSessionResult,favoritesResult]=await Promise.all([
   loadAccountsAndGroups(db,userId),
   db.from('preferences').select('*').eq('user_id',userId).maybeSingle(),
   db.from('saved_instruments').select('*').eq('user_id',userId).order('name'),
   db.from('strategies').select('id,name').eq('user_id',userId).order('name'),
   db.from('trading_session_records').select('id,started_at,markets').eq('user_id',userId).is('ended_at',null).maybeSingle(),
+  db.from('instrument_favorites').select('instrument_id').eq('user_id',userId),
  ]);
  check(preferencesResult.error);check(instrumentsResult.error);check(strategiesResult.error);check(openSessionResult.error);
  const openSession=openSessionResult.data?{id:openSessionResult.data.id!,startedAt:openSessionResult.data.started_at!,markets:(openSessionResult.data.markets||[]) as Market[]}:null;
@@ -142,7 +143,7 @@ export async function getWorkspace(userId:string,options:WorkspaceOptions={}){
  const accountStagesList=scoped.length===1?stages.filter(st=>st.accountId===scoped[0].id):[];
  const selectedStage=accountStagesList.find(st=>st.id===options.stage)??null;
  const base={accounts,groups,scope,countBy,units,period,instruments,strategies,theme:preference?.theme||'system',account,scopedAccounts:scoped,mixedCurrency:new Set(scoped.map(a=>a.currency)).size>1,
-  stages:accountStagesList,stage:selectedStage?.id??null,openSession,pendingFriends:await pendingFriendRequests(),timezone:validTimeZone(preference?.timezone)?preference!.timezone:'UTC'};
+  stages:accountStagesList,stage:selectedStage?.id??null,openSession,favorites:(favoritesResult.data||[]).map(f=>f.instrument_id),pendingFriends:await pendingFriendRequests(),timezone:validTimeZone(preference?.timezone)?preference!.timezone:'UTC'};
  if(!account)return {...base,analytics:null,overview:null,recent:[] as Trade[]};
  const today=validDay(options.today),lifetime=await loadTrades(db,userId,scope.accountIds),bounds=periodBounds(period,today);
  let trades=lifetime.filter(t=>inPeriod(t,bounds));
@@ -403,6 +404,14 @@ export async function shareToFeed(raw:unknown){
 export async function friendProfile(friendId:string,month?:string|null){
  return rpc<Record<string,unknown>>('friend_profile',{p_friend:friendId,p_month:month&&/^\d{4}-\d{2}(-\d{2})?$/.test(month)?(month.length===7?`${month}-01`:month):null});
 }
+export async function setInstrumentFavorite(userId:string,raw:unknown){
+ const {instrumentId,favorite}=z.object({instrumentId:z.string().regex(/^[a-z0-9]{1,12}$/),favorite:z.boolean()}).parse(raw),db=await supabaseServer();
+ const result=favorite?await db.from('instrument_favorites').upsert({user_id:userId,instrument_id:instrumentId}):await db.from('instrument_favorites').delete().eq('user_id',userId).eq('instrument_id',instrumentId);
+ if(result.error?.code==='23503')throw new HttpError(404,'Instrument not found.');
+ check(result.error);
+ const list=await db.from('instrument_favorites').select('instrument_id').eq('user_id',userId);check(list.error);
+ return {favorites:(list.data||[]).map(f=>f.instrument_id)};
+}
 export async function saveInstrument(userId:string,raw:unknown,id?:string){
  const name=z.string().trim().min(1).max(30).parse((raw as {name?:unknown})?.name),db=await supabaseServer();
  const result=id?await db.from('saved_instruments').update({name,updated_at:new Date().toISOString()}).eq('id',id).eq('user_id',userId).select('*').maybeSingle():await db.from('saved_instruments').insert({user_id:userId,name}).select('*').single();
@@ -455,7 +464,7 @@ export async function removeAccount(userId:string,id:string){
  for(let offset=0;;offset+=500){const r=await db.from('trades').select('evidencePath,additionalEvidencePaths').eq('accountId',id).eq('user_id',userId).range(offset,offset+499);check(r.error);paths.push(...(r.data||[]).flatMap(allEvidencePaths));if((r.data?.length||0)<500)break;}
  const {data,error}=await db.from('trading_accounts').delete().eq('id',id).eq('user_id',userId).select('id');
  check(error);if(!data?.length)throw new HttpError(404,'Trading account not found.');
- for(let offset=0;offset<paths.length;offset+=100)await db.storage.from(EVIDENCE_BUCKET).remove(paths.slice(offset,offset+100));
+ await removeEvidenceFiles(paths);
 }
 async function scopeFor(db:Db,userId:string,params:URLSearchParams){
  const {accounts,groups}=await loadAccountsAndGroups(db,userId);
@@ -573,10 +582,13 @@ export async function removeTrade(userId:string,id:string,version:number){
  check(error);if(!data?.length)throw new HttpError(409,'This operation changed or was removed. Refresh and try again.');
  return allEvidencePaths(data[0]);
 }
+/** Delete evidence files no remaining trade references (executions of one trade share images). */
 export async function removeEvidenceFiles(paths:string[]){
- if(!paths.length)return;
- const db=await supabaseServer(),{error}=await db.storage.from(EVIDENCE_BUCKET).remove(paths);
- if(error)console.error('Evidence cleanup failed:',error.message);
+ const unique=[...new Set(paths.filter(Boolean))];if(!unique.length)return;
+ const db=await supabaseServer(),free=await db.rpc('unreferenced_evidence_paths',{p_paths:unique});
+ if(free.error){console.error('Evidence reference check failed:',free.error.code);return;}
+ const removable=(free.data||[]) as string[];
+ for(let offset=0;offset<removable.length;offset+=100){const {error}=await db.storage.from(EVIDENCE_BUCKET).remove(removable.slice(offset,offset+100));if(error)console.error('Evidence cleanup failed:',error.message);}
 }
 export async function saveScenario(userId:string,raw:unknown){
  const data=scenarioSchema.parse(raw),db=await supabaseServer();
@@ -624,8 +636,9 @@ export async function saveTradeIdea(userId:string,raw:unknown){
  const {accounts}=await loadAccountsAndGroups(await supabaseServer(),userId);
  if(executions.some(e=>!accounts.some(a=>a.id===e.accountId)))throw new HttpError(404,'Trading account not found.');
  const parsed=executions.map(e=>tradeSchema.parse({...shared,...e}));
- const sharedFields={...tradeSchema.omit({accountId:true,riskPercent:true,grossPnl:true,pnl:true,commission:true,notes:true,feelings:true,evidenceUrl:true,additionalEvidenceUrls:true,duration:true,version:true,sequence:true}).parse(shared),...ideaLevelsSchema.parse(shared)};
- const perExecution=parsed.map((p,i)=>({accountId:p.accountId,riskPercent:p.riskPercent,grossPnl:p.grossPnl,commission:p.commission,notes:p.notes,feelings:p.feelings,evidenceUrl:p.evidenceUrl,additionalEvidenceUrls:p.additionalEvidenceUrls,duration:p.duration,lots:executions[i].lots??null}));
+ // Everything about the decision is shared (notes, evidence and prices included); money, risk and size are per account.
+ const sharedFields={...tradeSchema.omit({accountId:true,riskPercent:true,grossPnl:true,pnl:true,commission:true,version:true,sequence:true}).parse(shared),...ideaLevelsSchema.parse(shared)};
+ const perExecution=parsed.map((p,i)=>({accountId:p.accountId,riskPercent:p.riskPercent,grossPnl:p.grossPnl,commission:p.commission,lots:executions[i].lots??null}));
  const db=await supabaseServer(),result=await db.rpc('save_trade_idea',{p_shared:sharedFields as unknown as Json,p_executions:perExecution as unknown as Json});
  if(result.error?.code==='22023')throw new HttpError(422,result.error.message);
  check(result.error);return (result.data as unknown[]).map(tradeDto);
