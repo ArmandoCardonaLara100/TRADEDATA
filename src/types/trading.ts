@@ -15,7 +15,9 @@ export interface Trade {
  session: string; tags: string; sourceRow: number | null; version: number;
  ideaId: string;
  /** Planned levels and size (trading sessions); null on older trades. */
- entryPrice?: string | null; stopPrice?: string | null; targetPrice?: string | null; lots?: string | null; sessionId?: string | null;
+ entryPrice?: string | null; stopPrice?: string | null; targetPrice?: string | null; exitPrice?: string | null; lots?: string | null; sessionId?: string | null;
+ /** Catalog instrument; null for historical symbols that are not in the catalog. */
+ instrumentId?: string | null;
 }
 export interface SavedInstrument {id:string;name:string;createdAt:string;updatedAt:string;}
 export interface SavedStrategy {id:string;name:string;}
@@ -66,13 +68,15 @@ export interface SimulationResult {
 export interface BankrollInput { accountSize: number; accounts: number; accountCost: number; withdrawals: number; withdrawalAmount: number; passRate: number; }
 export type Market='asia'|'london'|'new_york';
 export type Bias='bullish'|'neutral'|'bearish';
-export interface SessionInstrument {symbol:string;bias:Bias;levels:string}
+export interface SessionInstrument {symbol:string;bias:Bias;levels:string;instrumentId?:string|null}
 export interface TradingSession {
  id:string;startedAt:string;endedAt:string|null;localDate:string;markets:Market[];
  rest:number|null;focus:number|null;emotional:number|null;intention:string;rules:unknown;notes:string;
- hasScreenshot:boolean;shared:boolean;followedPlan:'yes'|'partially'|'no'|null;wentWell:string;toImprove:string;
+ hasScreenshot:boolean;shared:boolean;followedPlan:'yes'|'partially'|'no'|null;wentWell:string;toImprove:string;scenarios:string;
  instruments:SessionInstrument[];accounts:{accountId:string;riskPct:string|null}[];
 }
+/** A session in the history list, with its trade count and result. */
+export type SessionSummary=TradingSession&{ideas:number;executions:number;netUsd:number|null};
 export interface InstrumentSpec {symbol:string;pointValue:string;lotStep:string}
 export type NotificationType='friend_request'|'friend_activity'|'reminder'|'news_alert'|'risk_alert'|'platform';
 export interface AppNotification {id:string;type:NotificationType;payload:Record<string,unknown>;link:string;readAt:string|null;createdAt:string}

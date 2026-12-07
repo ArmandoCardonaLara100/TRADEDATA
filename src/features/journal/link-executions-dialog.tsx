@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
+import {InstrumentIcon} from '@/components/instrument-icon';
 import {Link2} from 'lucide-react';
 import {Button,ErrorMessage,Modal} from '@/components/ui';
 import {api,message} from '@/lib/client';
@@ -28,7 +29,7 @@ export function LinkExecutionsDialog({onClose,onLinked}:{onClose:()=>void;onLink
   <ErrorMessage error={error}/>
   {items===null?<p className="table-status" role="status">{t('ideas.loadingSuggestions')}</p>:!items.length?<p className="info-note">{t('ideas.noSuggestions')}</p>:
    <ul className="link-list">{items.map(item=><li key={item.tradeIds.join()}>
-    <div><strong>{[item.symbol,directionLabel(item.direction),item.tradeTime?.slice(0,5)].filter(Boolean).join(' · ')}</strong>
+    <div><strong className="inline-instrument"><InstrumentIcon symbol={item.symbol} size={18}/>{[item.symbol,directionLabel(item.direction),item.tradeTime?.slice(0,5)].filter(Boolean).join(' · ')}</strong>
      <small>{item.date} · <AccountDots ids={item.accountIds} accounts={accounts}/> {item.accountIds.map(id=>accounts.find(a=>a.id===id)?.name).join(', ')}</small></div>
     <span className={`numeric ${(item.usd??0)>=0?'positive':'negative'}`}>{item.usd===null?'—':signedMoney(item.usd,accounts.find(a=>a.id===item.accountIds[0])?.currency||'USD')}</span>
     <Button variant="secondary" loading={busy===item.tradeIds[0]} disabled={Boolean(busy)} onClick={()=>void link([item])}><Link2 size={14}/>{t('ideas.linkOne')}</Button>

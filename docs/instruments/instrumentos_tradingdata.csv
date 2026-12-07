@@ -1,0 +1,222 @@
+simbolo,nombre,tipo,categoria
+EURUSD,EUR/USD,CFD,Forex
+GBPUSD,GBP/USD,CFD,Forex
+USDJPY,USD/JPY,CFD,Forex
+USDCHF,USD/CHF,CFD,Forex
+USDCAD,USD/CAD,CFD,Forex
+AUDUSD,AUD/USD,CFD,Forex
+NZDUSD,NZD/USD,CFD,Forex
+EURGBP,EUR/GBP,CFD,Forex
+EURJPY,EUR/JPY,CFD,Forex
+EURCHF,EUR/CHF,CFD,Forex
+EURAUD,EUR/AUD,CFD,Forex
+EURCAD,EUR/CAD,CFD,Forex
+EURNZD,EUR/NZD,CFD,Forex
+GBPJPY,GBP/JPY,CFD,Forex
+GBPCHF,GBP/CHF,CFD,Forex
+GBPAUD,GBP/AUD,CFD,Forex
+GBPCAD,GBP/CAD,CFD,Forex
+GBPNZD,GBP/NZD,CFD,Forex
+AUDJPY,AUD/JPY,CFD,Forex
+AUDCAD,AUD/CAD,CFD,Forex
+AUDNZD,AUD/NZD,CFD,Forex
+AUDCHF,AUD/CHF,CFD,Forex
+NZDJPY,NZD/JPY,CFD,Forex
+NZDCAD,NZD/CAD,CFD,Forex
+NZDCHF,NZD/CHF,CFD,Forex
+CADJPY,CAD/JPY,CFD,Forex
+CADCHF,CAD/CHF,CFD,Forex
+CHFJPY,CHF/JPY,CFD,Forex
+USDMXN,USD/MXN,CFD,Forex
+USDZAR,USD/ZAR,CFD,Forex
+USDCNH,USD/CNH,CFD,Forex
+USDSGD,USD/SGD,CFD,Forex
+USDHKD,USD/HKD,CFD,Forex
+USDNOK,USD/NOK,CFD,Forex
+USDSEK,USD/SEK,CFD,Forex
+USDDKK,USD/DKK,CFD,Forex
+USDHUF,USD/HUF,CFD,Forex
+USDPLN,USD/PLN,CFD,Forex
+USDCZK,USD/CZK,CFD,Forex
+USDILS,USD/ILS,CFD,Forex
+USDTRY,USD/TRY,CFD,Forex
+EURNOK,EUR/NOK,CFD,Forex
+EURPLN,EUR/PLN,CFD,Forex
+EURCZK,EUR/CZK,CFD,Forex
+EURHUF,EUR/HUF,CFD,Forex
+EURHKD,EUR/HKD,CFD,Forex
+EURSGD,EUR/SGD,CFD,Forex
+GBPSGD,GBP/SGD,CFD,Forex
+AUDSGD,AUD/SGD,CFD,Forex
+NZDSGD,NZD/SGD,CFD,Forex
+SGDJPY,SGD/JPY,CFD,Forex
+EURDKK,EUR/DKK,CFD,Forex
+EURMXN,EUR/MXN,CFD,Forex
+EURSEK,EUR/SEK,CFD,Forex
+EURTRY,EUR/TRY,CFD,Forex
+EURZAR,EUR/ZAR,CFD,Forex
+GBPHKD,GBP/HKD,CFD,Forex
+GBPINR,GBP/INR,CFD,Forex
+GBPPLN,GBP/PLN,CFD,Forex
+GBPSEK,GBP/SEK,CFD,Forex
+USDINR,USD/INR,CFD,Forex
+US30,Dow Jones 30,CFD,Índices
+US500,S&P 500,CFD,Índices
+US100,Nasdaq 100,CFD,Índices
+US2000,Russell 2000,CFD,Índices
+DXY,Índice dólar,CFD,Índices
+VIX,Índice de volatilidad VIX,CFD,Índices
+GER40,DAX 40 (Alemania),CFD,Índices
+UK100,FTSE 100 (Reino Unido),CFD,Índices
+FRA40,CAC 40 (Francia),CFD,Índices
+EU50,Euro Stoxx 50,CFD,Índices
+ESP35,IBEX 35 (España),CFD,Índices
+NL25,AEX 25 (Países Bajos),CFD,Índices
+SWI20,SMI 20 (Suiza),CFD,Índices
+ITA40,FTSE MIB 40 (Italia),CFD,Índices
+JP225,Nikkei 225 (Japón),CFD,Índices
+HK50,Hang Seng 50 (Hong Kong),CFD,Índices
+AUS200,ASX 200 (Australia),CFD,Índices
+CN50,FTSE China A50,CFD,Índices
+SGFREE,MSCI Singapur,CFD,Índices
+CHINAH,Hang Seng China Enterprises (China H),CFD,Índices
+XAUUSD,Oro / USD,CFD,Metales
+XAUEUR,Oro / EUR,CFD,Metales
+XAUAUD,Oro / AUD,CFD,Metales
+XAGUSD,Plata / USD,CFD,Metales
+XAGEUR,Plata / EUR,CFD,Metales
+XAGAUD,Plata / AUD,CFD,Metales
+XPTUSD,Platino,CFD,Metales
+XPDUSD,Paladio,CFD,Metales
+XCUUSD,Cobre,CFD,Metales
+USOIL,Petróleo WTI,CFD,Energía
+UKOIL,Petróleo Brent,CFD,Energía
+NATGAS,Gas natural,CFD,Energía
+HEATOIL,Heating Oil,CFD,Energía
+COCOA,Cacao,CFD,Agrícolas
+COFFEE,Café,CFD,Agrícolas
+CORN,Maíz,CFD,Agrícolas
+SOYBEAN,Soya,CFD,Agrícolas
+WHEAT,Trigo,CFD,Agrícolas
+COTTON,Algodón,CFD,Agrícolas
+SUGAR,Azúcar,CFD,Agrícolas
+BTCUSD,Bitcoin,CFD,Cripto
+ETHUSD,Ethereum,CFD,Cripto
+SOLUSD,Solana,CFD,Cripto
+XRPUSD,XRP,CFD,Cripto
+BNBUSD,BNB,CFD,Cripto
+ADAUSD,Cardano,CFD,Cripto
+DOGEUSD,Dogecoin,CFD,Cripto
+LTCUSD,Litecoin,CFD,Cripto
+BCHUSD,Bitcoin Cash,CFD,Cripto
+ETCUSD,Ethereum Classic,CFD,Cripto
+DOTUSD,Polkadot,CFD,Cripto
+AVAXUSD,Avalanche,CFD,Cripto
+LINKUSD,Chainlink,CFD,Cripto
+XLMUSD,Stellar,CFD,Cripto
+XMRUSD,Monero,CFD,Cripto
+DASHUSD,Dash,CFD,Cripto
+NEOUSD,NEO,CFD,Cripto
+UNIUSD,Uniswap,CFD,Cripto
+AAVEUSD,Aave,CFD,Cripto
+ALGOUSD,Algorand,CFD,Cripto
+ICPUSD,Internet Computer,CFD,Cripto
+NEARUSD,NEAR Protocol,CFD,Cripto
+SANDUSD,The Sandbox,CFD,Cripto
+MANAUSD,Decentraland,CFD,Cripto
+GALAUSD,Gala,CFD,Cripto
+GRTUSD,The Graph,CFD,Cripto
+IMXUSD,Immutable,CFD,Cripto
+VETUSD,VeChain,CFD,Cripto
+XTZUSD,Tezos,CFD,Cripto
+HBARUSD,Hedera,CFD,Cripto
+MKRUSD,Maker,CFD,Cripto
+SHIBUSD,Shiba Inu,CFD,Cripto
+AXSUSD,Axie Infinity,CFD,Cripto
+ATOMUSD,Cosmos,CFD,Cripto
+SNXUSD,Synthetix,CFD,Cripto
+CRVUSD,Curve,CFD,Cripto
+ES,E-mini S&P 500,Futuros,Índices
+MES,Micro E-mini S&P 500,Futuros,Índices
+NES,E-nano S&P 500,Futuros,Índices
+NQ,E-mini Nasdaq 100,Futuros,Índices
+MNQ,Micro E-mini Nasdaq 100,Futuros,Índices
+NNQ,E-nano Nasdaq 100,Futuros,Índices
+YM,E-mini Dow Jones,Futuros,Índices
+MYM,Micro E-mini Dow Jones,Futuros,Índices
+NDOW,E-nano Dow Jones,Futuros,Índices
+RTY,E-mini Russell 2000,Futuros,Índices
+M2K,Micro E-mini Russell 2000,Futuros,Índices
+N2K,E-nano Russell 2000,Futuros,Índices
+EMD,E-mini S&P MidCap 400,Futuros,Índices
+NKD,Nikkei 225 (USD),Futuros,Índices
+FDAX,DAX,Futuros,Índices
+FDXM,Mini-DAX,Futuros,Índices
+FDXS,Micro-DAX,Futuros,Índices
+FESX,Euro Stoxx 50,Futuros,Índices
+FSXE,Micro Euro Stoxx 50,Futuros,Índices
+FSTX,STOXX Europe 50,Futuros,Índices
+FXXP,STOXX Europe 600,Futuros,Índices
+FVS,VSTOXX,Futuros,Índices
+VX,Futuro VIX (Cboe),Futuros,Índices
+VXM,Mini VIX (Cboe),Futuros,Índices
+6E,Euro FX,Futuros,Divisas
+6B,Libra esterlina,Futuros,Divisas
+6J,Yen japonés,Futuros,Divisas
+6A,Dólar australiano,Futuros,Divisas
+6C,Dólar canadiense,Futuros,Divisas
+6S,Franco suizo,Futuros,Divisas
+6N,Dólar neozelandés,Futuros,Divisas
+6M,Peso mexicano,Futuros,Divisas
+E7,E-mini Euro FX,Futuros,Divisas
+M6E,Micro EUR/USD,Futuros,Divisas
+M6A,Micro AUD/USD,Futuros,Divisas
+M6B,Micro GBP/USD,Futuros,Divisas
+J7,E-mini Yen japonés,Futuros,Divisas
+MCD,Micro CAD/USD,Futuros,Divisas
+MJY,Micro JPY/USD,Futuros,Divisas
+MSF,Micro CHF/USD,Futuros,Divisas
+CL,Petróleo crudo WTI,Futuros,Energía
+QM,E-mini Petróleo crudo,Futuros,Energía
+MCL,Micro Petróleo crudo,Futuros,Energía
+NG,Gas natural Henry Hub,Futuros,Energía
+QG,E-mini Gas natural,Futuros,Energía
+MNG,Micro Gas natural,Futuros,Energía
+RB,Gasolina RBOB,Futuros,Energía
+HO,Heating Oil (ULSD NY Harbor),Futuros,Energía
+GC,Oro,Futuros,Metales
+MGC,Micro Oro,Futuros,Metales
+QO,E-mini Oro,Futuros,Metales
+SI,Plata,Futuros,Metales
+SIL,Micro Plata,Futuros,Metales
+HG,Cobre,Futuros,Metales
+MHG,Micro Cobre,Futuros,Metales
+PL,Platino,Futuros,Metales
+PA,Paladio,Futuros,Metales
+QI,E-mini Plata,Futuros,Metales
+ZC,Maíz,Futuros,Agrícolas
+ZW,Trigo,Futuros,Agrícolas
+ZS,Soya,Futuros,Agrícolas
+ZM,Harina de soya,Futuros,Agrícolas
+ZL,Aceite de soya,Futuros,Agrícolas
+HE,Cerdo magro,Futuros,Agrícolas
+LE,Ganado vivo,Futuros,Agrícolas
+GF,Ganado de engorda,Futuros,Agrícolas
+ZT,Nota del Tesoro 2 años,Futuros,Tasas y bonos
+ZF,Nota del Tesoro 5 años,Futuros,Tasas y bonos
+ZN,Nota del Tesoro 10 años,Futuros,Tasas y bonos
+TN,Ultra Nota del Tesoro 10 años,Futuros,Tasas y bonos
+ZB,Bono del Tesoro 30 años,Futuros,Tasas y bonos
+UB,Ultra Bono del Tesoro,Futuros,Tasas y bonos
+FGBL,Euro-Bund,Futuros,Tasas y bonos
+FGBM,Euro-Bobl,Futuros,Tasas y bonos
+FGBS,Euro-Schatz,Futuros,Tasas y bonos
+FGBX,Euro-Buxl,Futuros,Tasas y bonos
+MBT,Micro Bitcoin,Futuros,Cripto
+MET,Micro Ether,Futuros,Cripto
+BTC,Bitcoin (tamaño completo),Futuros,Cripto
+ETH,Ether (tamaño completo),Futuros,Cripto
+SOL,Solana,Futuros,Cripto
+MSL,Micro Solana,Futuros,Cripto
+XRP,XRP,Futuros,Cripto
+MXP,Micro XRP,Futuros,Cripto

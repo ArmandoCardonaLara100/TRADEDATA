@@ -17,6 +17,8 @@ type Context=WorkspaceData&{
  setPeriod:(period:Period)=>Promise<void>;
  setStage:(stage:string|null)=>Promise<void>;
  deleteAccount:(id:string)=>Promise<void>;
+ /** Star or unstar a catalog instrument; optimistic, reverted on failure. */
+ toggleFavorite:(instrumentId:string)=>Promise<void>;
  /** Query string for scoped API calls: scope=…&countBy=… */
  scopeQuery:string;
  loading:boolean;error:string;notify:(text:string)=>void;notice:string;
@@ -77,7 +79,13 @@ export function WorkspaceProvider({initial,children}:{initial:WorkspaceData;chil
  const setStage=useCallback(async(stage:string|null)=>{await load({stage});},[load]);
  const setUnits=useCallback((units:Units)=>{setData(current=>({...current,units}));void persist({units});},[persist]);
  const deleteAccount=async(id:string)=>{await api(`/api/accounts/${id}`,{method:'DELETE'});const next=await load();await persist({scope:next.scope.key});};
+ const toggleFavorite=useCallback(async(instrumentId:string)=>{
+  const before=data.favorites||[],favorite=!before.includes(instrumentId);
+  setData(current=>({...current,favorites:favorite?[...(current.favorites||[]),instrumentId]:(current.favorites||[]).filter(id=>id!==instrumentId)}));
+  try{const result=await api<{favorites:string[]}>('/api/instrument-favorites',{method:'PUT',body:JSON.stringify({instrumentId,favorite})});setData(current=>({...current,favorites:result.favorites}));}
+  catch(e){setData(current=>({...current,favorites:before}));setError(message(e));}
+ },[data.favorites]);
  const scopeQuery=new URLSearchParams({scope:data.scope.key,countBy:data.countBy}).toString();
- return <WorkspaceContext.Provider value={{...data,refresh,select,setScope,setCountBy,setUnits,setPeriod,setStage,deleteAccount,scopeQuery,loading,error,notify:setNotice,notice,lastSimulation,setLastSimulation}}>{children}</WorkspaceContext.Provider>;
+ return <WorkspaceContext.Provider value={{...data,refresh,select,setScope,setCountBy,setUnits,setPeriod,setStage,deleteAccount,toggleFavorite,scopeQuery,loading,error,notify:setNotice,notice,lastSimulation,setLastSimulation}}>{children}</WorkspaceContext.Provider>;
 }
 export function useWorkspace(){const value=useContext(WorkspaceContext);if(!value)throw new Error('Workspace provider is missing.');return value;}

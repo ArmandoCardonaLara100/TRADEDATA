@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useMemo,useState,type FormEvent} from 'react';
-import {PlayCircle,TriangleAlert} from 'lucide-react';
+import Link from 'next/link';
+import {PlayCircle,Plus,TriangleAlert} from 'lucide-react';
 import {Button,Empty,ErrorMessage,Field,Modal,PageHeading,Panel} from '@/components/ui';
 import {api,message} from '@/lib/client';
 import {money,number} from '@/lib/format';
@@ -13,6 +14,8 @@ import {useWorkspace} from '@/features/workspace/context';
 import {AccountDot,AccountDots,fill} from '@/features/workspace/account-scope';
 import type {Trade,TradingAccount,TradingSession} from '@/types/trading';
 import {OPEN_SESSION_MODAL,localTime,marketLabel,useSessionData,type SessionData} from './session-data';
+import {InstrumentIcon} from '@/components/instrument-icon';
+import {InstrumentBrowser} from '@/features/instruments/instrument-picker';
 
 type Translate=(key:MessageKey)=>string;
 const signed=(value:number,currency='USD')=>`${value>0?'+':''}${money(value,currency)}`;
@@ -75,7 +78,7 @@ function PlanCard({session,rules,t}:{session:TradingSession;rules:SessionRules;t
  const lines=(['maxTrades','riskPct','newsBufferMin','stopAfterLosses'] as const).filter(k=>rules[k].enabled).map(k=>fill(t(`session.rule.${k}` as MessageKey),{value:rules[k].value}));
  if(rules.allowedSetups.enabled&&rules.allowedSetups.value.length)lines.push(fill(t('session.rule.allowedSetups'),{value:rules.allowedSetups.value.join(', ')}));
  return <Panel title={t('session.plan')}><div className="panel-body plan-card">
-  {session.instruments.length>0&&<div className="bias-chips">{session.instruments.map(i=><span key={i.symbol} className={`bias-chip ${i.bias}`} title={i.levels}>{i.symbol} · {t(`session.bias.${i.bias}` as MessageKey)}</span>)}</div>}
+  {session.instruments.length>0&&<div className="bias-chips">{session.instruments.map(i=><span key={i.symbol} className={`bias-chip with-icon ${i.bias}`} title={i.levels}><InstrumentIcon instrumentId={i.instrumentId} symbol={i.symbol} size={16}/>{i.symbol} · {t(`session.bias.${i.bias}` as MessageKey)}</span>)}</div>}
   <p className="plan-line">{session.intention&&<>“{session.intention}”</>}{(session.rest||session.focus||session.emotional)&&<> · {fill(t('session.states'),{rest:session.rest??'–',focus:session.focus??'–',emotional:session.emotional??'–'})}</>}</p>
   {lines.length>0&&<ul className="plan-rules">{lines.map(line=><li key={line}>{line}</li>)}</ul>}
   {session.hasScreenshot&&<a className="text-link" href={`/api/sessions/${session.id}/screenshot`} target="_blank" rel="noopener">{t('session.screenshotChosen')}</a>}
@@ -117,7 +120,7 @@ function SessionTrades({data,accounts,t,onChanged}:{data:SessionData;accounts:Tr
 type Row={on:boolean;lots:string;touched:boolean};
 function RecordTrade({data,session,rules,accounts,onSaved}:{data:SessionData;session:TradingSession;rules:SessionRules;accounts:TradingAccount[];onSaved:()=>Promise<unknown>}){
  const {strategies,notify,refresh}=useWorkspace(),{t}=useLanguage();
- const [symbol,setSymbol]=useState(session.instruments[0]?.symbol||''),[direction,setDirection]=useState<'long'|'short'>(session.instruments[0]?.bias==='bearish'?'short':'long');
+ const [symbol,setSymbol]=useState(session.instruments[0]?.symbol||''),[instrumentId,setInstrumentId]=useState<string|null>(session.instruments[0]?.instrumentId??null),[picking,setPicking]=useState(false),[direction,setDirection]=useState<'long'|'short'>(session.instruments[0]?.bias==='bearish'?'short':'long');
  const [setup,setSetup]=useState(rules.allowedSetups.value[0]||''),[entry,setEntry]=useState(''),[stop,setStop]=useState(''),[target,setTarget]=useState(''),[time,setTime]=useState(localTime());
  const [result,setResult]=useState<SessionResult>('open'),[manualPoint,setManualPoint]=useState(''),[rows,setRows]=useState<Record<string,Row>>({});
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -141,7 +144,7 @@ function RecordTrade({data,session,rules,accounts,onSaved}:{data:SessionData;ses
    if(!point.value&&manualPoint)await api('/api/instrument-specs',{method:'PUT',body:JSON.stringify({symbol,pointValue:manualPoint,lotStep:'0.01'})});
    const executions=chosen.map(a=>{const lots=Number(rows[a.id].lots),risk=riskOfLots(lots,e,s,pv),amount=resultAmount(result,lots,e,s,tg,pv);
     return {accountId:a.id,lots:String(lots),riskPercent:new D(risk).div(a.initialBalance).toDecimalPlaces(8).toString(),grossPnl:amount===null?'':amount.toFixed(2),commission:'0'};});
-   await api('/api/trade-ideas',{method:'POST',body:JSON.stringify({shared:{date:localTradeDate(),tradeTime:time,symbol:normalizeSymbol(symbol),direction,strategy:setup.trim(),rewardRisk:rr===null?'':rr.toFixed(2),
+   await api('/api/trade-ideas',{method:'POST',body:JSON.stringify({shared:{date:localTradeDate(),tradeTime:time,symbol:normalizeSymbol(symbol),instrumentId,direction,strategy:setup.trim(),rewardRisk:rr===null?'':rr.toFixed(2),
     session:marketLabel[session.markets[0]]||'',sessionId:session.id,entryPrice:entry,stopPrice:stop,targetPrice:target},executions})});
    notify(fill(t('session.saved'),{count:executions.length}));setEntry('');setStop('');setTarget('');setResult('open');setTime(localTime());
    setRows(c=>Object.fromEntries(Object.entries(c).map(([k,v])=>[k,{...v,touched:false}])));
@@ -150,8 +153,10 @@ function RecordTrade({data,session,rules,accounts,onSaved}:{data:SessionData;ses
  }
  return <Panel className="record-panel" title={t('session.record')}><form className="panel-body form-stack record-form" onSubmit={submit}>
   <ErrorMessage error={error}/>
-  <fieldset className="session-fieldset"><legend>{t('session.instrument')}</legend><div className="choice-row">{session.instruments.map(i=><button type="button" key={i.symbol} className={`choice ${symbol===i.symbol?'selected':''}`} aria-pressed={symbol===i.symbol} onClick={()=>{setSymbol(i.symbol);if(i.bias!=='neutral')setDirection(i.bias==='bullish'?'long':'short');}}>{i.symbol}</button>)}
-   <input className="choice-input" aria-label={t('session.instrument')} placeholder={t('session.instrumentPlaceholder')} value={session.instruments.some(i=>i.symbol===symbol)?'':symbol} onChange={ev=>setSymbol(ev.target.value.toUpperCase())}/></div></fieldset>
+  <fieldset className="session-fieldset"><legend>{t('session.instrument')}</legend><div className="choice-row">{session.instruments.map(i=><button type="button" key={i.symbol} className={`choice with-icon ${symbol===i.symbol?'selected':''}`} aria-pressed={symbol===i.symbol} onClick={()=>{setSymbol(i.symbol);setInstrumentId(i.instrumentId??null);if(i.bias!=='neutral')setDirection(i.bias==='bullish'?'long':'short');}}><InstrumentIcon instrumentId={i.instrumentId} symbol={i.symbol} size={18}/>{i.symbol}</button>)}
+   {symbol&&!session.instruments.some(i=>i.symbol===symbol)&&<span className="choice with-icon selected" aria-current="true"><InstrumentIcon instrumentId={instrumentId} symbol={symbol} size={18}/>{symbol}</span>}
+   <button type="button" className="choice" onClick={()=>setPicking(true)}><Plus size={13}/>{t('instruments.choose')}</button></div>
+   <Modal open={picking} onOpenChange={setPicking} title={t('instruments.choose')} wide><InstrumentBrowser selected={instrumentId?[instrumentId]:[]} onPick={i=>{setSymbol(i.symbol);setInstrumentId(i.id);setPicking(false);}}/></Modal></fieldset>
   <div className="form-grid">
    <fieldset className="session-fieldset"><legend>{t('session.direction')}</legend><div className="segmented wide">{(['long','short'] as const).map(d=><button type="button" key={d} aria-pressed={direction===d} className={direction===d?'selected':''} onClick={()=>setDirection(d)}>{t(d==='long'?'session.buy':'session.sell')}</button>)}</div></fieldset>
    <Field label={t('session.setup')}><input list="record-setups" maxLength={80} value={setup} onChange={ev=>setSetup(ev.target.value)}/><datalist id="record-setups">{[...new Set([...rules.allowedSetups.value,...strategies.map(x=>x.name)])].map(x=><option key={x} value={x}/>)}</datalist></Field>
@@ -185,7 +190,7 @@ function CloseSession({session,onDone}:{session:TradingSession;onDone:()=>void})
 
 function RecentSessions({data,t}:{data:SessionData;t:Translate}){
  const {language}=useLanguage(),fmt=(d:string)=>new Intl.DateTimeFormat(language==='es'?'es-MX':'en-US',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'}).format(new Date(`${d}T12:00:00Z`));
- return <Panel className="section-gap recent-sessions" title={t('session.recent')}>{!data.recent.length?<p className="panel-body muted">{t('session.recentEmpty')}</p>:<ul className="session-trade-list">{data.recent.map(r=><li key={r.id}>
+ return <Panel className="section-gap recent-sessions" title={t('session.recent')} actions={<Link className="text-link" href="/sessions">{t('sessions.title')}</Link>}>{!data.recent.length?<p className="panel-body muted">{t('session.recentEmpty')}</p>:<ul className="session-trade-list">{data.recent.map(r=><li key={r.id}>
   <div><strong>{fmt(r.localDate)} · {r.markets.map(m=>t(`session.market.${m}` as MessageKey)).join(' + ')||'—'}</strong><small>{fill(t('session.recentLine'),{ideas:r.ideas,result:signed(r.netUsd)})}{r.followedPlan?` · ${fill(t('session.followedLabel'),{value:t(`session.followed.${r.followedPlan}` as MessageKey)})}`:''}</small>{(r.wentWell||r.toImprove)&&<p className="recent-recap">{[r.wentWell,r.toImprove].filter(Boolean).join(' · ')}</p>}</div>
  </li>)}</ul>}</Panel>;
 }

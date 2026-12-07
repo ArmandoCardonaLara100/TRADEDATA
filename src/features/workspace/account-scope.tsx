@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
-import {Check,ChevronDown,Landmark,Pencil,Plus,Search,Trash2} from 'lucide-react';
+import {Check,ChevronDown,Info,Landmark,Pencil,Plus,Search,Trash2} from 'lucide-react';
 import {Button,ErrorMessage,Field,Modal} from '@/components/ui';
 import {api,message} from '@/lib/client';
 import {money} from '@/lib/format';
@@ -139,6 +139,10 @@ function GroupDialog({group,initialIds,onClose}:{group?:AccountGroup;initialIds:
 }
 
 /** "Showing" chips plus count-by, units and period controls for scoped pages. */
+/** Small (i) with an explanation on hover, focus or tap. */
+export function InfoTip({label,text}:{label:string;text:string}){
+ return <span className="info-tip" tabIndex={0} role="button" aria-label={label}><Info size={13}/><span className="info-tip-text" role="tooltip">{text}</span></span>;
+}
 export function ScopeBar({units:showUnits=true,period:showPeriod=true,explain=true,stage:showStage=false}:{units?:boolean;period?:boolean;explain?:boolean;stage?:boolean}){
  const {scopedAccounts,countBy,units,period,setCountBy,setUnits,setPeriod,mixedCurrency,loading,stages,stage,setStage}=useWorkspace(),{t}=useLanguage();
  const multi=scopedAccounts.length>1;
@@ -149,7 +153,7 @@ export function ScopeBar({units:showUnits=true,period:showPeriod=true,explain=tr
    <button type="button" className="text-link" onClick={()=>window.dispatchEvent(new Event(OPEN_SCOPE_EVENT))}>{t('scope.editSelection')}</button>
   </div>
   <div className="scope-bar-controls">
-   {multi&&<><span className="scope-bar-label">{t('scope.countBy')}</span>{segmented<CountBy>(t('scope.countBy'),countBy,[['idea',t('scope.idea')],['execution',t('scope.execution')]],v=>void setCountBy(v).catch(()=>{}))}</>}
+   {multi&&<><span className="scope-bar-label">{t('scope.countBy')}<InfoTip label={t('scope.countBy')} text={`${t('scope.explainIdea')}\n\n${t('scope.explainExecution')}`}/></span>{segmented<CountBy>(t('scope.countBy'),countBy,[['idea',t('scope.idea')],['execution',t('scope.execution')]],v=>void setCountBy(v).catch(()=>{}))}</>}
    {showUnits&&segmented<Units>(t('scope.units'),units,[['usd','$'],['pct','%'],['r','R']],setUnits)}
    {showStage&&stages.length>0&&<select className="filter-control scope-period" aria-label={t('statistics.stage')} value={stage||''} disabled={loading} onChange={e=>void setStage(e.target.value||null).catch(()=>{})}><option value="">{t('statistics.stageAll')}</option>{stages.map(st=><option key={st.id} value={st.id}>{stageLabel({accountType:null,currentPhase:null,activeStage:st},t)} · {st.startedAt.slice(0,10)}</option>)}</select>}
    {showPeriod&&<select className="filter-control scope-period" aria-label={t('scope.period')} value={period} disabled={loading} onChange={e=>void setPeriod(e.target.value as Period).catch(()=>{})}>{(['all','month','30d','ytd'] as Period[]).map(p=><option key={p} value={p}>{t(`scope.period.${p}` as MessageKey)}</option>)}</select>}
