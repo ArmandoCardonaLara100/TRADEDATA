@@ -545,3 +545,35 @@ p.scope-bar-note:not(.scope-bar p){margin:-8px 0 16px}
  .session-trade-accounts{margin-left:0;flex-basis:100%}
 }
 .choice.with-icon,.bias-chip.with-icon{display:inline-flex;align-items:center;gap:6px}
+
+/* Friend profile (read only) */
+.friend-banner{display:flex;align-items:center;gap:14px;margin-bottom:20px;padding:18px 20px;border:1px solid var(--border);border-radius:var(--radius);background:linear-gradient(120deg,var(--accent-soft),var(--surface) 60%)}
+.friend-banner h1{font-size:24px;letter-spacing:-.6px;margin-top:4px}
+.friend-banner p{font-size:12px;margin-top:4px}
+.avatar.large{width:46px;height:46px;font-size:15px}
+.read-only-chip{margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;padding:6px 10px;border-radius:999px;background:var(--surface);border:1px solid var(--border);color:var(--text-secondary);white-space:nowrap}
+.friend-tabs{display:flex;gap:6px;overflow-x:auto;margin-bottom:16px;padding-bottom:2px;scrollbar-width:none}
+.friend-tabs button{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;border:1px solid var(--border);background:var(--surface);color:var(--text-secondary);border-radius:999px;padding:8px 14px;font-size:12px;font-weight:550}
+.friend-tabs button.selected{background:var(--accent);border-color:var(--accent);color:#fff}
+.friend-tabs button.locked{color:var(--text-faint)}
+.friend-tabs button.locked.selected{background:var(--surface-soft);border-color:var(--border-strong);color:var(--text)}
+.pending-request{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px;padding:10px 14px;border-radius:10px;background:var(--accent-soft);font-size:12px;color:var(--text-secondary)}
+.friend-amounts-note{font-size:11px;color:var(--text-faint);margin-bottom:12px}
+.module-checks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.module-check{display:flex;align-items:center;gap:9px;padding:11px 12px;border:1px solid var(--border);border-radius:10px;font-size:12px;cursor:pointer}
+.module-check.on{border-color:var(--accent);background:var(--accent-soft);color:var(--text)}
+.module-check input{accent-color:var(--accent)}
+.access-message{font-style:italic}
+.people.grants li,.people.access-requests li{align-items:flex-start}
+.session-detail-trades-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.session-detail-trades-list li{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 10px;border:1px solid var(--border);border-radius:10px;font-size:12px}
+.session-detail-trades-list li strong:last-child{margin-left:auto}
+@media (max-width:640px){
+ .friend-banner{flex-wrap:wrap;padding:14px}
+ .friend-banner h1{font-size:19px}
+ .read-only-chip{margin-left:0}
+ .module-checks{grid-template-columns:1fr}
+}
+.people.access-requests .person small,.people.grants .person small{white-space:normal;overflow:visible;text-overflow:clip}
+.people.grants li{flex-wrap:wrap}.people.grants li .button{min-height:30px;padding:5px 9px}
+.people.access-requests li{flex-wrap:wrap}.people.access-requests .person{flex:1 1 calc(100% - 46px);min-width:0}.people.access-requests .icon-button.accept{margin-left:auto}

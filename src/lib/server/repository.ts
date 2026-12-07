@@ -422,6 +422,7 @@ function friendError(error:{code:string;message:string}|null){
  if(error?.code==='22023')throw new HttpError(422,error.message);
  if(error?.code==='23505')throw new HttpError(409,error.message);
  if(error?.code==='54000')throw new HttpError(429,error.message);
+ if(error?.code==='42501')throw new HttpError(403,error.message);
  check(error);
 }
 async function rpc<T>(name:string,args:Record<string,unknown>={}):Promise<T>{
@@ -441,7 +442,7 @@ export async function respondFriend(id:string,raw:unknown){
  return {action:await rpc<string>('respond_friend',{p_id:id,p_action:action})};
 }
 export async function setFriendPermissions(friendId:string,raw:unknown){
- const data=z.object({journal:z.boolean(),statistics:z.boolean(),accounts:z.boolean(),calendar:z.boolean(),premarkets:z.boolean(),showAmounts:z.boolean()}).partial().parse(raw);
+ const data=z.object({journal:z.boolean(),statistics:z.boolean(),accounts:z.boolean(),calendar:z.boolean(),premarkets:z.boolean(),showAmounts:z.boolean(),overview:z.boolean(),monteCarlo:z.boolean(),sessions:z.boolean()}).partial().parse(raw);
  await rpc('set_friend_permissions',{p_friend:friendId,p_data:data});return {ok:true};
 }
 export async function setUsername(raw:unknown){return {username:await rpc<string>('set_username',{p_username:z.object({username:z.string().max(40)}).parse(raw).username})};}
@@ -462,6 +463,23 @@ export async function shareToFeed(raw:unknown){
 export async function friendProfile(friendId:string,month?:string|null){
  return rpc<Record<string,unknown>>('friend_profile',{p_friend:friendId,p_month:month&&/^\d{4}-\d{2}(-\d{2})?$/.test(month)?(month.length===7?`${month}-01`:month):null});
 }
+export const FRIEND_MODULES=['overview','journal','statistics','calendar','monte_carlo','sessions'] as const;
+export type FriendModule=typeof FRIEND_MODULES[number];
+/** Read-only data of one module of a friend; the database checks friendship and permission. */
+export async function friendDataset(friendId:string,module:string){
+ return rpc<Record<string,unknown>>('friend_dataset',{p_friend:friendId,p_module:z.enum(FRIEND_MODULES).parse(module)});
+}
+export async function requestFriendAccess(friendId:string,raw:unknown){
+ const {modules,message}=z.object({modules:z.array(z.enum(FRIEND_MODULES)).min(1).max(6),message:z.string().trim().max(300).default('')}).parse(raw);
+ return {id:await rpc<string>('request_friend_access',{p_owner:friendId,p_modules:modules,p_message:message})};
+}
+export async function respondAccessRequest(id:string,raw:unknown){
+ const {action,modules}=z.object({action:z.enum(['approve','decline','cancel']),modules:z.array(z.enum(FRIEND_MODULES)).min(1).max(6).optional()}).parse(raw);
+ return {action:await rpc<string>('respond_access_request',{p_id:id,p_action:action,p_modules:modules??null})};
+}
+/** Storage path of a friend's trade image, or null when not allowed. */
+export const friendEvidencePath=(friendId:string,tradeId:string,slot:number)=>rpc<string|null>('friend_evidence_path',{p_friend:friendId,p_trade:tradeId,p_slot:slot});
+export const friendSessionScreenshotPath=(friendId:string,sessionId:string)=>rpc<string|null>('friend_session_screenshot_path',{p_friend:friendId,p_session:sessionId});
 export async function setInstrumentFavorite(userId:string,raw:unknown){
  const {instrumentId,favorite}=z.object({instrumentId:z.string().regex(/^[a-z0-9]{1,12}$/),favorite:z.boolean()}).parse(raw),db=await supabaseServer();
  const result=favorite?await db.from('instrument_favorites').upsert({user_id:userId,instrument_id:instrumentId}):await db.from('instrument_favorites').delete().eq('user_id',userId).eq('instrument_id',instrumentId);

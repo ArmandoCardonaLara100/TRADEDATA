@@ -26,6 +26,9 @@ export function describe(n:AppNotification,t:Translate){
   case 'risk_alert':return {icon:'%',text:fill(t(p.limit==='daily'?'notify.riskDaily':'notify.riskMax'),{account:str(p.accountName),pct:str(p.usedPct),room:money(Number(p.room||0))}),action:t('notify.riskAction'),tone:'danger'};
   case 'friend_request':
    if(p.kind==='accepted')return {icon:initials(name),text:fill(t('notify.friendAccepted'),{name}),action:t('notify.friendAcceptedAction')};
+   if(p.kind==='access_request')return {icon:initials(name),text:fill(t('notify.accessRequest'),{name,what:modulesText(p.modules,t)}),action:t('notify.accessRequestAction')};
+   if(p.kind==='access_granted')return {icon:initials(name),text:fill(t('notify.accessGranted'),{name,what:modulesText(p.modules,t)}),action:t('friendView.open')};
+   if(p.kind==='access_declined')return {icon:initials(name),text:fill(t('notify.accessDeclined'),{name}),action:t('friendView.open')};
    return {icon:initials(name),text:fill(t('notify.friendRequest'),{name}),action:'',request:str(p.friendshipId)};
   case 'friend_activity':
    if(p.kind==='accepted')return {icon:initials(name),text:fill(t('notify.friendAccepted'),{name}),action:t('notify.friendAcceptedAction')};
@@ -35,6 +38,7 @@ export function describe(n:AppNotification,t:Translate){
   default:return {icon:'T',text:str(p.title)||t('notify.platform'),action:t('notify.open')};
  }
 }
+const modulesText=(modules:unknown,t:Translate)=>(Array.isArray(modules)?modules:[]).filter(m=>typeof m==='string'&&/^[a-z_]+$/.test(m)).map(m=>t(`friendView.module.${m}` as MessageKey)).join(', ');
 const initials=(name:string)=>name.split(/[\s._-]+/).map(w=>w[0]).join('').slice(0,2).toUpperCase()||'?';
 export function timeAgo(iso:string,t:Translate){
  const minutes=Math.max(0,Math.round((Date.now()-new Date(iso).getTime())/60000));

@@ -59,7 +59,7 @@ export function SessionHistory(){
 }
 
 /** Premarket content: markets, state, intention, instruments, scenarios, notes and chart. */
-export function PremarketSummary({session}:{session:TradingSession}){
+export function PremarketSummary({session,screenshotSrc}:{session:TradingSession;screenshotSrc?:string}){
  const {t}=useLanguage();
  const states=(['rest','focus','emotional'] as const).filter(k=>session[k]!==null);
  return <div className="premarket-summary">
@@ -71,7 +71,7 @@ export function PremarketSummary({session}:{session:TradingSession}){
   {session.instruments.length>0&&<section><h3>{t('sessions.instrumentsTitle')}</h3><ul className="premarket-instruments">{session.instruments.map(i=><li key={i.symbol}><InstrumentLabel instrumentId={i.instrumentId} symbol={i.symbol} size={24}/><span className={`bias-chip ${i.bias}`}>{t(`session.bias.${i.bias}` as MessageKey)}</span>{i.levels&&<small>{i.levels}</small>}</li>)}</ul></section>}
   {session.scenarios&&<section><h3>{t('sessions.scenarios')}</h3><p className="premarket-text">{session.scenarios}</p></section>}
   {session.notes&&<section><h3>{t('sessions.premarketNotes')}</h3><p className="premarket-text">{session.notes}</p></section>}
-  {session.hasScreenshot&&<section><h3>{t('sessions.screenshot')}</h3>{/* eslint-disable-next-line @next/next/no-img-element */}<img className="premarket-image" src={`/api/sessions/${session.id}/screenshot`} alt={t('sessions.screenshot')} loading="lazy"/></section>}
+  {session.hasScreenshot&&<section><h3>{t('sessions.screenshot')}</h3>{/* eslint-disable-next-line @next/next/no-img-element */}<img className="premarket-image" src={screenshotSrc??`/api/sessions/${session.id}/screenshot`} alt={t('sessions.screenshot')} loading="lazy"/></section>}
  </div>;
 }
 

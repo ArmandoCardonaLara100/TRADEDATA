@@ -44,3 +44,12 @@ describe('catalog sources stay in step',()=>{
   expect(readFileSync('supabase/migrations/20261210120000_shared_trades_instruments.sql','utf8')).toContain(seed);
  });
 });
+
+describe('money formatting',()=>{
+ test('PCT shows percent of starting balance instead of a currency',async()=>{
+  const {money,signedMoney}=await import('@/lib/format');
+  expect(money(2.5,'PCT')).toBe('2.50%');
+  expect(signedMoney(1.2,'PCT')).toBe('+1.20%');
+  expect(money(2.5,'USD')).toBe('$2.50');
+ });
+});
