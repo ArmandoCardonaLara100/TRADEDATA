@@ -11,8 +11,8 @@ import {toInsightUnit} from '../analytics/what-works';
 import {addDays,currenciesFor,localParts,newsHistory,newsWindowHits,nextHighImpact,toLocal,validTimeZone,weekStart} from '../analytics/economic';
 import {ensureCalendar,readEvents} from './economic-calendar';
 import {buildUnits} from '../analytics/multi-account';
-import {accountSchema,accountIdentitySchema,accountGroupSchema,stageSchema,withdrawalSchema,ideaLevelsSchema,sessionStartSchema,sessionCloseSchema,sessionRulesSchema,instrumentSpecSchema,tradeSchema,tradeIdeaSchema,scenarioSchema,reviewSubmissionSchema,reviewModerationSchema} from '../validation/schemas';
-import type {AccountGroup,AccountRule,AccountStage,AccountType,AppNotification,CountBy,FirmTemplate,InstrumentSpec,Market,NotificationKind,NotificationPreference,NotificationType,TradingSession,Withdrawal,DrawdownType,Period,SavedInstrument,SavedStrategy,Trade,TradingAccount,Units} from '@/types/trading';
+import {accountSchema,accountIdentitySchema,accountGroupSchema,stageSchema,withdrawalSchema,ideaLevelsSchema,sessionStartSchema,sessionCloseSchema,sessionUpdateSchema,sessionRulesSchema,instrumentSpecSchema,tradeSchema,tradeIdeaSchema,scenarioSchema,reviewSubmissionSchema,reviewModerationSchema} from '../validation/schemas';
+import type {AccountGroup,AccountRule,AccountStage,AccountType,AppNotification,CountBy,FirmTemplate,InstrumentSpec,Market,NotificationKind,NotificationPreference,NotificationType,TradingSession,SessionSummary,Withdrawal,DrawdownType,Period,SavedInstrument,SavedStrategy,Trade,TradingAccount,Units} from '@/types/trading';
 import type {Json} from '../supabase/types';
 import type {parseWorkbook} from '../import/workbook';
 import type {ReviewSubmission,ReviewWorkspace,ReviewStatus} from '@/types/reviews';
@@ -217,8 +217,8 @@ function sessionDto(raw:Record<string,unknown>,instruments:Record<string,unknown
  return {id:String(raw.id),startedAt:String(raw.started_at),endedAt:(raw.ended_at as string)||null,localDate:String(raw.local_date),markets:(raw.markets||[]) as Market[],
   rest:(raw.rest as number)??null,focus:(raw.focus as number)??null,emotional:(raw.emotional as number)??null,intention:String(raw.intention??''),rules:normalizeRules(raw.rules),
   notes:String(raw.notes??''),hasScreenshot:Boolean(raw.has_screenshot),shared:Boolean(raw.shared),followedPlan:(raw.followed_plan as TradingSession['followedPlan'])??null,
-  wentWell:String(raw.went_well??''),toImprove:String(raw.to_improve??''),
-  instruments:instruments.filter(i=>i.session_id===raw.id).sort((a,b)=>Number(a.sort_order)-Number(b.sort_order)).map(i=>({symbol:String(i.symbol),bias:i.bias as TradingSession['instruments'][number]['bias'],levels:String(i.levels??'')})),
+  wentWell:String(raw.went_well??''),toImprove:String(raw.to_improve??''),scenarios:String(raw.scenarios??''),
+  instruments:instruments.filter(i=>i.session_id===raw.id).sort((a,b)=>Number(a.sort_order)-Number(b.sort_order)).map(i=>({symbol:String(i.symbol),instrumentId:(i.instrument_id as string)??null,bias:i.bias as TradingSession['instruments'][number]['bias'],levels:String(i.levels??'')})),
   accounts:accounts.filter(a=>a.session_id===raw.id).map(a=>({accountId:String(a.account_id),riskPct:(a.risk_pct as string)??null}))};
 }
 async function loadSessionTrades(db:Db,userId:string,sessionIds:string[]){
@@ -281,6 +281,7 @@ function sessionError(error:{code:string;message:string}|null){
 export async function startSession(userId:string,raw:unknown){
  const data=sessionStartSchema.parse(raw),db=await supabaseServer();
  const result=await db.rpc('start_trading_session',{p_data:{...data,instruments:data.instruments.map(i=>({...i,symbol:i.symbol.toUpperCase()}))} as unknown as Json});
+ if(result.error?.code==='22023'&&/catalog|instrument/i.test(result.error.message))throw new HttpError(422,result.error.message);
  sessionError(result.error);return {sessionId:result.data};
 }
 export async function closeSession(userId:string,id:string,raw:unknown){
@@ -294,6 +295,63 @@ export async function discardSession(userId:string,id:string){
  const removed=await db.from('trading_sessions').delete().eq('id',id).eq('user_id',userId).is('ended_at',null).select('id,screenshot_path');
  check(removed.error);if(!removed.data?.length)throw new HttpError(404,'Open session not found.');
  return removed.data[0].screenshot_path||'';
+}
+/**
+ * Session history, newest first. Filters: from/to (local dates), q (searches
+ * notes, intention, scenarios, review and instruments), page of 20.
+ */
+export async function listSessions(userId:string,params:URLSearchParams){
+ const db=await supabaseServer(),day=/^\d{4}-\d{2}-\d{2}$/;
+ const from=params.get('from')||'',to=params.get('to')||'',q=(params.get('q')||'').trim().slice(0,80),page=Math.max(1,Number(params.get('page'))||1),size=Math.min(200,Math.max(1,Number(params.get('size'))||20));
+ let query=db.from('trading_session_records').select('*').eq('user_id',userId).order('local_date',{ascending:false}).order('started_at',{ascending:false});
+ if(day.test(from))query=query.gte('local_date',from);
+ if(day.test(to))query=query.lte('local_date',to);
+ const {data,error}=await query.limit(1000);check(error);
+ const ids=(data||[]).map(r=>r.id!);
+ const [instrumentRows,accountRows,trades]=await Promise.all([
+  ids.length?db.from('session_instruments').select('*').eq('user_id',userId).in('session_id',ids):Promise.resolve({data:[],error:null}),
+  ids.length?db.from('session_account_records').select('*').eq('user_id',userId).in('session_id',ids):Promise.resolve({data:[],error:null}),
+  loadSessionTrades(db,userId,ids),
+ ]);
+ check(instrumentRows.error);check(accountRows.error);
+ let sessions:SessionSummary[]=(data||[]).map(raw=>{
+  const item=sessionDto(raw as Record<string,unknown>,(instrumentRows.data||[]) as Record<string,unknown>[],(accountRows.data||[]) as Record<string,unknown>[]);
+  const own=trades.filter(t=>t.sessionId===item.id),closed=own.filter(t=>t.pnl!==null);
+  return {...item,ideas:new Set(own.map(t=>t.ideaId)).size,executions:own.length,netUsd:closed.length?closed.reduce((sum,t)=>sum+Number(t.pnl),0):null};
+ });
+ if(q){const needle=q.toLowerCase();sessions=sessions.filter(s=>[s.notes,s.intention,s.scenarios,s.wentWell,s.toImprove,...s.instruments.flatMap(i=>[i.symbol,i.levels])].some(v=>v.toLowerCase().includes(needle)));}
+ return {sessions:sessions.slice((page-1)*size,page*size),total:sessions.length,page,pageSize:size};
+}
+/** One session with its trades, for the detail view. */
+export async function getSessionDetail(userId:string,id:string){
+ const db=await supabaseServer(),{data,error}=await db.from('trading_session_records').select('*').eq('user_id',userId).eq('id',id).maybeSingle();
+ check(error);if(!data)throw new HttpError(404,'Session not found.');
+ const [instrumentRows,accountRows,trades]=await Promise.all([
+  db.from('session_instruments').select('*').eq('user_id',userId).eq('session_id',id),
+  db.from('session_account_records').select('*').eq('user_id',userId).eq('session_id',id),
+  loadSessionTrades(db,userId,[id]),
+ ]);
+ check(instrumentRows.error);check(accountRows.error);
+ return {session:sessionDto(data as Record<string,unknown>,(instrumentRows.data||[]) as Record<string,unknown>[],(accountRows.data||[]) as Record<string,unknown>[]),trades:trades.sort((a,b)=>chronological(a,b))};
+}
+export async function updateSession(userId:string,id:string,raw:unknown){
+ const data=sessionUpdateSchema.parse(raw),db=await supabaseServer();
+ const payload={...data,...(data.instruments?{instruments:data.instruments.map(i=>({...i,symbol:i.symbol.toUpperCase()}))}:{})};
+ const result=await db.rpc('update_trading_session',{p_id:id,p_data:payload as unknown as Json});
+ if(result.error?.code==='22023')throw new HttpError(422,result.error.message);
+ sessionError(result.error);return getSessionDetail(userId,id);
+}
+/**
+ * Delete a session of one's own. Its trades stay in the journal (they only
+ * lose the session link). An open session with trades must be closed first.
+ */
+export async function deleteSession(userId:string,id:string){
+ const db=await supabaseServer(),current=await db.from('trading_sessions').select('id,ended_at,screenshot_path').eq('id',id).eq('user_id',userId).maybeSingle();
+ check(current.error);if(!current.data)throw new HttpError(404,'Session not found.');
+ if(!current.data.ended_at)return discardSession(userId,id);
+ const removed=await db.from('trading_sessions').delete().eq('id',id).eq('user_id',userId).select('id');
+ check(removed.error);if(!removed.data?.length)throw new HttpError(404,'Session not found.');
+ return current.data.screenshot_path||'';
 }
 export async function saveTradingPlan(userId:string,raw:unknown){
  const body=raw as {rules?:unknown;intention?:unknown},rules=sessionRulesSchema.parse(body?.rules),intention=z.string().trim().max(300).default('').parse(body?.intention);

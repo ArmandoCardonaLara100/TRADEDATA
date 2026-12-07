@@ -85,13 +85,23 @@ export const sessionRulesSchema=z.object({
  allowedSetups:ruleToggle(z.array(z.string().trim().min(1).max(80)).max(20)),
 });
 const level=z.preprocess(v=>v===''||v===undefined?null:v,z.number().int().min(1).max(5).nullable());
+const sessionInstrument=z.object({instrumentId:z.preprocess(v=>v===''?null:v,z.string().regex(/^[a-z0-9]{1,12}$/).nullable()).optional(),symbol:z.string().trim().max(30).default(''),
+ bias:z.enum(['bullish','neutral','bearish']).default('neutral'),levels:z.string().trim().max(300).default('')}).refine(i=>i.instrumentId||i.symbol,'Choose an instrument.');
 export const sessionStartSchema=z.object({
  localDate:z.iso.date(),markets:z.array(z.enum(['asia','london','new_york'])).max(3).default([]),
  rest:level,focus:level,emotional:level,intention:z.string().trim().max(300).default(''),rules:sessionRulesSchema,
  notes:z.string().trim().max(5000).default(''),shared:z.boolean().default(false),savePlan:z.boolean().default(false),
- instruments:z.array(z.object({symbol:z.string().trim().min(1).max(30),bias:z.enum(['bullish','neutral','bearish']).default('neutral'),levels:z.string().trim().max(300).default('')})).max(20).default([]),
+ scenarios:z.string().trim().max(3000).default(''),
+ instruments:z.array(sessionInstrument).max(20).default([]),
  accounts:z.array(z.object({accountId:z.uuid(),riskPct:z.preprocess(v=>v===''||v===undefined?null:v,decimal(0.00000001,100).nullable())})).min(1,'Choose at least one account.').max(50)
   .refine(list=>new Set(list.map(a=>a.accountId)).size===list.length,'Each account can appear only once.'),
+});
+/** Edit a session: only the keys sent change. */
+export const sessionUpdateSchema=z.object({
+ markets:z.array(z.enum(['asia','london','new_york'])).max(3).optional(),rest:level.optional(),focus:level.optional(),emotional:level.optional(),
+ intention:z.string().trim().max(300).optional(),notes:z.string().trim().max(5000).optional(),scenarios:z.string().trim().max(3000).optional(),
+ instruments:z.array(sessionInstrument).max(20).optional(),
+ followedPlan:z.enum(['yes','partially','no']).nullable().optional(),wentWell:z.string().trim().max(3000).optional(),toImprove:z.string().trim().max(3000).optional(),
 });
 export const sessionCloseSchema=z.object({followedPlan:z.enum(['yes','partially','no']).nullable().default(null),wentWell:z.string().trim().max(3000).default(''),toImprove:z.string().trim().max(3000).default('')});
 export const instrumentSpecSchema=z.object({symbol:z.string().trim().min(1).max(30),pointValue:decimal(0.0000000001,1e9),lotStep:decimal(0.000001,100).default('0.01')});

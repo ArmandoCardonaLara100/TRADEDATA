@@ -1,9 +1,10 @@
 'use client';
 
-import {useEffect, useMemo, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import {InstrumentIcon} from '@/components/instrument-icon';
+import {PremarketSummary} from '@/features/session/session-history';
 import Link from 'next/link';
-import {CalendarDays, ChevronLeft, ChevronRight, RefreshCw} from 'lucide-react';
+import {CalendarDays, ChevronLeft, ChevronRight, ClipboardList, RefreshCw} from 'lucide-react';
 
 import {Button, Empty, ErrorMessage, Modal, PageHeading, Panel} from '@/components/ui';
 import {aggregateCalendarDays, type CalendarDay} from '@/lib/analytics/calendar';
@@ -14,7 +15,7 @@ import {number, signedMoney} from '@/lib/format';
 import {useLanguage, type MessageKey} from '@/lib/i18n';
 import {trackAnalytics,useAnalyticsView} from '@/lib/analytics/client';
 import {useWorkspace} from '@/features/workspace/context';
-import type {Trade} from '@/types/trading';
+import type {SessionSummary,Trade} from '@/types/trading';
 import {buildUnits,scopeCapital} from '@/lib/analytics/multi-account';
 import {AccountDot,ScopeBar,useUnitFormat} from '@/features/workspace/account-scope';
 
@@ -71,8 +72,20 @@ export function Calendar() {
   const [error,setError] = useState('');
   const key = account&&month?`${scopeQuery}:${month}`:'';
 
-  useEffect(()=>setMonth(localMonth()),[]);
-  useEffect(()=>setSelectedDate(null),[scopeQuery]);
+  const [sessions,setSessions]=useState<{month:string;list:SessionSummary[]}|null>(null);
+  const [premarketOpen,setPremarketOpen]=useState<string|null>(null);
+  // A link like /calendar?month=2026-12&day=2026-12-04 opens that month and day.
+  useEffect(()=>{const params=new URLSearchParams(window.location.search),m=params.get('month'),d=params.get('day');
+    setMonth(m&&/^\d{4}-\d{2}$/.test(m)?m:localMonth());if(d&&/^\d{4}-\d{2}-\d{2}$/.test(d))setSelectedDate(d);},[]);
+  useEffect(()=>{
+    if(!month)return;
+    const controller=new AbortController(),[y,m]=month.split('-').map(Number),last=new Date(Date.UTC(y,m,0)).getUTCDate();
+    api<{sessions:SessionSummary[]}>(`/api/sessions?from=${month}-01&to=${month}-${String(last).padStart(2,'0')}&size=200`,{signal:controller.signal})
+      .then(data=>{if(!controller.signal.aborted)setSessions({month,list:data.sessions});}).catch(()=>{/* Sessions are optional on the calendar. */});
+    return ()=>controller.abort();
+  },[month,revision]);
+  const scopeRef=useRef(scopeQuery);
+  useEffect(()=>{if(scopeRef.current!==scopeQuery){scopeRef.current=scopeQuery;setSelectedDate(null);}},[scopeQuery]);
   useEffect(()=>{
     const onFocus=()=>setRevision(value=>value+1);
     const onVisible=()=>{if(document.visibilityState==='visible')onFocus();};
@@ -102,6 +115,8 @@ export function Calendar() {
   };
   const countOf=(list:Trade[])=>countBy==='idea'?new Set(list.map(t=>t.ideaId)).size:list.length;
   const selected=selectedDate?days.get(selectedDate):undefined;
+  const sessionsByDay=useMemo(()=>{const map=new Map<string,SessionSummary[]>();for(const s of sessions?.month===month?sessions.list:[])map.set(s.localDate,[...(map.get(s.localDate)||[]),s]);return map;},[sessions,month]);
+  const selectedSessions=selectedDate?sessionsByDay.get(selectedDate)||[]:[];
   const dayList=[...days.values()];
   const monthlyTotal=dayList.reduce((total,day)=>total.plus(day.total),new D(0));
   const closed=dayList.reduce((total,day)=>total+day.closed,0);
@@ -139,10 +154,12 @@ export function Calendar() {
         <div className="calendar-grid" aria-label={monthTitle}>
           {cells.map((date,index)=>{
             if(!date)return <div className="calendar-spacer" key={`spacer-${index}`} aria-hidden="true"/>;
-            const day=days.get(date);
-            const label=`${formattedDate(date,locale)}. ${day?`${countOf(day.trades)} ${t('calendar.operations')}. ${dayAmount(day)}`:t('calendar.noTrades')}`;
+            const day=days.get(date),hasSession=sessionsByDay.has(date);
+            const label=`${formattedDate(date,locale)}. ${day?`${countOf(day.trades)} ${t('calendar.operations')}. ${dayAmount(day)}`:t('calendar.noTrades')}${hasSession?`. ${t('sessions.calendarDot')}`:''}`;
+            const dot=hasSession&&<span className="calendar-session-dot" title={t('sessions.calendarDot')} aria-hidden="true"><ClipboardList size={11}/></span>;
+            if(!day&&hasSession)return <button type="button" key={date} className="calendar-day no-trades with-session" aria-label={label} onClick={()=>setSelectedDate(date)}><span className={`calendar-day-number ${date===todayKey?'today':''}`}>{Number(date.slice(-2))}</span>{dot}</button>;
             return day?<button type="button" key={date} className={`calendar-day ${day.state}`} aria-label={label} onClick={()=>{setSelectedDate(date);trackAnalytics('calendar','calendar_day_opened');}}>
-              <span className={`calendar-day-number ${date===todayKey?'today':''}`}>{Number(date.slice(-2))}</span>
+              <span className={`calendar-day-number ${date===todayKey?'today':''}`}>{Number(date.slice(-2))}</span>{dot}
               <span className="calendar-day-result">{day.closed?dayAmount(day):t('calendar.incomplete')}</span>
               <span className="calendar-day-count">{countOf(day.trades)} {t('calendar.tradesShort')}</span>
             </button>:<div className="calendar-day no-trades" key={date} aria-label={label}><span className={`calendar-day-number ${date===todayKey?'today':''}`}>{Number(date.slice(-2))}</span></div>;
@@ -162,7 +179,11 @@ export function Calendar() {
         {!loading&&!dayList.length&&<div className="calendar-summary-empty"><CalendarDays size={20}/><p>{t('calendar.emptyMonth')}</p></div>}
       </Panel>
     </div>
-    <Modal open={Boolean(selected)} onOpenChange={open=>{if(!open)setSelectedDate(null);}} title={selected?formattedDate(selected.date,locale):t('calendar.title')} description={selected?`${countOf(selected.trades)} ${t('calendar.operations')}`:undefined}>
+    <Modal open={Boolean(selected||selectedSessions.length)} onOpenChange={open=>{if(!open){setSelectedDate(null);setPremarketOpen(null);}}} title={selectedDate?formattedDate(selectedDate,locale):t('calendar.title')} description={selected?`${countOf(selected.trades)} ${t('calendar.operations')}`:t('calendar.noTrades')}>
+      {selectedSessions.map(s=><section className="calendar-session" key={s.id}>
+        <div className="calendar-session-head"><span><ClipboardList size={15}/>{t('sessions.available')}</span><Button type="button" variant="secondary" aria-expanded={premarketOpen===s.id} onClick={()=>setPremarketOpen(v=>v===s.id?null:s.id)}>{t(premarketOpen===s.id?'sessions.hidePremarket':'sessions.viewPremarket')}</Button></div>
+        {premarketOpen===s.id&&<div className="calendar-session-body"><PremarketSummary session={s}/><Link className="text-link" href={`/sessions?open=${s.id}`}>{t('sessions.viewHistory')}</Link></div>}
+      </section>)}
       {selected&&<><div className="calendar-dialog-total"><span>{t('calendar.dailyTotal')}</span><strong className={new D(selected.total).gt(0)?'positive':new D(selected.total).lt(0)?'negative':''}>{dayAmount(selected)}</strong></div><div className="calendar-dialog-list">{selected.trades.map(trade=>{
         const owner=byId.get(trade.accountId)||account;
         const outcome=classify(trade.pnl,owner.breakEvenBand);

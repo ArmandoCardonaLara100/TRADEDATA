@@ -28,8 +28,8 @@ export function InstrumentBrowser({selected=[],onPick,autoFocus=true}:{selected?
    {results.map((i,n)=><li key={i.id} role="option" aria-selected={chosen.has(i.id)}>
     {n===0&&fav.has(i.id)&&<span className="instrument-group-label">{t('instruments.favorites')}</span>}
     {n===firstOther&&firstOther>0&&<span className="instrument-group-label">{t('instruments.all')}</span>}
-    <div className={`instrument-row ${chosen.has(i.id)?'selected':''}`}>
-     <button type="button" className="instrument-row-pick" onClick={()=>onPick(i)}>
+    <div className={`catalog-row ${chosen.has(i.id)?'selected':''}`}>
+     <button type="button" className="catalog-row-pick" onClick={()=>onPick(i)}>
       <InstrumentIcon instrument={i} size={30}/>
       <span><strong>{i.symbol}</strong><small>{i.name}</small></span>
       <span className="instrument-kind">{t(`instruments.kind.${i.kind}` as MessageKey)}</span>

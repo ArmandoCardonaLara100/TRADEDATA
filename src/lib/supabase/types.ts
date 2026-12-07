@@ -63,7 +63,7 @@ export type Database = {
         Relationships: []
       }
       session_instruments: {
-        Row: { bias: string; id: string; levels: string; session_id: string; sort_order: number; symbol: string; user_id: string }
+        Row: { bias: string; id: string; instrument_id: string | null; levels: string; session_id: string; sort_order: number; symbol: string; user_id: string }
         Insert: { session_id: string; symbol: string; user_id: string }
         Update: { bias?: string; levels?: string }
         Relationships: []
@@ -628,7 +628,7 @@ export type Database = {
     }
     Views: {
       trading_session_records: {
-        Row: { emotional: number | null; ended_at: string | null; focus: number | null; followed_plan: string | null; has_screenshot: boolean | null; id: string | null; intention: string | null; local_date: string | null; markets: string[] | null; notes: string | null; rest: number | null; rules: Json | null; shared: boolean | null; started_at: string | null; to_improve: string | null; user_id: string | null; went_well: string | null }
+        Row: { emotional: number | null; ended_at: string | null; focus: number | null; followed_plan: string | null; has_screenshot: boolean | null; id: string | null; intention: string | null; local_date: string | null; markets: string[] | null; notes: string | null; rest: number | null; rules: Json | null; scenarios: string | null; shared: boolean | null; started_at: string | null; to_improve: string | null; user_id: string | null; went_well: string | null }
         Relationships: []
       }
       session_account_records: {
@@ -879,6 +879,7 @@ export type Database = {
     }
     Functions: {
       unreferenced_evidence_paths: { Args: { p_paths: string[] }; Returns: string[] }
+      update_trading_session: { Args: { p_id: string; p_data: Json }; Returns: string }
       pending_friend_requests: { Args: never; Returns: number }
       set_username: { Args: { p_username: string }; Returns: string }
       send_friend_request: { Args: { p_handle: string }; Returns: string }

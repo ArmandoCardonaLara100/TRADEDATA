@@ -2,7 +2,7 @@
 import {useEffect,useMemo,useState} from 'react';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
-import {Check,ImagePlus,Plus,PlayCircle,X} from 'lucide-react';
+import {Check,ImagePlus,PlayCircle,X} from 'lucide-react';
 import * as Dialog from '@radix-ui/react-dialog';
 import {Button,ErrorMessage,Field} from '@/components/ui';
 import {api,message} from '@/lib/client';
@@ -10,15 +10,15 @@ import {money} from '@/lib/format';
 import {useLanguage,type MessageKey} from '@/lib/i18n';
 import {localTradeDate} from '@/lib/trade-date';
 import {MAX_EVIDENCE_BYTES} from '@/lib/evidence';
-import {normalizeSymbol,type SessionRules} from '@/lib/analytics/session';
+import type {SessionRules} from '@/lib/analytics/session';
 import {currenciesFor} from '@/lib/analytics/economic';
 import {useWorkspace} from '@/features/workspace/context';
 import {AccountDot,StageChip,fill} from '@/features/workspace/account-scope';
-import type {Bias,Market,SessionInstrument} from '@/types/trading';
+import type {Market,SessionInstrument} from '@/types/trading';
 import {OPEN_SESSION_MODAL,useSessionData} from './session-data';
+import {SessionInstrumentsEditor} from './session-instruments';
 
 const MARKETS:Market[]=['asia','london','new_york'];
-const BIASES:Bias[]=['bullish','neutral','bearish'];
 
 /** Topbar: "Iniciar sesión operativa", or the live chip with elapsed time while a session is open. */
 export function SessionButton(){
@@ -34,11 +34,11 @@ export function SessionButton(){
 }
 
 function StartSessionModal({onClose}:{onClose:()=>void}){
- const {accounts,scope,instruments:saved,strategies,refresh,notify}=useWorkspace(),{t,language}=useLanguage(),router=useRouter();
+ const {accounts,scope,strategies,refresh,notify}=useWorkspace(),{t,language}=useLanguage(),router=useRouter();
  const {data,error:loadError}=useSessionData();
  const [step,setStep]=useState(1),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [markets,setMarkets]=useState<Market[]>([]),[states,setStates]=useState<{rest:number|null;focus:number|null;emotional:number|null}>({rest:null,focus:null,emotional:null});
- const [instruments,setInstruments]=useState<SessionInstrument[]>(()=>saved.slice(0,3).map(i=>({symbol:normalizeSymbol(i.name),bias:'neutral',levels:''})));
+ const [instruments,setInstruments]=useState<SessionInstrument[]>([]),[scenarios,setScenarios]=useState('');
  const [notes,setNotes]=useState(''),[screenshot,setScreenshot]=useState<File|null>(null),[shared,setShared]=useState(false);
  const [rules,setRules]=useState<SessionRules|null>(null),[intention,setIntention]=useState(''),[savePlan,setSavePlan]=useState(false);
  const [chosen,setChosen]=useState<string[]>([]);
@@ -54,8 +54,8 @@ function StartSessionModal({onClose}:{onClose:()=>void}){
   if(!rules)return;if(!chosen.length){setError(t('session.chooseAccount'));return;}
   setBusy(true);setError('');
   try{
-   const {sessionId}=await api<{sessionId:string}>('/api/sessions',{method:'POST',body:JSON.stringify({localDate:localTradeDate(),markets,...states,intention,rules,notes,shared,savePlan,
-    instruments:instruments.filter(i=>i.symbol.trim()),accounts:chosen.map(accountId=>({accountId,riskPct:riskPct===null?'':String(riskPct)}))})});
+   const {sessionId}=await api<{sessionId:string}>('/api/sessions',{method:'POST',body:JSON.stringify({localDate:localTradeDate(),markets,...states,intention,rules,notes,scenarios,shared,savePlan,
+    instruments,accounts:chosen.map(accountId=>({accountId,riskPct:riskPct===null?'':String(riskPct)}))})});
    if(screenshot){const form=new FormData();form.set('image',screenshot);await api(`/api/sessions/${sessionId}/screenshot`,{method:'POST',body:form}).catch(()=>{});}
    await refresh();notify(t('session.started'));onClose();router.push('/session');
   }catch(e){setError(message(e));}finally{setBusy(false);}
@@ -70,20 +70,14 @@ function StartSessionModal({onClose}:{onClose:()=>void}){
     {step===1&&<div className="form-stack">
      <fieldset className="session-fieldset"><legend>{t('session.whichMarkets')}</legend><div className="choice-row">{MARKETS.map(m=><button type="button" key={m} aria-pressed={markets.includes(m)} className={`choice ${markets.includes(m)?'selected':''}`} onClick={()=>setMarkets(c=>c.includes(m)?c.filter(x=>x!==m):[...c,m])}>{t(`session.market.${m}` as MessageKey)}</button>)}</div></fieldset>
      <fieldset className="session-fieldset"><legend>{t('session.howArrive')}</legend><div className="state-grid">{(['rest','focus','emotional'] as const).map(key=><div className="state-card" key={key}><div><span>{t(`session.${key}` as MessageKey)}</span><strong>{states[key]??'–'}/5</strong></div><div className="state-scale" role="radiogroup" aria-label={t(`session.${key}` as MessageKey)}>{[1,2,3,4,5].map(v=><button type="button" role="radio" aria-checked={states[key]===v} aria-label={fill(t('session.scale'),{label:t(`session.${key}` as MessageKey),value:v})} key={v} className={(states[key]??0)>=v?'on':''} onClick={()=>setStates(s=>({...s,[key]:v}))}>{v}</button>)}</div></div>)}</div></fieldset>
-     <fieldset className="session-fieldset"><legend className="legend-row"><span>{t('session.instruments')}</span><button type="button" className="text-link" disabled={instruments.length>=20} onClick={()=>setInstruments(c=>[...c,{symbol:'',bias:'neutral',levels:''}])}><Plus size={13}/>{t('session.addInstrument')}</button></legend>
-      <div className="instrument-rows">{instruments.map((item,index)=><div className="instrument-row" key={index}>
-       <input className="instrument-symbol" aria-label={t('session.instrument')} placeholder={t('session.instrumentPlaceholder')} maxLength={30} value={item.symbol} onChange={e=>setInstruments(c=>c.map((x,i)=>i===index?{...x,symbol:e.target.value.toUpperCase()}:x))}/>
-       <div className="segmented bias-toggle" role="radiogroup">{BIASES.map(b=><button type="button" role="radio" aria-checked={item.bias===b} key={b} className={`${item.bias===b?`selected ${b}`:''}`} onClick={()=>setInstruments(c=>c.map((x,i)=>i===index?{...x,bias:b}:x))}>{t(`session.bias.${b}` as MessageKey)}</button>)}</div>
-       <input aria-label={t('session.levelsPlaceholder')} placeholder={t('session.levelsPlaceholder')} maxLength={300} value={item.levels} onChange={e=>setInstruments(c=>c.map((x,i)=>i===index?{...x,levels:e.target.value}:x))}/>
-       <button type="button" className="icon-button" aria-label={fill(t('session.removeInstrument'),{symbol:item.symbol||'—'})} onClick={()=>setInstruments(c=>c.filter((_,i)=>i!==index))}><X size={15}/></button>
-      </div>)}</div>
-     </fieldset>
+     <SessionInstrumentsEditor value={instruments} onChange={setInstruments}/>
      <div className="session-news"><div className="legend-row"><strong>{t('session.news')}</strong><Link className="text-link" href="/news" onClick={onClose}>{t('agenda.nav')}</Link></div>
       {(()=>{const currencies=currenciesFor(instruments.map(i=>i.symbol)),events=(data?.calendar.todayEvents||[]).filter(e=>currencies.includes(e.currency));
        if(!data||data.calendar.status==='unavailable')return <p>{t('session.newsPending')}</p>;
        if(!events.length)return <p>{t('session.newsNone')}</p>;
        return <ul className="session-news-list">{events.map(e=><li key={e.id}><span className="mono">{e.time}</span><strong>{e.currency}</strong><span>{e.event}</span><em className={e.impact}>{t(`agenda.impact.${e.impact}` as MessageKey)}</em></li>)}</ul>;})()}
      </div>
+     <Field label={t('sessions.scenarios')} hint={t('sessions.scenariosHint')}><textarea rows={3} maxLength={3000} placeholder={t('sessions.scenariosPlaceholder')} value={scenarios} onChange={e=>setScenarios(e.target.value)}/></Field>
      <div className="premarket-notes"><Field label={t('session.notes')}><textarea rows={4} maxLength={5000} placeholder={t('session.notesPlaceholder')} value={notes} onChange={e=>setNotes(e.target.value)}/></Field>
       <label className={`premarket-upload ${screenshot?'chosen':''}`}><ImagePlus size={18}/><span>{screenshot?t('session.screenshotChosen'):t('session.screenshot')}</span>{screenshot&&<small>{screenshot.name}</small>}
        <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={e=>{const file=e.target.files?.[0];if(file&&file.size<=MAX_EVIDENCE_BYTES)setScreenshot(file);else if(file)setError(t('journal.evidenceSizeError'));e.target.value='';}}/></label>
