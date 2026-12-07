@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useMemo,useState} from 'react';
-import {ChevronLeft,ChevronRight} from 'lucide-react';
+import {Check,ChevronLeft,ChevronRight} from 'lucide-react';
 import {Empty,ErrorMessage,PageHeading,Panel} from '@/components/ui';
 import {api,message} from '@/lib/client';
 import {money,number} from '@/lib/format';
@@ -43,18 +43,22 @@ export function EconomicCalendar(){
  const value=(v:string|null,unit:string|null)=>v===null?'—':`${v}${unit&&!v.endsWith(unit)?unit:''}`;
  return <>
   <div className="page-heading"><div><div className="eyebrow">{t('agenda.eyebrow')}</div><h1>{t('agenda.title')}</h1><p>{fill(t('agenda.description'),{tz:data?.timezone||'—'})}</p></div>
-   <div className="heading-actions agenda-weeks"><button className="icon-button" aria-label={t('agenda.prevWeek')} disabled={!data||loading} onClick={()=>data&&setWeek(addDays(data.week,-7))}><ChevronLeft size={17}/></button>
+   {data?.status!=='unavailable'&&<div className="heading-actions agenda-weeks"><button className="icon-button" aria-label={t('agenda.prevWeek')} disabled={!data||loading} onClick={()=>data&&setWeek(addDays(data.week,-7))}><ChevronLeft size={17}/></button>
     <button className="button secondary" onClick={()=>setWeek(null)} disabled={loading}>{range||t('agenda.thisWeek')}</button>
-    <button className="icon-button" aria-label={t('agenda.nextWeek')} disabled={!data||loading} onClick={()=>data&&setWeek(addDays(data.week,7))}><ChevronRight size={17}/></button></div></div>
+    <button className="icon-button" aria-label={t('agenda.nextWeek')} disabled={!data||loading} onClick={()=>data&&setWeek(addDays(data.week,7))}><ChevronRight size={17}/></button></div>}</div>
   <ErrorMessage error={error}/>
   {data?.status==='stale'&&<p className="scope-bar-note warning agenda-status">{t('agenda.stale')}</p>}
-  {data&&<section className="agenda-filters">
+  {data&&data.status!=='unavailable'&&<section className="agenda-filters">
    <label className="switch-row agenda-mine"><input type="checkbox" checked={onlyMine} disabled={!data.myCurrencies.length} onChange={e=>setOnlyMine(e.target.checked)}/><span><strong>{t('agenda.onlyMine')}</strong> <small>{data.myInstruments.length?data.myInstruments.slice(0,8).join(' · '):t('agenda.noInstruments')}</small></span></label>
    <div className="agenda-filter-group"><span>{t('agenda.impact')}</span>{IMPACTS.map(i=><button type="button" key={i} aria-pressed={impacts.includes(i)} className={`choice ${impacts.includes(i)?'selected':''}`} onClick={()=>setImpacts(c=>c.includes(i)?c.filter(x=>x!==i):[...c,i])}>{t(`agenda.impact.${i}` as MessageKey)}</button>)}</div>
    {data.currencies.length>0&&<div className="agenda-filter-group"><span>{t('agenda.currencies')}</span><button type="button" aria-pressed={!currency.length} className={`choice ${!currency.length?'selected':''}`} onClick={()=>setCurrency([])}>{t('agenda.allCurrencies')}</button>{data.currencies.map(c=><button type="button" key={c} aria-pressed={currency.includes(c)} className={`choice ${currency.includes(c)?'selected':''}`} onClick={()=>setCurrency(cur=>cur.includes(c)?cur.filter(x=>x!==c):[...cur,c])}>{c}</button>)}</div>}
   </section>}
   {loading&&!data&&<p className="table-status" role="status">{t('common.loading')}</p>}
-  {data?.status==='unavailable'?<Panel><Empty title={t('agenda.title')} description={t('agenda.unavailable')}/></Panel>:data&&<>
+  {data?.status==='unavailable'?<Panel className="coming-soon"><div className="coming-soon-body">
+    <span className="coming-soon-badge">{t('agenda.soonBadge')}</span><h2>{t('agenda.soonTitle')}</h2><p>{t('agenda.soonText')}</p>
+    <ul>{(['agenda.soon1','agenda.soon2','agenda.soon3','agenda.soon4'] as const).map(k=><li key={k}><Check size={15}/>{t(k)}</li>)}</ul>
+    <small>{t('agenda.soonFoot')}</small>
+   </div></Panel>:data&&<>
    <div className="agenda-layout"><Panel className="agenda-panel">{!days.length?<Empty title={t('agenda.title')} description={t('agenda.empty')}/>:
     <div className="table-scroll"><table className="agenda-table"><thead><tr><th>{t('agenda.colTime')}</th><th>{t('agenda.colCurrency')}</th><th>{t('agenda.colImpact')}</th><th>{t('agenda.colEvent')}</th><th className="numeric">{t('agenda.colActual')}</th><th className="numeric">{t('agenda.colForecast')}</th><th className="numeric">{t('agenda.colPrevious')}</th><th>{t('agenda.colAffects')}</th></tr></thead>
      <tbody>{days.map(([date,list])=>[<tr key={date} className="agenda-day"><td colSpan={8}>{date===data.today?`${t('agenda.today')} · `:''}{dayLabel(date)}</td></tr>,...list.map(e=>{const past=new Date(e.startsAt).getTime()<now,mine=affects(e);

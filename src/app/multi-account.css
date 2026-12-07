@@ -577,3 +577,17 @@ p.scope-bar-note:not(.scope-bar p){margin:-8px 0 16px}
 .people.access-requests .person small,.people.grants .person small{white-space:normal;overflow:visible;text-overflow:clip}
 .people.grants li{flex-wrap:wrap}.people.grants li .button{min-height:30px;padding:5px 9px}
 .people.access-requests li{flex-wrap:wrap}.people.access-requests .person{flex:1 1 calc(100% - 46px);min-width:0}.people.access-requests .icon-button.accept{margin-left:auto}
+.info-tip{position:relative;display:inline-flex;align-items:center;margin-left:5px;color:var(--text-faint);cursor:help;vertical-align:middle}
+.info-tip:focus{outline:none;color:var(--accent)}
+.info-tip-text{position:absolute;z-index:40;left:50%;top:calc(100% + 8px);transform:translateX(-50%);width:min(340px,80vw);padding:12px 14px;border-radius:10px;background:var(--surface-raised);border:1px solid var(--border-strong);box-shadow:0 12px 40px #0003;color:var(--text-secondary);font-size:11px;font-weight:450;line-height:1.6;white-space:pre-line;text-transform:none;letter-spacing:0;opacity:0;visibility:hidden;transition:opacity .15s;pointer-events:none}
+.info-tip:hover .info-tip-text,.info-tip:focus .info-tip-text{opacity:1;visibility:visible}
+@media (max-width:640px){.info-tip-text{left:0;transform:none}}
+.coming-soon{background:radial-gradient(120% 140% at 100% 0%,var(--accent-soft),var(--surface) 55%)}
+.coming-soon-body{max-width:620px;margin:0 auto;padding:56px 28px;display:flex;flex-direction:column;align-items:flex-start;gap:14px}
+.coming-soon-badge{font-size:10px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:var(--accent);background:var(--accent-soft);border-radius:999px;padding:5px 11px}
+.coming-soon-body h2{font-size:26px;letter-spacing:-.8px}
+.coming-soon-body p{font-size:14px;line-height:1.7}
+.coming-soon-body ul{list-style:none;margin:6px 0;padding:0;display:flex;flex-direction:column;gap:10px}
+.coming-soon-body li{display:flex;gap:10px;align-items:flex-start;font-size:13px;color:var(--text)}
+.coming-soon-body li svg{color:var(--accent);margin-top:2px}
+.coming-soon-body small{font-size:11px;color:var(--text-faint)}
