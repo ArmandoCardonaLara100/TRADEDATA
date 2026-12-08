@@ -11,10 +11,13 @@ import {useWorkspace} from '@/features/workspace/context';
 import {AccountDot,fill} from '@/features/workspace/account-scope';
 import type {Market,SessionInstrument,SessionSummary,Trade,TradingSession} from '@/types/trading';
 import {SessionInstrumentsEditor} from './session-instruments';
+import {BlockForm} from './blocks';
+import type {SessionDetailData} from './post-market';
+import {legacyTemplate} from '@/lib/session-templates';
 
 const MARKETS:Market[]=['asia','london','new_york'];
 type ListResult={sessions:SessionSummary[];total:number;page:number;pageSize:number};
-type Detail={session:TradingSession;trades:Trade[]};
+type Detail=SessionDetailData;
 
 /** Long local date for a YYYY-MM-DD day, never shifted by the browser timezone. */
 export function useDayLabel(){
@@ -32,7 +35,7 @@ export function SessionHistory(){
  useEffect(()=>{const abort=new AbortController();void load(abort.signal);return ()=>abort.abort();},[load]);
  const filtered=Boolean(query||from||to),pages=Math.max(1,Math.ceil((data?.total||0)/(data?.pageSize||20)));
  return <>
-  <PageHeading eyebrow={t('sessions.eyebrow')} title={t('sessions.title')} description={t('sessions.description')}/>
+  <PageHeading eyebrow={t('sessions.eyebrow')} title={t('sessions.title')} description={t('sessions.description')} actions={<span data-tour="session-templates"><Link className="button secondary" href="/sessions/templates">{t('templates.myFormat')}</Link></span>}/>
   <Panel>
    <div className="journal-toolbar">
     <label className="search-box"><Search size={16}/><span className="sr-only">{t('sessions.search')}</span><input className="filter-control" placeholder={t('sessions.search')} value={q} onChange={e=>setQ(e.target.value)}/></label>
@@ -43,9 +46,9 @@ export function SessionHistory(){
    <ErrorMessage error={error}/>
    {!data&&busy&&<p className="table-status" role="status">{t('sessions.loading')}</p>}
    {data&&!data.sessions.length&&<Empty title={t(filtered?'sessions.noMatches':'sessions.empty')} description={filtered?'':t('sessions.emptyText')}/>}
-   {data&&data.sessions.length>0&&<ul className="session-history">{data.sessions.map(s=><li key={s.id}>
+   {data&&data.sessions.length>0&&<ul className="session-history" data-tour="session-history">{data.sessions.map(s=><li key={s.id}>
     <button type="button" className="session-card" onClick={()=>setOpenId(s.id)}>
-     <div className="session-card-date"><strong>{dayLabel(s.localDate)}</strong><span className={`session-status ${s.endedAt?'closed':'open'}`}>{t(s.endedAt?'sessions.closed':'sessions.open')}</span></div>
+     <div className="session-card-date"><strong>{dayLabel(s.localDate)}</strong><SessionStatusBadge session={s}/></div>
      <div className="session-card-markets">{s.markets.map(m=><span key={m} className="market-chip">{t(`session.market.${m}` as MessageKey)}</span>)}</div>
      <div className="session-card-instruments">{s.instruments.slice(0,6).map(i=><span key={i.symbol} className={`bias-dot ${i.bias}`} title={`${i.symbol} · ${t(`session.bias.${i.bias}` as MessageKey)}`}><InstrumentIcon instrumentId={i.instrumentId} symbol={i.symbol} size={22}/></span>)}{s.instruments.length>6&&<small>+{s.instruments.length-6}</small>}</div>
      <p className="session-card-text">{s.intention||s.scenarios||s.notes||'—'}</p>
@@ -77,7 +80,7 @@ export function PremarketSummary({session,screenshotSrc}:{session:TradingSession
 
 function SessionDetail({id,onClose,onChanged}:{id:string;onClose:()=>void;onChanged:()=>void}){
  const {t,language}=useLanguage(),{accounts,notify,refresh}=useWorkspace(),dayLabel=useDayLabel();
- const [detail,setDetail]=useState<Detail|null>(null),[error,setError]=useState(''),[editing,setEditing]=useState(false),[deleting,setDeleting]=useState(false),[busy,setBusy]=useState(false);
+ const [tab,setTab]=useState<'pre'|'overview'|'post'>('pre'),[detail,setDetail]=useState<Detail|null>(null),[error,setError]=useState(''),[editing,setEditing]=useState(false),[deleting,setDeleting]=useState(false),[busy,setBusy]=useState(false);
  useEffect(()=>{const abort=new AbortController();api<Detail>(`/api/sessions/${id}`,{signal:abort.signal}).then(setDetail).catch(e=>{if(!abort.signal.aborted)setError(message(e));});return ()=>abort.abort();},[id]);
  const time=(iso:string)=>new Intl.DateTimeFormat(language==='es'?'es-MX':'en-US',{hour:'2-digit',minute:'2-digit'}).format(new Date(iso));
  async function remove(){setBusy(true);setError('');try{await api(`/api/sessions/${id}`,{method:'DELETE'});notify(t('sessions.deleted'));await refresh();onChanged();onClose();}catch(e){setError(message(e));}finally{setBusy(false);}}
@@ -87,19 +90,17 @@ function SessionDetail({id,onClose,onChanged}:{id:string;onClose:()=>void;onChan
  return <>
   <Modal open={!editing&&!deleting} onOpenChange={v=>{if(!v)onClose();}} title={fill(t('sessions.detailTitle'),{date:dayLabel(session.localDate)})} description={`${t('sessions.started')} ${time(session.startedAt)}${session.endedAt?` · ${t('sessions.ended')} ${time(session.endedAt)}`:` · ${t('sessions.open')}`}`} wide>
    <ErrorMessage error={error}/>
-   <PremarketSummary session={session}/>
-   <section className="session-detail-trades"><h3>{t('sessions.tradesTitle')}</h3>
+   <div className="session-detail-head"><SessionStatusBadge session={session}/>{session.template&&<span className="muted">{session.template.name}</span>}</div>
+   <div className="segmented session-tabs" role="tablist">{(['pre','overview','post'] as const).map(k=><button key={k} type="button" role="tab" aria-selected={tab===k} className={tab===k?'selected':''} onClick={()=>setTab(k)}>{t(`sessions.tab.${k}` as MessageKey)}</button>)}</div>
+   {tab==='pre'&&<SessionAnswers detail={detail} stage="pre"/>}
+   {tab==='post'&&(session.endedAt?<><SessionAnswers detail={detail} stage="post"/>{!session.postCompletedAt&&<Link className="button primary full-width" href={`/sessions/${session.id}/review`}>{t('templates.completePost')}</Link>}</>:<p className="muted">{t('templates.postAfterClose')}</p>)}
+   {tab==='overview'&&<section className="session-detail-trades"><h3>{t('sessions.tradesTitle')}</h3>
     {!trades.length?<p className="muted">{t('sessions.noTrades')}</p>:<ul>{[...byIdea.values()].map(list=>{const first=list[0];return <li key={first.ideaId}>
      <span className="inline-instrument"><InstrumentIcon instrumentId={first.instrumentId} symbol={first.symbol} size={20}/><strong>{first.symbol}</strong></span>
      <span className="muted">{[first.direction?t(`journal.${first.direction}`):null,first.tradeTime?.slice(0,5),first.strategy].filter(Boolean).join(' · ')}</span>
      <span className="session-trade-accounts">{list.map(e=>{const owner=accounts.find(a=>a.id===e.accountId);return <span key={e.id} className={e.pnl===null?'muted':Number(e.pnl)>=0?'positive':'negative'}><AccountDot color={owner?.color||''}/>{e.pnl===null?'—':signedMoney(Number(e.pnl),owner?.currency||'USD')}</span>;})}</span>
     </li>;})}</ul>}
-   </section>
-   {session.endedAt&&(session.followedPlan||session.wentWell||session.toImprove)&&<section className="session-detail-review"><h3>{t('sessions.review')}</h3><dl>
-    {session.followedPlan&&<div><dt>{t('sessions.followedPlan')}</dt><dd>{t(`session.followed.${session.followedPlan}` as MessageKey)}</dd></div>}
-    {session.wentWell&&<div><dt>{t('sessions.wentWell')}</dt><dd>{session.wentWell}</dd></div>}
-    {session.toImprove&&<div><dt>{t('sessions.toImprove')}</dt><dd>{session.toImprove}</dd></div>}
-   </dl></section>}
+   </section>}
    <div className="dialog-actions spread"><Button variant="ghost" onClick={()=>setDeleting(true)}><Trash2 size={15}/>{t('sessions.delete')}</Button><div className="trade-detail-actions"><Link className="button secondary" href={`/calendar?month=${session.localDate.slice(0,7)}&day=${session.localDate}`}><CalendarDays size={15}/>{t('sessions.viewCalendar')}</Link><Button onClick={()=>setEditing(true)}><Pencil size={15}/>{t('sessions.edit')}</Button></div></div>
   </Modal>
   {editing&&<SessionEditor session={session} onClose={()=>setEditing(false)} onSaved={next=>{setDetail(next);setEditing(false);onChanged();notify(t('sessions.saved'));}}/>}
@@ -134,3 +135,18 @@ function SessionEditor({session,onClose,onSaved}:{session:TradingSession;onClose
  </Modal>;
 }
 
+
+/** Status of a session: pre-market completed (trading), session completed, or post-market completed. */
+export function SessionStatusBadge({session}:{session:TradingSession}){
+ const {t}=useLanguage(),status=session.status??(session.endedAt?'session_completed':'premarket_completed');
+ return <span className={`session-status ${status}`}>{t(`sessions.status.${status}` as MessageKey)}</span>;
+}
+
+/** Read-only answers of one stage, in the template the session used. */
+export function SessionAnswers({detail,stage,screenshotSrc}:{detail:SessionDetailData;stage:'pre'|'post';screenshotSrc?:string}){
+ const {language}=useLanguage(),{scopedAccounts}=useWorkspace(),s=detail.session,blocks=(s.template??legacyTemplate(language==='es'?'es':'en'))[stage];
+ return <BlockForm blocks={blocks} mode="read" answers={(stage==='pre'?s.preAnswers:s.postAnswers)||{}} screenshotSrc={screenshotSrc??`/api/sessions/${s.id}/screenshot`}
+  columns={{markets:s.markets,state:{rest:s.rest,focus:s.focus,emotional:s.emotional},instruments:s.instruments,notes:s.notes,scenarios:s.scenarios,hasScreenshot:s.hasScreenshot,
+   followed_plan:s.followedPlan,execution:s.executionRating??null,went_well:s.wentWell,to_improve:s.toImprove,lesson:s.lesson}}
+  auto={{performance:detail.performance,violations:detail.violations,trades:detail.trades,currency:scopedAccounts[0]?.currency||'USD',startedAt:s.startedAt,endedAt:s.endedAt}} biasInstruments={s.instruments}/>;
+}

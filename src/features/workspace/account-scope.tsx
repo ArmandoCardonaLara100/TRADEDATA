@@ -147,7 +147,7 @@ export function ScopeBar({units:showUnits=true,period:showPeriod=true,explain=tr
  const {scopedAccounts,countBy,units,period,setCountBy,setUnits,setPeriod,mixedCurrency,loading,stages,stage,setStage}=useWorkspace(),{t}=useLanguage();
  const multi=scopedAccounts.length>1;
  const segmented=<T extends string>(label:string,value:T,options:[T,string][],onChange:(v:T)=>void)=><div className="segmented" role="group" aria-label={label}>{options.map(([v,text])=><button type="button" key={v} aria-pressed={value===v} className={value===v?'selected':''} disabled={loading} onClick={()=>value!==v&&onChange(v)}>{text}</button>)}</div>;
- return <section className="scope-bar" aria-label={t('scope.showing')}>
+ return <section className="scope-bar" data-tour="scope" aria-label={t('scope.showing')}>
   <div className="scope-bar-accounts"><span className="scope-bar-label">{t('scope.showing')}</span>
    {scopedAccounts.map(a=><span key={a.id} className="scope-chip"><AccountDot color={a.color}/>{a.name}<small>{stageLabel(a,t)}</small></span>)}
    <button type="button" className="text-link" onClick={()=>window.dispatchEvent(new Event(OPEN_SCOPE_EVENT))}>{t('scope.editSelection')}</button>

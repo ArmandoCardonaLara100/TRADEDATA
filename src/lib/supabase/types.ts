@@ -14,6 +14,18 @@ export type Database = {
   }
   public: {
     Tables: {
+      session_templates: {
+        Row: { created_at: string; id: string; is_default: boolean; name: string; post_blocks: Json; pre_blocks: Json; preset: string | null; updated_at: string; used_count: number; user_id: string }
+        Insert: { id?: string; is_default?: boolean; name: string; post_blocks?: Json; pre_blocks?: Json; preset?: string | null; updated_at?: string; user_id: string }
+        Update: { is_default?: boolean; name?: string; post_blocks?: Json; pre_blocks?: Json; preset?: string | null; updated_at?: string }
+        Relationships: []
+      }
+      session_drafts: {
+        Row: { data: Json; template_id: string | null; updated_at: string; user_id: string }
+        Insert: { data?: Json; template_id?: string | null; updated_at?: string; user_id: string }
+        Update: { data?: Json; template_id?: string | null; updated_at?: string }
+        Relationships: []
+      }
       instruments: {
         Row: { active: boolean; category: string; currencies: string[]; icon: Json; id: string; kind: string; name: string; sort_order: number; symbol: string; updated_at: string }
         Insert: { id: string; symbol: string; name: string; kind: string; category: string; icon: Json }
@@ -196,6 +208,7 @@ export type Database = {
       }
       preferences: {
         Row: {
+          guide: Json
           timezone: string
           countBy: string
           scope: string | null
@@ -216,6 +229,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          guide?: Json
           timezone?: string
           countBy?: string
           scope?: string | null
@@ -628,7 +642,7 @@ export type Database = {
     }
     Views: {
       trading_session_records: {
-        Row: { emotional: number | null; ended_at: string | null; focus: number | null; followed_plan: string | null; has_screenshot: boolean | null; id: string | null; intention: string | null; local_date: string | null; markets: string[] | null; notes: string | null; rest: number | null; rules: Json | null; scenarios: string | null; shared: boolean | null; started_at: string | null; to_improve: string | null; user_id: string | null; went_well: string | null }
+        Row: { emotional: number | null; ended_at: string | null; focus: number | null; followed_plan: string | null; has_screenshot: boolean | null; id: string | null; intention: string | null; local_date: string | null; markets: string[] | null; notes: string | null; rest: number | null; rules: Json | null; scenarios: string | null; template: Json | null; pre_answers: Json | null; post_answers: Json | null; lesson: string | null; execution_rating: number | null; post_completed_at: string | null; shared: boolean | null; started_at: string | null; to_improve: string | null; user_id: string | null; went_well: string | null }
         Relationships: []
       }
       session_account_records: {

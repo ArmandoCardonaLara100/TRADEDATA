@@ -42,7 +42,7 @@ export function EconomicCalendar(){
  const shift=(time:string,delta:number)=>{const m=Number(time.slice(0,2))*60+Number(time.slice(3,5))+delta,v=(m+1440)%1440;return `${pad(Math.floor(v/60))}:${pad(v%60)}`;};
  const value=(v:string|null,unit:string|null)=>v===null?'—':`${v}${unit&&!v.endsWith(unit)?unit:''}`;
  return <>
-  <div className="page-heading"><div><div className="eyebrow">{t('agenda.eyebrow')}</div><h1>{t('agenda.title')}</h1><p>{fill(t('agenda.description'),{tz:data?.timezone||'—'})}</p></div>
+  <div className="page-heading" data-tour="news-main"><div><div className="eyebrow">{t('agenda.eyebrow')}</div><h1>{t('agenda.title')}</h1><p>{fill(t('agenda.description'),{tz:data?.timezone||'—'})}</p></div>
    {data?.status!=='unavailable'&&<div className="heading-actions agenda-weeks"><button className="icon-button" aria-label={t('agenda.prevWeek')} disabled={!data||loading} onClick={()=>data&&setWeek(addDays(data.week,-7))}><ChevronLeft size={17}/></button>
     <button className="button secondary" onClick={()=>setWeek(null)} disabled={loading}>{range||t('agenda.thisWeek')}</button>
     <button className="icon-button" aria-label={t('agenda.nextWeek')} disabled={!data||loading} onClick={()=>data&&setWeek(addDays(data.week,7))}><ChevronRight size={17}/></button></div>}</div>

@@ -74,7 +74,14 @@ export interface TradingSession {
  rest:number|null;focus:number|null;emotional:number|null;intention:string;rules:unknown;notes:string;
  hasScreenshot:boolean;shared:boolean;followedPlan:'yes'|'partially'|'no'|null;wentWell:string;toImprove:string;scenarios:string;
  instruments:SessionInstrument[];accounts:{accountId:string;riskPct:string|null}[];
+ /** Snapshot of the template used (null: saved before templates, shown with the original format). */
+ template?:import('@/lib/session-templates').TemplateBody&{id?:string}|null;
+ preAnswers?:import('@/lib/session-templates').Answers;postAnswers?:import('@/lib/session-templates').Answers;
+ lesson?:string;executionRating?:number|null;postCompletedAt?:string|null;
+ status?:SessionState;
 }
+/** Pre-market completed = session open; session completed = closed; post-market completed = reviewed. */
+export type SessionState='premarket_completed'|'session_completed'|'postmarket_completed';
 /** A session in the history list, with its trade count and result. */
 export type SessionSummary=TradingSession&{ideas:number;executions:number;netUsd:number|null};
 export interface InstrumentSpec {symbol:string;pointValue:string;lotStep:string}
