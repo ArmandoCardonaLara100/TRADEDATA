@@ -17,12 +17,12 @@ const keyOf=(i:SessionInstrument)=>i.instrumentId||resolveInstrument(null,i.symb
  * Instruments to watch with a bias and key levels. Starts empty; instruments
  * are added only from the catalog (several at once), then edited or removed.
  */
-export function SessionInstrumentsEditor({value,onChange}:{value:SessionInstrument[];onChange:(next:SessionInstrument[])=>void}){
+export function SessionInstrumentsEditor({value,onChange,legend,bare=false}:{value:SessionInstrument[];onChange:(next:SessionInstrument[])=>void;legend?:string;bare?:boolean}){
  const {t}=useLanguage(),[picking,setPicking]=useState(false);
  const update=(index:number,patch:Partial<SessionInstrument>)=>onChange(value.map((x,i)=>i===index?{...x,...patch}:x));
  const chosen=value.map(keyOf);
  return <fieldset className="session-fieldset">
-  <legend className="legend-row"><span>{t('session.instruments')}</span></legend>
+  {!bare&&<legend className="legend-row"><span>{legend??t('session.instruments')}</span></legend>}
   {value.length>0&&<div className="instrument-rows">{value.map((item,index)=><div className="instrument-row" key={keyOf(item)}>
    <InstrumentLabel instrumentId={item.instrumentId} symbol={item.symbol} size={26}/>
    <div className="segmented bias-toggle" role="radiogroup" aria-label={fill(t('sessions.biasFor'),{symbol:item.symbol})}>{BIASES.map(b=><button type="button" role="radio" aria-checked={item.bias===b} key={b} className={`${item.bias===b?`selected ${b}`:''}`} onClick={()=>update(index,{bias:b})}>{t(`session.bias.${b}` as MessageKey)}</button>)}</div>

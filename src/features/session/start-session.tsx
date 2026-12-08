@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useMemo,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 import {Check,ImagePlus,PlayCircle,X} from 'lucide-react';
@@ -16,7 +16,9 @@ import {useWorkspace} from '@/features/workspace/context';
 import {AccountDot,StageChip,fill} from '@/features/workspace/account-scope';
 import type {Market,SessionInstrument} from '@/types/trading';
 import {OPEN_SESSION_MODAL,useSessionData} from './session-data';
-import {SessionInstrumentsEditor} from './session-instruments';
+import {BlockForm,type Columns,type StateValue} from './blocks';
+import type {SessionTemplate} from './templates';
+import {legacyTemplate,missingRequired,type Answers} from '@/lib/session-templates';
 
 const MARKETS:Market[]=['asia','london','new_york'];
 
@@ -42,6 +44,28 @@ function StartSessionModal({onClose}:{onClose:()=>void}){
  const [notes,setNotes]=useState(''),[screenshot,setScreenshot]=useState<File|null>(null),[shared,setShared]=useState(false);
  const [rules,setRules]=useState<SessionRules|null>(null),[intention,setIntention]=useState(''),[savePlan,setSavePlan]=useState(false);
  const [chosen,setChosen]=useState<string[]>([]);
+ const [templates,setTemplates]=useState<SessionTemplate[]|null>(null),[templateId,setTemplateId]=useState<string|null>(null),[answers,setAnswers]=useState<Answers>({}),[picking,setPicking]=useState(false);
+ const [saveState,setSaveState]=useState<'idle'|'saving'|'saved'|'error'>('idle'),hydrated=useRef(false);
+ const lang=language==='es'?'es':'en';
+ // Templates and the saved draft. Without any template, the first visit goes to the setup page.
+ useEffect(()=>{let live=true;Promise.all([api<{templates:SessionTemplate[]}>('/api/session-templates'),api<{draft:{templateId:string|null;data:Record<string,unknown>}|null}>('/api/sessions/draft')]).then(([list,draft])=>{
+  if(!live)return;
+  if(!list.templates.length){onClose();router.push('/sessions/templates?first=1');return;}
+  setTemplates(list.templates);const d=draft.draft;
+  setTemplateId(d?.templateId&&list.templates.some(x=>x.id===d.templateId)?d.templateId:(list.templates.find(x=>x.isDefault)??list.templates[0]).id);
+  if(d){const x=d.data as {markets?:Market[];states?:StateValue;instruments?:SessionInstrument[];notes?:string;scenarios?:string;preAnswers?:Answers;intention?:string};
+   if(x.markets)setMarkets(x.markets);if(x.states)setStates(x.states);if(x.instruments)setInstruments(x.instruments);if(x.notes)setNotes(x.notes);if(x.scenarios)setScenarios(x.scenarios);if(x.preAnswers)setAnswers(x.preAnswers);}
+  hydrated.current=true;
+ }).catch(e=>setError(message(e)));return ()=>{live=false;};},[]);// eslint-disable-line react-hooks/exhaustive-deps
+ // Auto-save the pre-market while typing (the chart image is uploaded when the session starts).
+ useEffect(()=>{if(!hydrated.current||!templateId)return;setSaveState('saving');const timer=setTimeout(()=>{
+  api('/api/sessions/draft',{method:'PUT',body:JSON.stringify({templateId,data:{markets,states,instruments,notes,scenarios,preAnswers:answers}})}).then(()=>setSaveState('saved')).catch(()=>setSaveState('error'));},800);
+  return ()=>clearTimeout(timer);},[templateId,markets,states,instruments,notes,scenarios,answers]);
+ const template=templates?.find(x=>x.id===templateId)??null;
+ const preBlocks=template?.pre??legacyTemplate(lang).pre;
+ const columns:Columns={markets,state:states,instruments,notes,scenarios,screenshot};
+ const onColumn=<K extends keyof Columns>(k:K,v:Columns[K])=>{if(k==='markets')setMarkets(v as Market[]);else if(k==='state')setStates(v as StateValue);else if(k==='instruments')setInstruments(v as SessionInstrument[]);else if(k==='notes')setNotes(v as string);else if(k==='scenarios')setScenarios(v as string);else if(k==='screenshot')setScreenshot(v as File|null);};
+ const missing=missingRequired(preBlocks,answers,{markets,state:states,instruments,notes,scenarios,screenshot:screenshot?'1':''});
  useEffect(()=>{if(!data)return;setRules(data.plan.rules);setIntention(data.plan.intention);
   const usable=accounts.filter(a=>!data.accountInfo.find(i=>i.accountId===a.id)?.breached).map(a=>a.id);
   setChosen(scope.accountIds.filter(id=>usable.includes(id)));},[data,accounts,scope.accountIds]);
@@ -55,6 +79,7 @@ function StartSessionModal({onClose}:{onClose:()=>void}){
   setBusy(true);setError('');
   try{
    const {sessionId}=await api<{sessionId:string}>('/api/sessions',{method:'POST',body:JSON.stringify({localDate:localTradeDate(),markets,...states,intention,rules,notes,scenarios,shared,savePlan,
+    template:template?{id:template.id,name:template.name,pre:template.pre,post:template.post}:null,preAnswers:answers,
     instruments,accounts:chosen.map(accountId=>({accountId,riskPct:riskPct===null?'':String(riskPct)}))})});
    if(screenshot){const form=new FormData();form.set('image',screenshot);await api(`/api/sessions/${sessionId}/screenshot`,{method:'POST',body:form}).catch(()=>{});}
    await refresh();notify(t('session.started'));onClose();router.push('/session');
@@ -68,19 +93,15 @@ function StartSessionModal({onClose}:{onClose:()=>void}){
    <div className="session-modal-body">
     <ErrorMessage error={error||loadError}/>
     {step===1&&<div className="form-stack">
-     <fieldset className="session-fieldset"><legend>{t('session.whichMarkets')}</legend><div className="choice-row">{MARKETS.map(m=><button type="button" key={m} aria-pressed={markets.includes(m)} className={`choice ${markets.includes(m)?'selected':''}`} onClick={()=>setMarkets(c=>c.includes(m)?c.filter(x=>x!==m):[...c,m])}>{t(`session.market.${m}` as MessageKey)}</button>)}</div></fieldset>
-     <fieldset className="session-fieldset"><legend>{t('session.howArrive')}</legend><div className="state-grid">{(['rest','focus','emotional'] as const).map(key=><div className="state-card" key={key}><div><span>{t(`session.${key}` as MessageKey)}</span><strong>{states[key]??'–'}/5</strong></div><div className="state-scale" role="radiogroup" aria-label={t(`session.${key}` as MessageKey)}>{[1,2,3,4,5].map(v=><button type="button" role="radio" aria-checked={states[key]===v} aria-label={fill(t('session.scale'),{label:t(`session.${key}` as MessageKey),value:v})} key={v} className={(states[key]??0)>=v?'on':''} onClick={()=>setStates(s=>({...s,[key]:v}))}>{v}</button>)}</div></div>)}</div></fieldset>
-     <SessionInstrumentsEditor value={instruments} onChange={setInstruments}/>
+     {data?.lesson&&<div className="lesson-banner"><span className="eyebrow">{t('templates.yesterdayLesson')}</span><span>{data.lesson.lesson}</span></div>}
+     {template&&<div className="template-line"><span>{t('templates.questionsFrom')} <strong>{template.name}</strong></span><span className="template-line-actions">{(templates?.length||0)>1&&<button type="button" className="text-link" onClick={()=>setPicking(p=>!p)}>{t('templates.change')}</button>}<Link className="text-link" href={`/sessions/templates/${template.id}`} onClick={onClose}>{t('templates.customize')}</Link></span></div>}
+     {picking&&templates&&<div className="choice-row template-picker">{templates.map(x=><button type="button" key={x.id} aria-pressed={x.id===templateId} className={`choice ${x.id===templateId?'selected':''}`} onClick={()=>{setTemplateId(x.id);setPicking(false);}}>{x.name}</button>)}</div>}
+     {!templates?<p className="table-status" role="status">{t('common.loading')}</p>:<BlockForm blocks={preBlocks} answers={answers} columns={columns} mode="fill" onAnswer={(id,v)=>setAnswers(a=>({...a,[id]:v}))} onColumn={onColumn}/>}
      <div className="session-news"><div className="legend-row"><strong>{t('session.news')}</strong><Link className="text-link" href="/news" onClick={onClose}>{t('agenda.nav')}</Link></div>
       {(()=>{const currencies=currenciesFor(instruments.map(i=>i.symbol)),events=(data?.calendar.todayEvents||[]).filter(e=>currencies.includes(e.currency));
        if(!data||data.calendar.status==='unavailable')return <p>{t('session.newsPending')}</p>;
        if(!events.length)return <p>{t('session.newsNone')}</p>;
        return <ul className="session-news-list">{events.map(e=><li key={e.id}><span className="mono">{e.time}</span><strong>{e.currency}</strong><span>{e.event}</span><em className={e.impact}>{t(`agenda.impact.${e.impact}` as MessageKey)}</em></li>)}</ul>;})()}
-     </div>
-     <Field label={t('sessions.scenarios')} hint={t('sessions.scenariosHint')}><textarea rows={3} maxLength={3000} placeholder={t('sessions.scenariosPlaceholder')} value={scenarios} onChange={e=>setScenarios(e.target.value)}/></Field>
-     <div className="premarket-notes"><Field label={t('session.notes')}><textarea rows={4} maxLength={5000} placeholder={t('session.notesPlaceholder')} value={notes} onChange={e=>setNotes(e.target.value)}/></Field>
-      <label className={`premarket-upload ${screenshot?'chosen':''}`}><ImagePlus size={18}/><span>{screenshot?t('session.screenshotChosen'):t('session.screenshot')}</span>{screenshot&&<small>{screenshot.name}</small>}
-       <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={e=>{const file=e.target.files?.[0];if(file&&file.size<=MAX_EVIDENCE_BYTES)setScreenshot(file);else if(file)setError(t('journal.evidenceSizeError'));e.target.value='';}}/></label>
      </div>
     </div>}
     {step===2&&rules&&<div className="form-stack">
@@ -110,7 +131,8 @@ function StartSessionModal({onClose}:{onClose:()=>void}){
    <div className="session-modal-foot">
     <label className="share-toggle"><input type="checkbox" checked={shared} onChange={e=>setShared(e.target.checked)}/><span>{t('session.share')}<small>{t('session.shareLater')}</small></span></label>
     <div className="dialog-actions">{step>1&&<Button type="button" variant="secondary" onClick={()=>setStep(s=>s-1)}>{t('session.back')}</Button>}
-     {step<3?<Button type="button" disabled={!data} onClick={()=>setStep(s=>s+1)}>{t('session.next')}</Button>:<Button type="button" className="begin-session" loading={busy} onClick={()=>void begin()}>{t('session.begin')}</Button>}</div>
+     {step===1&&<span className={`autosave ${saveState}`} role="status">{saveState==='saving'?t('templates.saving'):saveState==='saved'?t('templates.saved2'):saveState==='error'?t('templates.saveError'):''}</span>}
+     {step<3?<Button type="button" disabled={!data||(step===1&&missing.length>0)} title={step===1&&missing.length?fill(t('templates.requiredMissing'),{fields:missing.map(b=>b.label).join(', ')}):undefined} onClick={()=>setStep(s=>s+1)}>{t('session.next')}</Button>:<Button type="button" className="begin-session" loading={busy} onClick={()=>void begin()}>{t('session.begin')}</Button>}</div>
    </div>
   </Dialog.Content></Dialog.Portal></Dialog.Root>;
 }

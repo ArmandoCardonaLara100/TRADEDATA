@@ -2,7 +2,8 @@
 
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {InstrumentIcon} from '@/components/instrument-icon';
-import {PremarketSummary} from '@/features/session/session-history';
+import {SessionAnswers,SessionStatusBadge} from '@/features/session/session-history';
+import type {SessionDetailData} from '@/features/session/post-market';
 import Link from 'next/link';
 import {CalendarDays, ChevronLeft, ChevronRight, ClipboardList, RefreshCw} from 'lucide-react';
 
@@ -73,7 +74,6 @@ export function Calendar() {
   const key = account&&month?`${scopeQuery}:${month}`:'';
 
   const [sessions,setSessions]=useState<{month:string;list:SessionSummary[]}|null>(null);
-  const [premarketOpen,setPremarketOpen]=useState<string|null>(null);
   // A link like /calendar?month=2026-12&day=2026-12-04 opens that month and day.
   useEffect(()=>{const params=new URLSearchParams(window.location.search),m=params.get('month'),d=params.get('day');
     setMonth(m&&/^\d{4}-\d{2}$/.test(m)?m:localMonth());if(d&&/^\d{4}-\d{2}-\d{2}$/.test(d))setSelectedDate(d);},[]);
@@ -151,7 +151,7 @@ export function Calendar() {
         <ErrorMessage error={error}/>
         {loading&&<p className="calendar-loading" role="status">{t('calendar.loading')}</p>}
         <div className="calendar-weekdays">{weekdayKeys.map(key=><span key={key}>{t(key)}</span>)}</div>
-        <div className="calendar-grid" aria-label={monthTitle}>
+        <div className="calendar-grid" data-tour="calendar-grid" aria-label={monthTitle}>
           {cells.map((date,index)=>{
             if(!date)return <div className="calendar-spacer" key={`spacer-${index}`} aria-hidden="true"/>;
             const day=days.get(date),hasSession=sessionsByDay.has(date);
@@ -179,11 +179,8 @@ export function Calendar() {
         {!loading&&!dayList.length&&<div className="calendar-summary-empty"><CalendarDays size={20}/><p>{t('calendar.emptyMonth')}</p></div>}
       </Panel>
     </div>
-    <Modal open={Boolean(selected||selectedSessions.length)} onOpenChange={open=>{if(!open){setSelectedDate(null);setPremarketOpen(null);}}} title={selectedDate?formattedDate(selectedDate,locale):t('calendar.title')} description={selected?`${countOf(selected.trades)} ${t('calendar.operations')}`:t('calendar.noTrades')}>
-      {selectedSessions.map(s=><section className="calendar-session" key={s.id}>
-        <div className="calendar-session-head"><span><ClipboardList size={15}/>{t('sessions.available')}</span><Button type="button" variant="secondary" aria-expanded={premarketOpen===s.id} onClick={()=>setPremarketOpen(v=>v===s.id?null:s.id)}>{t(premarketOpen===s.id?'sessions.hidePremarket':'sessions.viewPremarket')}</Button></div>
-        {premarketOpen===s.id&&<div className="calendar-session-body"><PremarketSummary session={s}/><Link className="text-link" href={`/sessions?open=${s.id}`}>{t('sessions.viewHistory')}</Link></div>}
-      </section>)}
+    <Modal open={Boolean(selected||selectedSessions.length)} onOpenChange={open=>{if(!open){setSelectedDate(null);}}} title={selectedDate?formattedDate(selectedDate,locale):t('calendar.title')} description={selected?`${countOf(selected.trades)} ${t('calendar.operations')}`:t('calendar.noTrades')}>
+      {selectedSessions.map(s=><CalendarSession key={s.id} session={s}/>)}
       {selected&&<><div className="calendar-dialog-total"><span>{t('calendar.dailyTotal')}</span><strong className={new D(selected.total).gt(0)?'positive':new D(selected.total).lt(0)?'negative':''}>{dayAmount(selected)}</strong></div><div className="calendar-dialog-list">{selected.trades.map(trade=>{
         const owner=byId.get(trade.accountId)||account;
         const outcome=classify(trade.pnl,owner.breakEvenBand);
@@ -198,4 +195,18 @@ export function Calendar() {
       })}</div></>}
     </Modal>
   </>;
+}
+
+/** A day's trading session: discreet until the user asks for its pre-market or post-market. */
+function CalendarSession({session}:{session:SessionSummary}){
+ const {t}=useLanguage(),[stage,setStage]=useState<'pre'|'post'|null>(null),[detail,setDetail]=useState<SessionDetailData|null>(null),[error,setError]=useState('');
+ const show=(next:'pre'|'post')=>{setStage(stage===next?null:next);if(!detail)api<SessionDetailData>(`/api/sessions/${session.id}`).then(setDetail).catch(()=>setError(t('calendar.loadError')));};
+ return <section className="calendar-session">
+  <div className="calendar-session-head"><span><ClipboardList size={15}/>{t('sessions.available')}</span><SessionStatusBadge session={session}/></div>
+  <div className="calendar-session-actions"><Button type="button" variant="secondary" aria-expanded={stage==='pre'} onClick={()=>show('pre')}>{t(stage==='pre'?'sessions.hidePremarket':'sessions.viewPremarket')}</Button>
+   {session.endedAt&&<Button type="button" variant="secondary" aria-expanded={stage==='post'} onClick={()=>show('post')}>{t(stage==='post'?'sessions.hidePostmarket':'sessions.viewPostmarket')}</Button>}</div>
+  {stage&&<div className="calendar-session-body">{error?<ErrorMessage error={error}/>:!detail?<p className="table-status" role="status">{t('common.loading')}</p>:<SessionAnswers detail={detail} stage={stage}/>}
+   {stage==='post'&&detail&&!detail.session.postCompletedAt&&<Link className="text-link" href={`/sessions/${session.id}/review`}>{t('templates.completePost')}</Link>}
+   <Link className="text-link" href={`/sessions?open=${session.id}`}>{t('sessions.viewHistory')}</Link></div>}
+ </section>;
 }

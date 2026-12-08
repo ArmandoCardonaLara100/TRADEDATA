@@ -9,7 +9,8 @@ import {Empty,Panel} from '@/components/ui';
 import {money,percent} from '@/lib/format';
 import {useLanguage} from '@/lib/i18n';
 import {useWorkspace} from '@/features/workspace/context';
-import {AccountDot,AccountDots,StageChip,fill,useUnitFormat} from '@/features/workspace/account-scope';
+import {AccountDot,AccountDots,InfoTip,StageChip,fill,useUnitFormat} from '@/features/workspace/account-scope';
+import {GettingStarted} from '@/features/guide/guide';
 
 const directionKey={long:'journal.long',short:'journal.short'} as const;
 export function MultiAccountOverview(){
@@ -20,14 +21,15 @@ export function MultiAccountOverview(){
  const series=[{key:'total',name:`${t('overview.total')} (${units==='usd'?'$':units==='pct'?'%':'R'})`,color:'var(--text)',total:true},...scopedAccounts.map(a=>({key:a.id,name:a.name,color:a.color,total:false}))];
  return <>
   <div className="metric-grid">
-   <div className="metric"><div className="metric-label">{t('overview.combined')}<button type="button" className="how-button" onClick={()=>setExplain(true)}>{t('raudit.how')}</button></div><div className={`metric-value ${(f.units==='usd'?s.net.usd:f.units==='pct'?s.net.pct??0:s.net.r??0)>=0?'positive':'negative'}`}>{f.value(s.net,1)}</div><div className="metric-detail">{fill(t('overview.combinedDetail'),{other,pct:percent(s.net.pct),capital:money(s.capital,currency)}).replace(/^ · /,'')}</div></div>
-   <div className="metric"><div className="metric-label">{t('overview.winRate')}</div><div className="metric-value">{s.winRate===null?'—':percent(s.winRate*100,1)}</div><div className="metric-detail">{fill(t(countBy==='idea'?'overview.winRateIdeas':'overview.winRateExecutions'),{wins:s.wins,units:s.units,executions:s.executions})}</div></div>
-   <div className="metric"><div className="metric-label">{t(countBy==='idea'?'overview.expectancyIdea':'overview.expectancyExecution')}</div><div className="metric-value">{f.value(s.expectancy)}</div><div className="metric-detail">{s.averageWinR===null?'—':fill(t('overview.averageWinR'),{value:`${s.averageWinR.toFixed(2)}R`})}</div></div>
+   <div className="metric" data-tour="metric-net"><div className="metric-label">{t('overview.combined')}<button type="button" className="how-button" onClick={()=>setExplain(true)}>{t('raudit.how')}</button></div><div className={`metric-value ${(f.units==='usd'?s.net.usd:f.units==='pct'?s.net.pct??0:s.net.r??0)>=0?'positive':'negative'}`}>{f.value(s.net,1)}</div><div className="metric-detail">{fill(t('overview.combinedDetail'),{other,pct:percent(s.net.pct),capital:money(s.capital,currency)}).replace(/^ · /,'')}</div></div>
+   <div className="metric"><div className="metric-label"><span>{t('overview.winRate')}<InfoTip label={t('overview.winRate')} text={t('guide.info.winRate')}/></span></div><div className="metric-value">{s.winRate===null?'—':percent(s.winRate*100,1)}</div><div className="metric-detail">{fill(t(countBy==='idea'?'overview.winRateIdeas':'overview.winRateExecutions'),{wins:s.wins,units:s.units,executions:s.executions})}</div></div>
+   <div className="metric"><div className="metric-label"><span>{t(countBy==='idea'?'overview.expectancyIdea':'overview.expectancyExecution')}<InfoTip label={t('statistics.expectancy')} text={t('guide.info.expectancy')}/></span></div><div className="metric-value">{f.value(s.expectancy)}</div><div className="metric-detail">{s.averageWinR===null?'—':fill(t('overview.averageWinR'),{value:`${s.averageWinR.toFixed(2)}R`})}</div></div>
    <div className={`metric closest-card ${closestAccount?'warning':''}`}><div className="metric-label">{t('overview.closest')}<ShieldAlert size={17}/></div>{closestAccount&&overview.closest?.loss?<><div className="metric-value">{closestAccount.name}</div><div className="metric-detail">{overview.closest.loss.breached?t('overview.breached'):fill(t('overview.closestDetail'),{room:money(overview.closest.loss.room,closestAccount.currency),pct:percent(overview.closest.loss.roomPctOfSize,1)})}</div></>:<><div className="metric-value muted">{t('overview.noLimits')}</div><div className="metric-detail">{t('overview.noLimitsDetail')}</div></>}</div>
   </div>
   {overview.rAudit.missing>0&&<p className="scope-bar-note warning">{fill(t('raudit.missingNote'),{count:overview.rAudit.missing})} <Link className="text-link" href="/journal?risk=missing">{t('raudit.fix')}</Link></p>}
+  <GettingStarted/>
   {explain&&<RExplain audit={overview.rAudit} accounts={scopedAccounts} currency={currency} countBy={countBy} onClose={()=>setExplain(false)}/>}
-  <Panel className="section-gap" title={t('overview.breakdown')} actions={<span className="panel-note">{t('overview.breakdownNote')}</span>}>
+  <Panel tour="breakdown" className="section-gap" title={t('overview.breakdown')} actions={<span className="panel-note">{t('overview.breakdownNote')}</span>}>
    <div className="table-scroll"><table className="breakdown-table"><thead><tr><th>{t('overview.account')}</th><th>{t('overview.stage')}</th><th className="numeric">{t('overview.size')}</th><th className="numeric">{t('overview.ops')}</th><th className="numeric">{t('dashboard.winRate')}</th><th className="numeric">{t('overview.result')}</th><th>{t('overview.progress')}</th><th>{t('overview.room')}</th></tr></thead>
     <tbody>{overview.breakdown.map(row=>{const a=scopedAccounts.find(x=>x.id===row.accountId)!;const tone=(f.units==='usd'?row.net.usd:f.units==='pct'?row.net.pct:row.net.r??0)>=0?'positive':'negative';return <tr key={row.accountId}>
      <td><span className="breakdown-account"><AccountDot color={a.color}/>{a.name}</span></td><td><StageChip account={a}/></td>
@@ -38,7 +40,7 @@ export function MultiAccountOverview(){
      <td>{row.loss?<span className={row.loss.breached?'negative':row.accountId===overview.closest?.accountId&&row.loss.usedPct>=50?'warning-text':''}>{row.loss.breached?t('overview.breached'):fill(t('overview.roomFree'),{value:money(row.loss.room,a.currency)})}</span>:<span className="muted">—</span>}</td>
     </tr>;})}</tbody></table></div>
   </Panel>
-  <Panel className="equity-panel section-gap" title={t('overview.curve')} actions={<div className="curve-legend">{series.map(item=><span key={item.key}><i style={{background:item.color}}/>{item.total?item.name:item.name.split(' ').at(-1)}</span>)}</div>}>
+  <Panel tour="curve" className="equity-panel section-gap" title={t('overview.curve')} actions={<div className="curve-legend">{series.map(item=><span key={item.key}><i style={{background:item.color}}/>{item.total?item.name:item.name.split(' ').at(-1)}</span>)}</div>}>
    {overview.curve.length>1?<TradeCurve points={overview.curve} accounts={scopedAccounts} units={units} currency={currency}/>:<Empty title={t('overview.curve')} description={t('overview.curveEmpty')}/>}
   </Panel>
   <div className="dashboard-top single">

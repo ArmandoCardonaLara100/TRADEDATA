@@ -4,6 +4,6 @@ import {z} from 'zod';
 const schema=z.object({
  theme:z.enum(['light','dark','system']).optional(),accountId:z.uuid().nullable().optional(),
  scope:z.string().max(4000).nullable().optional(),countBy:z.enum(['idea','execution']).optional(),units:z.enum(['usd','pct','r']).optional(),timezone:z.string().max(64).optional(),
- guide:z.object({welcomeSeen:z.boolean(),tours:z.record(z.string().regex(/^[a-z_-]{1,30}$/),z.enum(['done','skipped'])),tips:z.boolean(),checklistHidden:z.boolean()}).partial().optional(),
+ guide:z.object({welcomeSeen:z.boolean(),tours:z.record(z.string().regex(/^[a-z_-]{1,30}$/),z.enum(['done','skipped'])),tips:z.boolean(),checklistHidden:z.boolean(),replaceTours:z.boolean()}).partial().optional(),
 });
 export const PATCH=(request:Request)=>handle(async()=>{verifyOrigin(request);const user=await requireUser();await savePreferences(user.id,schema.parse(await readJson(request)));return Response.json({ok:true});});

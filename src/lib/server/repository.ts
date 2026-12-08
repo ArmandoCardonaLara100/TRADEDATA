@@ -765,7 +765,7 @@ export async function savePreferences(userId:string,patch:PreferencePatch){
  if(patch.units)update.units=patch.units;
  if(patch.timezone){if(!validTimeZone(patch.timezone))throw new HttpError(422,'Choose a valid timezone.');update.timezone=patch.timezone;}
  if(patch.guide){const current=await db.from('preferences').select('guide').eq('user_id',userId).maybeSingle();check(current.error);const before=guideDto(current.data?.guide);
-  update.guide={...before,...patch.guide,tours:{...before.tours,...(patch.guide.tours||{})}};}
+  const {replaceTours,...rest}=patch.guide as Partial<GuideState>&{replaceTours?:boolean};update.guide={...before,...rest,tours:replaceTours?(rest.tours||{}):{...before.tours,...(rest.tours||{})}};}
  const r=await db.from('preferences').upsert(update as {user_id:string});
  check(r.error);
 }

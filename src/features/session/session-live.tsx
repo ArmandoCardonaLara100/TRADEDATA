@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useMemo,useState,type FormEvent} from 'react';
 import Link from 'next/link';
+import {useRouter} from 'next/navigation';
 import {PlayCircle,Plus,TriangleAlert} from 'lucide-react';
 import {Button,Empty,ErrorMessage,Field,Modal,PageHeading,Panel} from '@/components/ui';
 import {api,message} from '@/lib/client';
@@ -178,13 +179,13 @@ function RecordTrade({data,session,rules,accounts,onSaved}:{data:SessionData;ses
  </form></Panel>;
 }
 
+/** Closing ends the session; the review continues in the post-market (template questions, auto-saved). */
 function CloseSession({session,onDone}:{session:TradingSession;onDone:()=>void}){
- const {t}=useLanguage(),[followed,setFollowed]=useState<'yes'|'partially'|'no'|null>(null),[wentWell,setWentWell]=useState(''),[toImprove,setToImprove]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
- async function submit(event:FormEvent){event.preventDefault();setBusy(true);setError('');try{await api(`/api/sessions/${session.id}/close`,{method:'POST',body:JSON.stringify({followedPlan:followed,wentWell,toImprove})});onDone();}catch(e){setError(message(e));}finally{setBusy(false);}}
+ const {t}=useLanguage(),router=useRouter(),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ async function submit(event:FormEvent){event.preventDefault();setBusy(true);setError('');try{await api(`/api/sessions/${session.id}/close`,{method:'POST',body:JSON.stringify({})});onDone();router.push(`/sessions/${session.id}/review`);}catch(e){setError(message(e));}finally{setBusy(false);}}
  return <Panel className="close-panel" title={t('session.closeTitle')}><form className="panel-body form-stack" onSubmit={submit}><ErrorMessage error={error}/>
-  <div className="close-followed"><span>{t('session.followed')}</span><div className="segmented">{(['yes','partially','no'] as const).map(v=><button type="button" key={v} aria-pressed={followed===v} className={followed===v?'selected':''} onClick={()=>setFollowed(v)}>{t(`session.followed.${v}` as MessageKey)}</button>)}</div></div>
-  <div className="form-grid"><Field label={t('session.wentWell')}><textarea rows={3} maxLength={3000} value={wentWell} onChange={e=>setWentWell(e.target.value)}/></Field><Field label={t('session.toImprove')}><textarea rows={3} maxLength={3000} value={toImprove} onChange={e=>setToImprove(e.target.value)}/></Field></div>
-  <div className="dialog-actions"><Button loading={busy}>{t('session.saveClose')}</Button></div>
+  <p className="muted">{t('templates.closeText')}</p>
+  <div className="dialog-actions"><Button loading={busy}>{t('templates.closeAndReview')}</Button></div>
  </form></Panel>;
 }
 
