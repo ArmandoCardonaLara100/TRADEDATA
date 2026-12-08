@@ -25,7 +25,9 @@ afterAll(()=>h.db.close());
 describe('session history',()=>{
  test('existing sessions are untouched and readable with scenarios',async()=>{
   const rows=(await h.db.query<Record<string,unknown>>('select * from public.trading_sessions order by id')).rows;
-  expect(rows.map(({scenarios:_,...r})=>r)).toEqual(before.map(r=>{const {scenarios:_,...rest}=r as Record<string,unknown>;return rest;}));
+  // Compare the columns that existed before (later migrations add more).
+  const keys=Object.keys(before[0] as object).filter(k=>k!=='scenarios'),pick=(r:Record<string,unknown>)=>Object.fromEntries(keys.map(k=>[k,r[k]]));
+  expect(rows.map(pick)).toEqual((before as Record<string,unknown>[]).map(pick));
   await h.asUser(a,async()=>{
    expect((await h.db.query('select notes,scenarios from public.trading_session_records where id=$1',[ids.old])).rows).toEqual([{notes:'Old plan',scenarios:''}]);
    expect((await h.db.query('select symbol,instrument_id from public.session_instruments where session_id=$1',[ids.old])).rows).toEqual([{symbol:'NAS100',instrument_id:'us100'}]);
