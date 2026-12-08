@@ -4,6 +4,7 @@ import {HttpError} from './http';
 import {classify} from '../analytics/journal';
 import {calendarMonthBounds} from '../analytics/calendar';
 import {auditR,rSource} from '@/lib/analytics/r-multiple';
+import type {Answers} from '@/lib/session-templates';
 import {accountBreakdown,chronological,closestToLimit,combinedCurve,ideaOutcome,inPeriod,latestIdeas,periodBounds,scopedAnalytics,suggestExecutionLinks,summarizeScope} from '../analytics/multi-account';
 import {resolveScope,type ResolvedScope} from '../scope';
 import {accountStages,stageLedger,tradesByStage,nextStages,stagePhase,tradeMoment} from '../analytics/stages';
@@ -12,7 +13,7 @@ import {toInsightUnit} from '../analytics/what-works';
 import {addDays,currenciesFor,localParts,newsHistory,newsWindowHits,nextHighImpact,toLocal,validTimeZone,weekStart} from '../analytics/economic';
 import {ensureCalendar,readEvents} from './economic-calendar';
 import {buildUnits} from '../analytics/multi-account';
-import {accountSchema,accountIdentitySchema,accountGroupSchema,stageSchema,withdrawalSchema,ideaLevelsSchema,sessionStartSchema,sessionCloseSchema,sessionUpdateSchema,sessionRulesSchema,instrumentSpecSchema,tradeSchema,tradeIdeaSchema,scenarioSchema,reviewSubmissionSchema,reviewModerationSchema} from '../validation/schemas';
+import {accountSchema,accountIdentitySchema,accountGroupSchema,stageSchema,withdrawalSchema,ideaLevelsSchema,sessionStartSchema,sessionCloseSchema,sessionUpdateSchema,templateSchema,answersSchema,sessionRulesSchema,instrumentSpecSchema,tradeSchema,tradeIdeaSchema,scenarioSchema,reviewSubmissionSchema,reviewModerationSchema} from '../validation/schemas';
 import type {AccountGroup,AccountRule,AccountStage,AccountType,AppNotification,CountBy,FirmTemplate,InstrumentSpec,Market,NotificationKind,NotificationPreference,NotificationType,TradingSession,SessionSummary,Withdrawal,DrawdownType,Period,SavedInstrument,SavedStrategy,Trade,TradingAccount,Units} from '@/types/trading';
 import type {Json} from '../supabase/types';
 import type {parseWorkbook} from '../import/workbook';
@@ -144,7 +145,7 @@ export async function getWorkspace(userId:string,options:WorkspaceOptions={}){
  const accountStagesList=scoped.length===1?stages.filter(st=>st.accountId===scoped[0].id):[];
  const selectedStage=accountStagesList.find(st=>st.id===options.stage)??null;
  const base={accounts,groups,scope,countBy,units,period,instruments,strategies,theme:preference?.theme||'system',account,scopedAccounts:scoped,mixedCurrency:new Set(scoped.map(a=>a.currency)).size>1,
-  stages:accountStagesList,stage:selectedStage?.id??null,openSession,favorites:(favoritesResult.data||[]).map(f=>f.instrument_id),pendingFriends:await pendingFriendRequests(),timezone:validTimeZone(preference?.timezone)?preference!.timezone:'UTC'};
+  stages:accountStagesList,stage:selectedStage?.id??null,openSession,favorites:(favoritesResult.data||[]).map(f=>f.instrument_id),guide:guideDto((preference as {guide?:unknown}|null)?.guide),progress:await guideProgress(db,userId),pendingFriends:await pendingFriendRequests(),timezone:validTimeZone(preference?.timezone)?preference!.timezone:'UTC'};
  if(!account)return {...base,analytics:null,overview:null,recent:[] as Trade[]};
  const today=validDay(options.today),lifetime=await loadTrades(db,userId,scope.accountIds),bounds=periodBounds(period,today);
  let trades=lifetime.filter(t=>inPeriod(t,bounds));
@@ -219,6 +220,9 @@ function sessionDto(raw:Record<string,unknown>,instruments:Record<string,unknown
   rest:(raw.rest as number)??null,focus:(raw.focus as number)??null,emotional:(raw.emotional as number)??null,intention:String(raw.intention??''),rules:normalizeRules(raw.rules),
   notes:String(raw.notes??''),hasScreenshot:Boolean(raw.has_screenshot),shared:Boolean(raw.shared),followedPlan:(raw.followed_plan as TradingSession['followedPlan'])??null,
   wentWell:String(raw.went_well??''),toImprove:String(raw.to_improve??''),scenarios:String(raw.scenarios??''),
+  template:(raw.template as TradingSession['template'])??null,preAnswers:(raw.pre_answers as Answers)??{},postAnswers:(raw.post_answers as Answers)??{},lesson:String(raw.lesson??''),
+  executionRating:(raw.execution_rating as number)??null,postCompletedAt:(raw.post_completed_at as string)??null,
+  status:raw.post_completed_at?'postmarket_completed':raw.ended_at?'session_completed':'premarket_completed',
   instruments:instruments.filter(i=>i.session_id===raw.id).sort((a,b)=>Number(a.sort_order)-Number(b.sort_order)).map(i=>({symbol:String(i.symbol),instrumentId:(i.instrument_id as string)??null,bias:i.bias as TradingSession['instruments'][number]['bias'],levels:String(i.levels??'')})),
   accounts:accounts.filter(a=>a.session_id===raw.id).map(a=>({accountId:String(a.account_id),riskPct:(a.risk_pct as string)??null}))};
 }
@@ -266,6 +270,7 @@ export async function getCurrentSession(userId:string,today?:string|null){
  const sessionCurrencies=session?currenciesFor(session.instruments.map(i=>i.symbol)):[];
  if(session&&status){const rules=normalizeRules(session.rules);if(rules.newsBufferMin.enabled)for(const hit of newsWindowHits(sessionTrades.filter(t=>t.sessionId===session.id),todayEvents,rules.newsBufferMin.value))status.violations.push({rule:'newsBuffer',detail:`${hit.event.time} ${hit.event.currency} ${hit.event.event}`});}
  return {
+  lesson:await lastLesson(userId),
   plan:{rules:normalizeRules(plan.data?.rules),intention:plan.data?.intention||''},
   calendar:{status:calendar.status,timezone:tz,todayEvents,next:nextHighImpact(todayEvents,sessionCurrencies,todayIso)},
   session,status,trades:session?sessionTrades.filter(t=>t.sessionId===session.id).sort((a,b)=>chronological(b,a)):[],
@@ -333,7 +338,17 @@ export async function getSessionDetail(userId:string,id:string){
   loadSessionTrades(db,userId,[id]),
  ]);
  check(instrumentRows.error);check(accountRows.error);
- return {session:sessionDto(data as Record<string,unknown>,(instrumentRows.data||[]) as Record<string,unknown>[],(accountRows.data||[]) as Record<string,unknown>[]),trades:trades.sort((a,b)=>chronological(a,b))};
+ const session=sessionDto(data as Record<string,unknown>,(instrumentRows.data||[]) as Record<string,unknown>[],(accountRows.data||[]) as Record<string,unknown>[]);
+ // Performance and broken rules come from the journal; nothing is re-typed by the user.
+ const {accounts}=await loadAccountsAndGroups(db,userId),rules=normalizeRules(session.rules);
+ const status=sessionStatus(trades,accounts,rules,new Map(accounts.map(a=>[a.id,Number(a.initialBalance)])));
+ if(rules.newsBufferMin.enabled){try{const tz=await userTimezone(db,userId),day=session.localDate;
+  const events=toLocal(await readEvents(`${addDays(day,-1)}T00:00:00Z`,`${addDays(day,2)}T00:00:00Z`),tz).filter(e=>e.date===day&&e.impact!=='low');
+  for(const hit of newsWindowHits(trades,events,rules.newsBufferMin.value))status.violations.push({rule:'newsBuffer',detail:`${hit.event.time} ${hit.event.currency} ${hit.event.event}`});}catch{/* The calendar is optional. */}}
+ const byId=new Map(accounts.map(a=>[a.id,a])),closed=trades.filter(t=>t.pnl!==null),units=buildUnits(trades,byId,'idea');
+ const performance={trades:new Set(trades.map(t=>t.ideaId)).size,executions:trades.length,open:trades.length-closed.length,wins:units.filter(u=>u.outcome==='win').length,losses:units.filter(u=>u.outcome==='loss').length,
+  netUsd:closed.reduce((s,t)=>s+Number(t.pnl),0),totalR:units.some(u=>u.r!==null)?units.reduce((s,u)=>s+(u.r??0),0):null};
+ return {session,trades:trades.sort((a,b)=>chronological(a,b)),performance,violations:status.violations};
 }
 export async function updateSession(userId:string,id:string,raw:unknown){
  const data=sessionUpdateSchema.parse(raw),db=await supabaseServer();
@@ -353,6 +368,48 @@ export async function deleteSession(userId:string,id:string){
  const removed=await db.from('trading_sessions').delete().eq('id',id).eq('user_id',userId).select('id');
  check(removed.error);if(!removed.data?.length)throw new HttpError(404,'Session not found.');
  return current.data.screenshot_path||'';
+}
+function templateDto(raw:Record<string,unknown>){return {id:String(raw.id),name:String(raw.name),preset:(raw.preset as string)??null,pre:(raw.pre_blocks??[]) as import('@/lib/session-templates').Block[],post:(raw.post_blocks??[]) as import('@/lib/session-templates').Block[],isDefault:Boolean(raw.is_default),usedCount:Number(raw.used_count??0),updatedAt:String(raw.updated_at)};}
+export type SessionTemplate=ReturnType<typeof templateDto>;
+export async function listTemplates(userId:string){
+ const db=await supabaseServer(),{data,error}=await db.from('session_templates').select('*').eq('user_id',userId).order('is_default',{ascending:false}).order('updated_at',{ascending:false});
+ check(error);return (data||[]).map(r=>templateDto(r as Record<string,unknown>));
+}
+/** Create or update a template. Making it the default clears the previous default. */
+export async function saveTemplate(userId:string,raw:unknown,id?:string){
+ const data=templateSchema.parse(raw),db=await supabaseServer();
+ const count=await db.from('session_templates').select('id',{count:'exact',head:true}).eq('user_id',userId);check(count.error);
+ if(!id&&(count.count??0)>=20)throw new HttpError(422,'You can keep up to 20 templates.');
+ const makeDefault=data.isDefault===true||(!id&&(count.count??0)===0);
+ if(makeDefault){const r=await db.from('session_templates').update({is_default:false}).eq('user_id',userId).eq('is_default',true).neq('id',id??'00000000-0000-0000-0000-000000000000');check(r.error);}
+ const row={name:data.name,preset:data.preset??null,pre_blocks:data.pre as unknown as Json,post_blocks:data.post as unknown as Json,updated_at:new Date().toISOString(),...(makeDefault?{is_default:true}:data.isDefault===false?{is_default:false}:{})};
+ const result=id?await db.from('session_templates').update(row).eq('id',id).eq('user_id',userId).select('*').maybeSingle():await db.from('session_templates').insert({...row,user_id:userId}).select('*').single();
+ check(result.error);if(!result.data)throw new HttpError(404,'Template not found.');
+ return templateDto(result.data as Record<string,unknown>);
+}
+export async function deleteTemplate(userId:string,id:string){
+ const db=await supabaseServer(),{data,error}=await db.from('session_templates').delete().eq('id',id).eq('user_id',userId).select('is_default');
+ check(error);if(!data?.length)throw new HttpError(404,'Template not found.');
+ // Keep a default when one is deleted. Sessions keep their own snapshot.
+ if(data[0].is_default){const next=await db.from('session_templates').select('id').eq('user_id',userId).order('updated_at',{ascending:false}).limit(1).maybeSingle();if(next.data)await db.from('session_templates').update({is_default:true}).eq('id',next.data.id).eq('user_id',userId);}
+}
+/** Pre-market being filled in, saved as the user types. */
+export async function getDraft(userId:string){
+ const db=await supabaseServer(),{data,error}=await db.from('session_drafts').select('*').eq('user_id',userId).maybeSingle();
+ check(error);return data?{templateId:data.template_id,data:data.data as Record<string,unknown>,updatedAt:data.updated_at}:null;
+}
+export async function saveDraft(userId:string,raw:unknown){
+ const {templateId,data}=z.object({templateId:z.uuid().nullable().optional(),data:z.record(z.string(),z.unknown()).refine(v=>JSON.stringify(v).length<=50000,'The draft is too long.')}).parse(raw);
+ if(data.preAnswers!==undefined)answersSchema.parse(data.preAnswers);
+ const db=await supabaseServer(),updatedAt=new Date().toISOString();
+ const r=await db.from('session_drafts').upsert({user_id:userId,template_id:templateId??null,data:data as unknown as Json,updated_at:updatedAt});check(r.error);
+ return {updatedAt};
+}
+export async function deleteDraft(userId:string){const db=await supabaseServer(),r=await db.from('session_drafts').delete().eq('user_id',userId);check(r.error);}
+/** The lesson written at the end of the last reviewed session, shown in the next pre-market. */
+export async function lastLesson(userId:string){
+ const db=await supabaseServer(),{data,error}=await db.from('trading_session_records').select('lesson,local_date').eq('user_id',userId).neq('lesson','').order('local_date',{ascending:false}).order('started_at',{ascending:false}).limit(1).maybeSingle();
+ check(error);return data?{lesson:String(data.lesson),date:String(data.local_date)}:null;
 }
 export async function saveTradingPlan(userId:string,raw:unknown){
  const body=raw as {rules?:unknown;intention?:unknown},rules=sessionRulesSchema.parse(body?.rules),intention=z.string().trim().max(300).default('').parse(body?.intention);
@@ -683,7 +740,19 @@ export async function removeScenario(userId:string,id:string){
  const db=await supabaseServer(),{data,error}=await db.from('scenarios').delete().eq('user_id',userId).eq('id',id).select('id');
  check(error);if(!data?.length)throw new HttpError(404,'Scenario not found.');
 }
-export interface PreferencePatch {theme?:'light'|'dark'|'system';accountId?:string|null;scope?:string|null;countBy?:CountBy;units?:Units;timezone?:string}
+export interface PreferencePatch {theme?:'light'|'dark'|'system';accountId?:string|null;scope?:string|null;countBy?:CountBy;units?:Units;timezone?:string;guide?:Partial<GuideState>}
+/** What the user guide remembers per account: welcome seen, tours finished or skipped, tips on/off. */
+export interface GuideState {welcomeSeen:boolean;tours:Record<string,'done'|'skipped'>;tips:boolean;checklistHidden:boolean}
+export const defaultGuide=():GuideState=>({welcomeSeen:false,tours:{},tips:true,checklistHidden:false});
+function guideDto(raw:unknown):GuideState{const g=(raw&&typeof raw==='object'?raw:{}) as Partial<GuideState>;const tours=g.tours&&typeof g.tours==='object'?Object.fromEntries(Object.entries(g.tours).filter(([k,v])=>/^[a-z_-]{1,30}$/.test(k)&&(v==='done'||v==='skipped'))):{};return {welcomeSeen:g.welcomeSeen===true,tours,tips:g.tips!==false,checklistHidden:g.checklistHidden===true};}
+/** Facts for the "Getting started" checklist. */
+async function guideProgress(db:Db,userId:string){
+ const [templates,closed]=await Promise.all([
+  db.from('session_templates').select('id',{count:'exact',head:true}).eq('user_id',userId),
+  db.from('trading_sessions').select('id',{count:'exact',head:true}).eq('user_id',userId).not('ended_at','is',null),
+ ]);
+ return {templates:templates.count??0,closedSessions:closed.count??0};
+}
 export async function savePreferences(userId:string,patch:PreferencePatch){
  const db=await supabaseServer(),update:Record<string,unknown>={user_id:userId,updated_at:new Date().toISOString()};
  if(patch.theme)update.theme=patch.theme;
@@ -695,6 +764,8 @@ export async function savePreferences(userId:string,patch:PreferencePatch){
  if(patch.countBy)update.countBy=patch.countBy;
  if(patch.units)update.units=patch.units;
  if(patch.timezone){if(!validTimeZone(patch.timezone))throw new HttpError(422,'Choose a valid timezone.');update.timezone=patch.timezone;}
+ if(patch.guide){const current=await db.from('preferences').select('guide').eq('user_id',userId).maybeSingle();check(current.error);const before=guideDto(current.data?.guide);
+  update.guide={...before,...patch.guide,tours:{...before.tours,...(patch.guide.tours||{})}};}
  const r=await db.from('preferences').upsert(update as {user_id:string});
  check(r.error);
 }
