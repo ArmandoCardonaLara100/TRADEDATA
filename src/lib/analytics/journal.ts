@@ -33,7 +33,7 @@ export interface AnalyticsOptions {
 }
 
 /** H/I/J use initial capital, not peak equity. See docs/IMPLEMENTATION.md. */
-export function calculateAnalytics(trades: Trade[], account: Pick<TradingAccount,'initialBalance'|'breakEvenBand'|'baselineBreakEven'|'riskMetric'>, options: AnalyticsOptions = {}) {
+export function calculateAnalytics(trades: Trade[], account: Pick<TradingAccount,'initialBalance'|'breakEvenBand'|'baselineBreakEven'|'riskMetric'>&{defaultRiskPercent?:string|null}, options: AnalyticsOptions = {}) {
  const initial = new D(account.initialBalance);
  if (!initial.isFinite() || initial.lte(0)) throw new Error('Initial balance must be positive.');
  const ordered = [...trades].sort((a,b)=>a.sequence-b.sequence);
@@ -60,7 +60,11 @@ export function calculateAnalytics(trades: Trade[], account: Pick<TradingAccount
  const grossProfit = totalOf(positive), grossLoss = Math.abs(totalOf(negative));
  const realizedR = options.realizedR
   ? completed.flatMap(t=>{const r=options.realizedR!(t);return r===null?[]:[r];})
-  : completed.flatMap(t=>t.riskPercent && new D(t.riskPercent).gt(0) ? [new D(t.pnl!).div(initial.times(t.riskPercent)).toNumber()] : []);
+  : completed.flatMap(t=>{
+     // Same rule as the R module: the trade's risk %, else the account default; without either there is no R.
+     const risk=t.riskPercent&&new D(t.riskPercent).gt(0)?t.riskPercent:account.defaultRiskPercent&&new D(account.defaultRiskPercent).gt(0)?account.defaultRiskPercent:null;
+     return risk?[new D(t.pnl!).div(initial.times(risk)).toNumber()]:[];
+    });
  let currentWin=0,currentLoss=0,maxWin=0,maxLoss=0;
  const winStreaks:number[]=[],lossStreaks:number[]=[];
  for(const trade of completed) {

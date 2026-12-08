@@ -591,3 +591,44 @@ p.scope-bar-note:not(.scope-bar p){margin:-8px 0 16px}
 .coming-soon-body li{display:flex;gap:10px;align-items:flex-start;font-size:13px;color:var(--text)}
 .coming-soon-body li svg{color:var(--accent);margin-top:2px}
 .coming-soon-body small{font-size:11px;color:var(--text-faint)}
+
+/* Explorable equity curve */
+.trade-curve{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;padding:0 20px 18px}
+.trade-curve-plot{min-width:0}
+.trade-curve-surface{height:300px;touch-action:pan-y;cursor:crosshair;user-select:none;-webkit-user-select:none;border-radius:10px}
+.trade-curve-surface:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
+.trade-curve-slider{display:flex;align-items:center;gap:12px;margin:12px 0 0 66px;font-size:11px;color:var(--text-faint)}
+.trade-curve-slider input{flex:1;margin:0}
+.trade-curve-detail{border:1px solid var(--accent);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px;background:var(--surface);align-self:start}
+.trade-curve-detail .eyebrow{color:var(--accent)}
+.trade-curve-head{display:flex;gap:10px;align-items:center}
+.trade-curve-head>div{display:flex;flex-direction:column;min-width:0}
+.trade-curve-head strong{font-size:14px}
+.trade-curve-head small{font-size:11px;color:var(--text-faint)}
+.trade-curve-this{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;background:var(--surface-soft);font-size:12px}
+.trade-curve-this strong{font-size:14px;font-variant-numeric:tabular-nums}
+.trade-curve-sub{font-size:11px;color:var(--text-faint)}
+.trade-curve-totals{margin:0;display:flex;flex-direction:column;gap:6px;font-size:12px}
+.trade-curve-totals>div{display:flex;justify-content:space-between;gap:10px}
+.trade-curve-totals dt{display:flex;align-items:center;gap:6px;color:var(--text-secondary);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trade-curve-totals dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.trade-curve-totals .total{border-top:1px solid var(--border);padding-top:6px}
+.trade-curve-nav{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.trade-curve-hint{grid-column:1 / -1;font-size:11px;color:var(--text-faint)}
+.dashboard-top.single{grid-template-columns:1fr}
+.how-button{border:1px solid var(--accent);background:var(--accent-soft);color:var(--accent);font-size:10px;font-weight:600;border-radius:7px;padding:3px 7px;line-height:1.2}
+.r-formula{border-radius:12px;background:var(--surface-soft);padding:14px 16px;margin-bottom:16px}
+.r-formula strong{font-size:14px}
+.r-formula p{font-size:12px;margin-top:6px;line-height:1.6}
+.r-section{margin:14px 0 8px;font-size:12px;color:var(--text-secondary);font-weight:550}
+.r-table{width:100%;font-size:12px}
+.r-table td,.r-table th{padding:8px 10px}
+.r-table tr.total td{font-weight:650;border-top:1px solid var(--border-strong)}
+.r-note{font-size:11px;color:var(--text-faint);margin-top:8px;line-height:1.6}
+.r-warning{margin-top:12px;padding:12px 14px;border-radius:10px;background:#f5a5241a;border:1px solid #f5a52455;color:var(--text);font-size:12px;line-height:1.6}
+.r-checks{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:7px;font-size:12px}
+.r-checks li{display:flex;gap:8px;align-items:flex-start}
+.r-checks .ok svg{color:var(--green);margin-top:2px}
+.r-checks .warn svg{color:#f5a524;margin-top:2px}
+.risk-filter{color:var(--text-secondary)}
+@media (max-width:1000px){.trade-curve{grid-template-columns:1fr}.trade-curve-surface{height:240px}.trade-curve-slider{margin-left:0}}

@@ -172,9 +172,10 @@ export function closestToLimit(rows:AccountBreakdown[]){
  return rows.filter(r=>r.loss).sort((a,b)=>b.loss!.usedPct-a.loss!.usedPct||a.loss!.room-b.loss!.room)[0]??null;
 }
 
-export interface CurvePoint {label:string;date:string|null;values:Record<string,{usd:number;pct:number;r:number}>}
+export interface CurveTrade {ideaId:string;tradeId:string;symbol:string;instrumentId:string|null;direction:Trade['direction'];time:string|null;usd:number;r:number|null;executions:{accountId:string;tradeId:string;usd:number;r:number|null}[]}
+export interface CurvePoint {label:string;date:string|null;values:Record<string,{usd:number;pct:number;r:number}>;trade?:CurveTrade;index?:number}
 /** Cumulative curve in $, % and R: one series per account plus "total". */
-export function combinedCurve(trades:Trade[],accounts:TradingAccount[],countBy:CountBy,maxPoints=400):CurvePoint[]{
+export function combinedCurve(trades:Trade[],accounts:TradingAccount[],countBy:CountBy,maxPoints=1500):CurvePoint[]{
  const byId=new Map(accounts.map(a=>[a.id,a])),units=buildUnits(trades,byId,countBy),capital=new D(scopeCapital(accounts));
  const running=new Map(accounts.map(a=>[a.id,{usd:new D(0),r:new D(0)}])),total={usd:new D(0),r:new D(0)};
  const snapshot=(label:string,date:string|null):CurvePoint=>{
@@ -186,7 +187,9 @@ export function combinedCurve(trades:Trade[],accounts:TradingAccount[],countBy:C
  units.forEach((unit,index)=>{
   for(const t of unit.executions){const v=running.get(t.accountId)!;v.usd=v.usd.plus(t.pnl!);const r=executionR(t,byId.get(t.accountId)!);if(r!==null)v.r=v.r.plus(r);}
   total.usd=total.usd.plus(unit.usd);if(unit.r!==null)total.r=total.r.plus(unit.r);
-  points.push(snapshot(unit.date??`#${index+1}`,unit.date));
+  const first=unit.executions[0];
+  points.push({...snapshot(unit.date??`#${index+1}`,unit.date),index:index+1,trade:{ideaId:unit.ideaId,tradeId:first.id,symbol:first.symbol,instrumentId:first.instrumentId??null,direction:first.direction,time:unit.tradeTime,usd:unit.usd,r:unit.r,
+   executions:unit.executions.map(t=>({accountId:t.accountId,tradeId:t.id,usd:Number(t.pnl),r:executionR(t,byId.get(t.accountId)!)}))}});
  });
  if(points.length<=maxPoints)return points;
  const step=(points.length-1)/(maxPoints-1);

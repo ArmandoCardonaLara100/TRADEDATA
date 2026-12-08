@@ -3,6 +3,7 @@ import {supabaseServer} from '../supabase/server';
 import {HttpError} from './http';
 import {classify} from '../analytics/journal';
 import {calendarMonthBounds} from '../analytics/calendar';
+import {auditR,rSource} from '@/lib/analytics/r-multiple';
 import {accountBreakdown,chronological,closestToLimit,combinedCurve,ideaOutcome,inPeriod,latestIdeas,periodBounds,scopedAnalytics,suggestExecutionLinks,summarizeScope} from '../analytics/multi-account';
 import {resolveScope,type ResolvedScope} from '../scope';
 import {accountStages,stageLedger,tradesByStage,nextStages,stagePhase,tradeMoment} from '../analytics/stages';
@@ -151,7 +152,7 @@ export async function getWorkspace(userId:string,options:WorkspaceOptions={}){
  const statsAccounts=selectedStage?[{...scoped[0],initialBalance:selectedStage.startingBalance}]:scoped;
  const analytics=scopedAnalytics(trades,statsAccounts,countBy);analytics.equity=downsampleEquity(analytics.equity);
  const breakdown=scoped.map(a=>accountBreakdown(trades,a,lifetime,{stages,withdrawals,today}));
- const overview={summary:summarizeScope(trades,scoped,countBy),breakdown,closest:closestToLimit(breakdown),curve:combinedCurve(trades,scoped,countBy),latestIdeas:latestIdeas(lifetime,scoped)};
+ const overview={summary:summarizeScope(trades,scoped,countBy),breakdown,closest:closestToLimit(breakdown),curve:combinedCurve(trades,scoped,countBy),latestIdeas:latestIdeas(lifetime,scoped),rAudit:auditR(trades,scoped,countBy)};
  return {...base,analytics,overview,recent:[...lifetime].sort(chronological).slice(-6).reverse()};
 }
 /** The account page: stages, withdrawals, per-stage ledgers and templates. */
@@ -563,6 +564,8 @@ export async function listTrades(userId:string,params:URLSearchParams){
  const search=(params.get('search')||'').slice(0,200).replace(/[\\%_]/g,'\\$&').replace(/"/g,'\\"');
  const sort=['sequence','date','pnl','symbol'].includes(params.get('sort')||'')?params.get('sort')!:'sequence';
  const ascending=params.get('direction')==='asc',outcome=params.get('outcome'),from=params.get('from'),to=params.get('to');
+ // risk=estimated (uses the account default) or risk=missing (no R at all): the Overview's "Fix" links.
+ const riskFilter=['estimated','missing','unrecorded'].includes(params.get('risk')||'')?params.get('risk'):null;
  const rows:Trade[]=[];
  for(let offset=0;;offset+=1000){
   let q=db.from('trade_records').select('*').eq('user_id',userId).in('accountId',scope.accountIds);
@@ -574,7 +577,8 @@ export async function listTrades(userId:string,params:URLSearchParams){
   if(rows.length>50000)throw new HttpError(422,'Filter your export to 50,000 operations or fewer.');
  }
  const groups=new Map<string,Trade[]>();
- for(const t of rows){const key=countBy==='idea'?t.ideaId:t.id;const list=groups.get(key)||[];list.push(t);groups.set(key,list);}
+ const keep=(t:Trade)=>{if(!riskFilter)return true;if(t.pnl===null)return false;const source=rSource(t,byId.get(t.accountId)!);return riskFilter==='missing'?source==='none':riskFilter==='estimated'?source==='default':source!=='trade';};
+ for(const t of rows.filter(keep)){const key=countBy==='idea'?t.ideaId:t.id;const list=groups.get(key)||[];list.push(t);groups.set(key,list);}
  const units=[...groups.values()].map(executions=>{
   executions.sort((a,b)=>accounts.findIndex(x=>x.id===a.accountId)-accounts.findIndex(x=>x.id===b.accountId));
   const closed=executions.filter(t=>t.pnl!==null);

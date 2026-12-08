@@ -7,8 +7,9 @@ import {agendaMessages} from '@/lib/agenda-messages';
 import {notificationMessages} from '@/lib/notification-messages';
 import {friendsMessages} from '@/lib/friends-messages';
 import {tradeUpdateMessages} from '@/lib/trade-update-messages';
+import {guideMessages} from '@/lib/guide-messages';
 
-for(const [name,module] of [['multi-account',multiAccountMessages],['stages',stageMessages],['sessions',sessionMessages],['what-works',whatWorksMessages],['agenda',agendaMessages],['notifications',notificationMessages],['friends',friendsMessages],['trade-update',tradeUpdateMessages]] as const)test(`every ${name} string exists in Spanish and English`,()=>{
+for(const [name,module] of [['multi-account',multiAccountMessages],['stages',stageMessages],['sessions',sessionMessages],['what-works',whatWorksMessages],['agenda',agendaMessages],['notifications',notificationMessages],['friends',friendsMessages],['trade-update',tradeUpdateMessages],['guide',guideMessages]] as const)test(`every ${name} string exists in Spanish and English`,()=>{
  const multiAccountMessages=module as {en:Record<string,string>;es:Record<string,string>};
  const en=Object.keys(multiAccountMessages.en).sort(),es=Object.keys(multiAccountMessages.es).sort();
  expect(es).toEqual(en);
