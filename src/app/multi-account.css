@@ -1112,3 +1112,6 @@ button.text-link{background:none;border:0;padding:0;cursor:pointer;font:inherit;
 .import-sheet-list label{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
 .import-sheet-list label.on{border-color:var(--accent);background:var(--accent-soft)}
 .import-sheet-list input{accent-color:var(--accent)}
+.import-fills{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:12px 14px;cursor:pointer}
+.import-fills input{margin-top:3px;accent-color:var(--accent);width:16px;height:16px}
+.import-fills span{display:flex;flex-direction:column;gap:2px}.import-fills small{font-size:12px;color:var(--text-faint)}

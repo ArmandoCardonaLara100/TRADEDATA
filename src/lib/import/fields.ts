@@ -60,7 +60,7 @@ export function suggestMapping(headers:string[],rows:string[][],saved?:Mapping|n
  headers.forEach((h,i)=>{const t=saved?.[h]??preset?.[h]??preset?.[fold(h)];if(t&&claim(t))out[i]={header:h,target:t,status:t==='ignore'?'ignored':'matched'};});
  // 2. Exact synonyms, then partial ones.
  for(const exact of [true,false])headers.forEach((h,i)=>{
-  if(out[i].target!=='ignore'||saved?.[h]||preset?.[h])return;
+  if(out[i].target!=='ignore'||saved?.[h]||preset?.[h]||preset?.[fold(h)])return;
   const f=fold(h);
   for(const t of TARGETS){
    const hit=SYNONYMS[t].some(s=>exact?f===s:s.length>2&&(f.startsWith(`${s} `)||f.endsWith(` ${s}`)||f.includes(` ${s} `)));
@@ -68,6 +68,12 @@ export function suggestMapping(headers:string[],rows:string[][],saved?:Mapping|n
   }
  });
  // 3. Value checks.
+ // A times-only column that took the open slot, with an unmatched column of dates: swap them.
+ const openIdx=out.findIndex(o=>o.target==='openTime');
+ if(openIdx>=0&&ratio(sample(openIdx),v=>parseClock(v)!==null)>.8){
+  const dateIdx=out.findIndex((o,k)=>k!==openIdx&&o.target==='ignore'&&ratio(sample(k),v=>parseDateTime(v,'auto')!==null)>.8);
+  if(dateIdx>=0){out[dateIdx]={header:out[dateIdx].header,target:'openTime',status:'matched'};out[openIdx]={header:out[openIdx].header,target:'openClock',status:'matched'};used.add('openClock');}
+ }
  out.forEach((m,i)=>{
   const values=sample(i);
   if(['netPnl','rResult','grossPnl'].includes(m.target)&&ratio(values,looksRR)>.5){
@@ -76,6 +82,11 @@ export function suggestMapping(headers:string[],rows:string[][],saved?:Mapping|n
   // A guessed planned R:R is always shown for a check: it must never be read as the result.
   }else if(m.target==='plannedRR'&&m.status==='matched'&&!saved?.[m.header]&&!preset?.[m.header]){out[i]={...m,status:'check',reason:'planned_rr'};}
   else if(['netPnl','grossPnl','entry','exit','stop','target','size','commission','swap','rResult'].includes(m.target)&&ratio(values,v=>parseNumber(v)!==null)<.6){out[i]={...m,status:'check',reason:'not_numeric'};}
+  // A column of times only ("09:31") next to a date column is the open time of day.
+  else if((m.target==='openTime'||m.target==='ignore'&&/time|hora/.test(fold(m.header)))&&ratio(values,v=>parseClock(v)!==null)>.8&&!used.has('openClock')&&out.some((o,k)=>k!==i&&o.target==='openTime')){
+   if(m.target!=='ignore')used.delete('openTime');
+   out[i]={header:m.header,target:'openClock',status:'matched'};used.add('openClock');
+  }
   else if(m.target==='openTime'&&ratio(values,v=>parseDateTime(v,'auto')!==null)<.6){out[i]={...m,status:'check',reason:'not_dates'};}
  });
  return out;
