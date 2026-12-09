@@ -20,7 +20,8 @@ export const POST=(request:Request)=>handle(async()=>{
 export const GET=(request:Request)=>handle(async()=>{
  const user=await requireUser(),path=new URL(request.url).searchParams.get('path')||'';
  if(!/^[0-9a-f-]{36}\/answers\/[0-9a-f-]{36}\.(png|jpg|jpeg|webp|gif)$/.test(path)||!path.startsWith(`${user.id}/`))throw new HttpError(404,'Image not found.');
- const {data,error}=await (await supabaseServer()).storage.from(SESSION_EVIDENCE_BUCKET).download(path);
+ // Images can be up to 10 MB, above the app server's response limit: send a short-lived link to the file instead.
+ const {data,error}=await (await supabaseServer()).storage.from(SESSION_EVIDENCE_BUCKET).createSignedUrl(path,300);
  if(error||!data)throw new HttpError(404,'Image not found.');
- return new Response(data,{headers:{'Content-Type':data.type||'application/octet-stream','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
+ return new Response(null,{status:302,headers:{Location:data.signedUrl,'Cache-Control':'private, no-store'}});
 });

@@ -8,7 +8,8 @@
  * every other block stores its answer by block id. Sessions keep a snapshot
  * of the template they used, so editing a template never changes history.
  */
-export type FieldType='short_text'|'long_text'|'number'|'select'|'multi'|'checklist'|'rating'|'datetime'|'yes_no'|'instruments'|'image'|'link';
+/** `media` = an uploaded image or a link; `markets` = Asia / London / New York (answered in the template, not the session column). */
+export type FieldType='short_text'|'long_text'|'number'|'select'|'multi'|'checklist'|'rating'|'datetime'|'yes_no'|'instruments'|'image'|'link'|'media'|'markets';
 export type PreBuiltin='markets'|'state'|'instruments'|'notes'|'scenarios'|'screenshot';
 export type PostBuiltin='summary'|'rules_broken'|'bias_review'|'followed_plan'|'execution'|'went_well'|'to_improve'|'lesson';
 export type BlockKind='section'|'field'|PreBuiltin|PostBuiltin;
@@ -16,14 +17,16 @@ export interface Block{id:string;kind:BlockKind;label:string;help?:string;type?:
 export interface TemplateBody{name:string;pre:Block[];post:Block[]}
 export type Stage='pre'|'post';
 
-export const FIELD_TYPES:FieldType[]=['short_text','long_text','number','select','multi','checklist','rating','datetime','yes_no','instruments','image','link'];
+export const FIELD_TYPES:FieldType[]=['short_text','long_text','number','select','multi','checklist','rating','datetime','yes_no','instruments','image','link','media','markets'];
 export const PRE_BUILTINS:PreBuiltin[]=['markets','state','instruments','notes','scenarios','screenshot'];
 export const POST_BUILTINS:PostBuiltin[]=['summary','rules_broken','bias_review','followed_plan','execution','went_well','to_improve','lesson'];
 /** Built-ins filled automatically from trades and rules. */
 export const AUTO_BLOCKS:BlockKind[]=['summary','rules_broken'];
 /** Answers of these built-ins live in session columns, not in the answers map. */
 export const COLUMN_BLOCKS:BlockKind[]=['markets','state','instruments','notes','scenarios','screenshot','followed_plan','went_well','to_improve','lesson','execution'];
-export const LIMITS={blocks:40,options:12,label:120,help:300,optionLength:60,name:60};
+export const LIMITS={blocks:40,options:12,label:120,help:300,optionLength:60,name:60,
+ /** The simplified builder: shorter instructions, 12 checklist items, 2–8 choices. */
+ instruction:200,checklistItems:12,choiceMin:2,choiceMax:8};
 
 let counter=0;
 export const newBlockId=()=>`b${Date.now().toString(36)}${(counter++).toString(36)}${Math.random().toString(36).slice(2,6)}`;
@@ -52,7 +55,8 @@ export const TEMPLATE_TEXTS={
   executionReview:'Execution review',followedPlan:'Did you follow your plan?',rulesBroken:'Rules broken',impulsive:'Any impulsive trades?',rateExecution:'Rate your execution',
   performance:'Performance',summary:'Session summary',biasReview:'Was your bias right?',psychReview:'Psychological review',emotion:'Dominant emotion',emotions:['Calm','Confidence','Anxiety','Fear','Euphoria','Frustration'],
   psychMistakes:'Psychological mistakes',lessons:'Lessons learned',wentWell:'What did you do well?',toImprove:'What will you improve?',lesson:'Lesson for tomorrow',revenge:'Did you trade for revenge?',
-  respectedStop:'Did you respect your stop?',weekReview:'How was the week?'},
+  respectedStop:'Did you respect your stop?',weekReview:'How was the week?',
+  notTradeToday:'What would make you not trade today?',htfBias:'Higher-timeframe bias (H4 / D1)',scenarioPlayed:'Did your scenario play out?',revengeTrade:'Did you revenge trade?'},
  es:{markets:'¿Qué sesión vas a operar?',state:'¿Cómo llegas hoy?',instruments:'Instrumentos que vas a vigilar y tu bias',notes:'Notas del premarket',scenarios:'Escenarios',screenshot:'Captura del gráfico',
   marketOverview:'Panorama del mercado',bias:'Bias del día',keyLevels:'Niveles clave',plan:'Plan de trading',risk:'Gestión del riesgo',personal:'Notas personales',calendar:'Agenda económica',
   htf:'Análisis de temporalidad mayor',structure:'Estructura del mercado',sr:'Soportes y resistencias',liquidity:'¿Dónde está la liquidez?',entries:'Escenarios de entrada',invalidation:'Niveles de invalidación',
@@ -62,7 +66,8 @@ export const TEMPLATE_TEXTS={
   executionReview:'Revisión de la ejecución',followedPlan:'¿Seguiste tu plan?',rulesBroken:'Reglas rotas',impulsive:'¿Hubo operaciones impulsivas?',rateExecution:'Califica tu ejecución',
   performance:'Rendimiento',summary:'Resumen de la sesión',biasReview:'¿Acertó tu bias?',psychReview:'Revisión psicológica',emotion:'Emoción dominante',emotions:['Calma','Confianza','Ansiedad','Miedo','Euforia','Frustración'],
   psychMistakes:'Errores psicológicos',lessons:'Lecciones aprendidas',wentWell:'¿Qué hiciste bien?',toImprove:'¿Qué vas a mejorar?',lesson:'Lección para mañana',revenge:'¿Operaste por revancha?',
-  respectedStop:'¿Respetaste tu stop?',weekReview:'¿Cómo fue la semana?'},
+  respectedStop:'¿Respetaste tu stop?',weekReview:'¿Cómo fue la semana?',
+  notTradeToday:'¿Qué haría que no operes hoy?',htfBias:'Bias de temporalidad mayor (H4 / D1)',scenarioPlayed:'¿Se dio tu escenario?',revengeTrade:'¿Hiciste trading de revancha?'},
 } as const;
 const T=TEMPLATE_TEXTS;
 
@@ -119,6 +124,12 @@ export function suggestTemplate(style:'scalping'|'intraday'|'swing',analysis:'pr
 export const builtinLabel=(kind:BlockKind,lang:Lang)=>{const L=T[lang];return ({markets:L.markets,state:L.state,instruments:L.instruments,notes:L.notes,scenarios:L.scenarios,screenshot:L.screenshot,
  summary:L.summary,rules_broken:L.rulesBroken,bias_review:L.biasReview,followed_plan:L.followedPlan,execution:L.rateExecution,went_well:L.wentWell,to_improve:L.toImprove,lesson:L.lesson} as Record<string,string>)[kind]??'';};
 
+/** Post-market blocks with the automatic ones first: trades and result, then broken rules (added when the format lacks them; display only). */
+export function withAutoTop(post:Block[],lang:Lang):Block[]{
+ const top=(['summary','rules_broken'] as const).filter(k=>!post.some(x=>x.kind===k)).map(k=>({id:`auto-${k}`,kind:k,label:builtinLabel(k,lang)}) as Block);
+ return [...top,...post];
+}
+
 /** Template used to display sessions saved before templates existed. */
 export function legacyTemplate(lang:Lang):TemplateBody{
  const L=T[lang];
@@ -126,20 +137,23 @@ export function legacyTemplate(lang:Lang):TemplateBody{
   post:withIds('legacy-post-',[b('summary',L.summary),b('followed_plan',L.followedPlan),b('went_well',L.wentWell),b('to_improve',L.toImprove),b('lesson',L.lesson)])};
 }
 
-/** Suggested questions for the editor sidebar. */
+/** Five suggested questions per part, added with one click in the builder. */
 export function suggestions(stage:Stage,lang:Lang):Block[]{
  const L=T[lang];
- return stage==='pre'?[f('long_text',L.whatMustHappen),f('short_text',L.newsToAvoid),f('select',L.htf+' (H4 / D1)',{options:lang==='es'?['Alcista','Bajista','Rango']:['Bullish','Bearish','Range']}),f('rating',L.sleep),f('long_text',L.liquidity),f('long_text',L.whatStopsMe)]
-  :[f('yes_no',L.scenarioHit),f('yes_no',L.revenge),f('yes_no',L.respectedStop),b('bias_review',L.biasReview),f('image',lang==='es'?'Captura del cierre':'Closing screenshot')];
+ return stage==='pre'?[f('long_text',L.whatMustHappen),f('long_text',L.notTradeToday),f('short_text',L.htfBias),f('rating',L.sleep),f('short_text',L.newsToAvoid)]
+  :[f('yes_no',L.scenarioPlayed),f('yes_no',L.revengeTrade),f('yes_no',L.respectedStop),b('went_well',L.wentWell),b('to_improve',L.toImprove)];
 }
 
-export type AnswerValue=string|number|boolean|string[]|{instrumentId:string;symbol:string;bias:string;levels:string}[]|Record<string,string>|null;
+export type InstrumentAnswer={instrumentId:string;symbol:string;bias:string|null;levels:string;note?:string;imagePath?:string|null};
+export type AnswerValue=string|number|boolean|string[]|InstrumentAnswer[]|Record<string,string>|null;
 export type Answers=Record<string,AnswerValue>;
 
 /** Required blocks still unanswered (auto blocks never block). */
 export function missingRequired(blocks:Block[],answers:Answers,columns:Record<string,unknown>):Block[]{
  const empty=(v:unknown)=>v===null||v===undefined||v===''||(Array.isArray(v)&&v.length===0)||(typeof v==='object'&&!Array.isArray(v)&&v!==null&&Object.keys(v).length===0);
  return blocks.filter(x=>x.required&&x.kind!=='section'&&!AUTO_BLOCKS.includes(x.kind)).filter(x=>{
+  // Instruments count only once at least one of them has a bias.
+  if(x.kind==='instruments'||x.type==='instruments'){const list=(x.kind==='instruments'?columns.instruments:answers[x.id]) as {bias?:string|null}[]|undefined;return !Array.isArray(list)||!list.some(i=>i.bias);}
   if(x.kind==='state'){const st=columns.state as {rest?:number|null;focus?:number|null;emotional?:number|null}|undefined;return !st||[st.rest,st.focus,st.emotional].some(v=>v===null||v===undefined);}
   return empty(COLUMN_BLOCKS.includes(x.kind)?columns[x.kind]:answers[x.id]);
  });

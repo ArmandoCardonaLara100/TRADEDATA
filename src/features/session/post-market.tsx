@@ -7,7 +7,7 @@ import {ArrowLeft,Check} from 'lucide-react';
 import {Button,ErrorMessage} from '@/components/ui';
 import {api,message} from '@/lib/client';
 import {useLanguage} from '@/lib/i18n';
-import {legacyTemplate,missingRequired,type AnswerValue,type Answers} from '@/lib/session-templates';
+import {legacyTemplate,missingRequired,withAutoTop,type AnswerValue,type Answers} from '@/lib/session-templates';
 import type {Trade,TradingSession} from '@/types/trading';
 import {useWorkspace} from '@/features/workspace/context';
 import {fill} from '@/features/workspace/account-scope';
@@ -34,7 +34,7 @@ export function PostMarket({id}:{id:string}){
   return ()=>clearTimeout(timer);},[answers,columns]);// eslint-disable-line react-hooks/exhaustive-deps
  if(error)return <ErrorMessage error={error}/>;
  if(!detail)return <p className="table-status" role="status">{t('common.loading')}</p>;
- const s=detail.session,blocks=(s.template??legacyTemplate(lang)).post;
+ const s=detail.session,blocks=withAutoTop((s.template??legacyTemplate(lang)).post,lang);
  const missing=missingRequired(blocks,answers,columns as Record<string,unknown>);
  async function complete(){setBusy(true);setError('');try{await api(`/api/sessions/${id}`,{method:'PATCH',body:JSON.stringify({...payload(),postCompleted:true})});notify(t('templates.postSaved'));router.push(`/sessions?open=${id}`);}catch(e){setError(message(e));}finally{setBusy(false);}}
  if(!s.endedAt)return <><Link href="/session" className="text-link back-link"><ArrowLeft size={14}/>{t('templates.backToSession')}</Link><p className="info-note">{t('templates.closeFirst')}</p></>;

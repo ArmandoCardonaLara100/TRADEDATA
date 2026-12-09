@@ -14,7 +14,7 @@ import {addDays,currenciesFor,localParts,newsHistory,newsWindowHits,nextHighImpa
 import {ensureCalendar,readEvents} from './economic-calendar';
 import {buildUnits} from '../analytics/multi-account';
 import {accountSchema,accountIdentitySchema,accountGroupSchema,stageSchema,withdrawalSchema,ideaLevelsSchema,sessionStartSchema,sessionCloseSchema,sessionUpdateSchema,templateSchema,answersSchema,sessionRulesSchema,instrumentSpecSchema,tradeSchema,tradeIdeaSchema,scenarioSchema,reviewSubmissionSchema,reviewModerationSchema} from '../validation/schemas';
-import type {AccountGroup,AccountRule,AccountStage,AccountType,AppNotification,CountBy,FirmTemplate,InstrumentSpec,Market,NotificationKind,NotificationPreference,NotificationType,TradingSession,SessionSummary,Withdrawal,DrawdownType,Period,SavedInstrument,SavedStrategy,Trade,TradingAccount,Units} from '@/types/trading';
+import type {AccountGroup,Bias,AccountRule,AccountStage,AccountType,AppNotification,CountBy,FirmTemplate,InstrumentSpec,Market,NotificationKind,NotificationPreference,NotificationType,TradingSession,SessionSummary,Withdrawal,DrawdownType,Period,SavedInstrument,SavedStrategy,Trade,TradingAccount,Units} from '@/types/trading';
 import type {Json} from '../supabase/types';
 import type {parseWorkbook} from '../import/workbook';
 import type {ReviewSubmission,ReviewWorkspace,ReviewStatus} from '@/types/reviews';
@@ -223,7 +223,7 @@ function sessionDto(raw:Record<string,unknown>,instruments:Record<string,unknown
   template:(raw.template as TradingSession['template'])??null,preAnswers:(raw.pre_answers as Answers)??{},postAnswers:(raw.post_answers as Answers)??{},lesson:String(raw.lesson??''),
   executionRating:(raw.execution_rating as number)??null,postCompletedAt:(raw.post_completed_at as string)??null,
   status:raw.post_completed_at?'postmarket_completed':raw.ended_at?'session_completed':'premarket_completed',
-  instruments:instruments.filter(i=>i.session_id===raw.id).sort((a,b)=>Number(a.sort_order)-Number(b.sort_order)).map(i=>({symbol:String(i.symbol),instrumentId:(i.instrument_id as string)??null,bias:i.bias as TradingSession['instruments'][number]['bias'],levels:String(i.levels??'')})),
+  instruments:instruments.filter(i=>i.session_id===raw.id).sort((a,b)=>Number(a.sort_order)-Number(b.sort_order)).map(i=>({symbol:String(i.symbol),instrumentId:(i.instrument_id as string)??null,bias:i.bias as Bias,levels:String(i.levels??''),note:String(i.note??''),imagePath:String(i.image_path??'')||null})),
   accounts:accounts.filter(a=>a.session_id===raw.id).map(a=>({accountId:String(a.account_id),riskPct:(a.risk_pct as string)??null}))};
 }
 async function loadSessionTrades(db:Db,userId:string,sessionIds:string[]){

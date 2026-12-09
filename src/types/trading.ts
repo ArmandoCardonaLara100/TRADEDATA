@@ -68,7 +68,10 @@ export interface SimulationResult {
 export interface BankrollInput { accountSize: number; accounts: number; accountCost: number; withdrawals: number; withdrawalAmount: number; passRate: number; }
 export type Market='asia'|'london'|'new_york';
 export type Bias='bullish'|'neutral'|'bearish';
-export interface SessionInstrument {symbol:string;bias:Bias;levels:string;instrumentId?:string|null}
+/** A watched instrument. `levels` is the legacy key-levels text; new cards use `note` and `imagePath` (chart photo). */
+export interface SessionInstrument {symbol:string;bias:Bias;levels:string;instrumentId?:string|null;note?:string;imagePath?:string|null}
+/** While filling the premarket, an instrument may not have a bias yet. */
+export type DraftInstrument=Omit<SessionInstrument,'bias'>&{bias:Bias|null};
 export interface TradingSession {
  id:string;startedAt:string;endedAt:string|null;localDate:string;markets:Market[];
  rest:number|null;focus:number|null;emotional:number|null;intention:string;rules:unknown;notes:string;
