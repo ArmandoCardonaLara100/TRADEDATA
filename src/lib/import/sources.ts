@@ -18,13 +18,19 @@ const EXCEL_STEPS={
 };
 const EXCEL_IMPORTS={en:'Every row of the chosen sheets becomes a trade. Dates and times from Excel are read as they appear, notes go to the trade’s notes, and R is recalculated with your stop loss or your default risk.',
  es:'Cada fila de las hojas elegidas se convierte en una operación. Las fechas y horas de Excel se leen tal como aparecen, las notas van a las notas de la operación y el R se recalcula con tu stop loss o tu riesgo por defecto.'};
+const SHEETS_STEPS={
+ en:['Open your trading journal in Google Sheets.','Choose File → Download → Microsoft Excel (.xlsx). This downloads every tab; you choose the tabs with your trades in the next step.','Or choose File → Download → Comma-separated values (.csv) to download only the tab you have open.','Upload the file here. Formulas are not run: the values Google saved in the file are used. Nothing is saved until you confirm.'],
+ es:['Abre tu diario de trading en Google Sheets.','Elige Archivo → Descargar → Microsoft Excel (.xlsx). Así se descargan todas las pestañas; en el siguiente paso eliges las que tienen tus operaciones.','O elige Archivo → Descargar → Valores separados por comas (.csv) para descargar solo la pestaña que tienes abierta.','Sube el archivo aquí. Las fórmulas no se ejecutan: se usan los valores que Google guardó en el archivo. No se guarda nada hasta que confirmes.'],
+};
+const SHEETS_IMPORTS={en:'Every row of the chosen tabs becomes a trade. Dates and times are read as they appear in your sheet, notes go to the trade’s notes, and R is recalculated with your stop loss or your default risk.',
+ es:'Cada fila de las pestañas elegidas se convierte en una operación. Las fechas y horas se leen tal como aparecen en tu hoja, las notas van a las notas de la operación y el R se recalcula con tu stop loss o tu riesgo por defecto.'};
 const CSV_IMPORTS={en:'Every row becomes a trade. Notes go to the trade’s notes, links to screenshots become its screenshot links, and R is recalculated with your stop loss or your default risk.',
  es:'Cada fila se convierte en una operación. Las notas van a las notas de la operación, los enlaces a capturas quedan como sus enlaces y el R se recalcula con tu stop loss o tu riesgo por defecto.'};
 
 export const SOURCES:ImportSource[]=[
  {key:'notion',group:'sheets',badge:'N',name:'Notion',accept:'.zip,.csv',extensions:['zip','csv'],enabled:false},
  {key:'excel',group:'sheets',badge:'XL',name:'Excel',accept:'.xlsx,.xls,.csv',extensions:['xlsx','xls','csv'],enabled:true,steps:EXCEL_STEPS,imports:EXCEL_IMPORTS},
- {key:'google_sheets',group:'sheets',badge:'GS',name:'Google Sheets',accept:'.xlsx,.csv',extensions:['xlsx','csv'],enabled:false},
+ {key:'google_sheets',group:'sheets',badge:'GS',name:'Google Sheets',accept:'.xlsx,.csv',extensions:['xlsx','csv'],enabled:true,steps:SHEETS_STEPS,imports:SHEETS_IMPORTS},
  {key:'csv',group:'sheets',badge:'CSV',name:'',accept:'.csv,.txt',extensions:['csv','txt'],enabled:true,steps:CSV_STEPS,imports:CSV_IMPORTS},
  {key:'pdf',group:'sheets',badge:'PDF',name:'PDF',accept:'.pdf',extensions:['pdf'],enabled:false,beta:true},
  {key:'metatrader',group:'sheets',badge:'MT',name:'MetaTrader 4 / 5',accept:'.xlsx,.xml,.html,.htm',extensions:['xlsx','xml','html','htm'],enabled:false},
