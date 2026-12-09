@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import {readCsv,ImportFileError,MAX_COLUMNS} from '../import/csv';
 import {readXlsx,combineSheets} from '../import/xlsx';
 import {readNotion} from '../import/notion';
+import {readPdf} from '../import/pdf';
 import {readMetaTrader,symbolCandidates,MT_HEADERS} from '../import/metatrader';
 import {PRESETS} from '../import/presets';
 import {groupFills,FILL_HEADERS,FILL_MAPPING} from '../import/fills';
@@ -978,7 +979,7 @@ type ImportConfig={mapping:Mapping;accountId:string;fromZone:string;toZone:strin
 const importConfigSchema=z.object({
  mapping:z.record(z.string().max(120),z.enum([...TARGETS,'ignore'])).refine(m=>Object.keys(m).length<=MAX_COLUMNS,'Too many columns.'),
  accountId:z.uuid(),fromZone:z.string().max(64).refine(validTimeZone,'Choose a valid time zone.'),toZone:z.string().max(64).refine(validTimeZone,'Choose a valid time zone.'),
- dateOrder:z.enum(['auto','mdy','dmy']),groupFills:z.boolean().default(false),aliases:z.record(z.string().max(30),z.string().regex(/^[a-z0-9]{1,12}$/)).default({}),
+ dateOrder:z.enum(['auto','mdy','dmy']),groupFills:z.boolean().default(false),pdfChecked:z.boolean().default(false),aliases:z.record(z.string().max(30),z.string().regex(/^[a-z0-9]{1,12}$/)).default({}),
 });
 const sha256=(s:string)=>createHash('sha256').update(s).digest('hex');
 
@@ -1048,9 +1049,13 @@ export async function parseImportJob(userId:string,id:string,raw:unknown={}){
  if(bytes.length>MAX_UPLOAD_BYTES)throw new HttpError(413,'Files can be up to 50 MB.');
  if(sha256Bytes(bytes)!==job.file_sha256)throw new HttpError(422,'The uploaded file does not match. Upload it again.');
  let table:{headers:string[];rows:string[][]},sheetList:{name:string;rows:number}[]=[],selected:string[]=[];
+ let pdf:{pages:number;textPages:number;scannedPages:number}|null=null;
  let notion:ReturnType<typeof readNotion>|null=null,metatrader:{kind:string;account:string;skipped:number}|null=null;
  try{
-  if(job.source==='metatrader'){
+  if(ext==='pdf'){
+   // PDF (BETA): the table rebuilt from text positions; every row must be checked.
+   const t=await readPdf(bytes);pdf={pages:t.pages,textPages:t.textPages,scannedPages:t.scannedPages};table={headers:t.headers,rows:t.rows};
+  }else if(job.source==='metatrader'){
    // A MetaTrader report (HTML, Open XML or XML): its closed positions in fixed columns.
    const mt=readMetaTrader(bytes,ext);metatrader={kind:mt.kind,account:mt.account,skipped:mt.skipped};
    if(!mt.rows.length)throw new ImportFileError('empty','This report has no closed positions in the chosen period.');
@@ -1090,14 +1095,16 @@ export async function parseImportJob(userId:string,id:string,raw:unknown={}){
  }
  const signature=sha256(headerKey(table.headers));
  const saved=await db.from('import_mappings').select('mapping').eq('user_id',userId).eq('source',job.source).eq('header_signature',signature).maybeSingle();check(saved.error);
- const columns=suggestMapping(table.headers,table.rows,(saved.data?.mapping as Mapping|undefined)??null,PRESETS[job.source as keyof typeof PRESETS]);
+ const suggested=suggestMapping(table.headers,table.rows,(saved.data?.mapping as Mapping|undefined)??null,PRESETS[job.source as keyof typeof PRESETS]);
+ // Columns read from a PDF are always shown for a check.
+ const columns=pdf?suggested.map(c=>c.target==='ignore'?c:{...c,status:'check' as const,reason:'from_pdf' as const}):suggested;
  const dateCol=columns.findIndex(c=>c.target==='openTime');
  const order=dateCol>=0?detectDateOrder(table.rows.slice(0,500).map(r=>r[dateCol])):{order:'mdy' as const,certain:true};
  const samples=table.headers.map((_,i)=>[...new Set(table.rows.map(r=>r[i]).filter(Boolean))].slice(0,3).map(v=>v.slice(0,60)));
  const notionStats=notion?{pagesWithNotes:notion.pagesWithNotes,images:images.reduce((n,l)=>n+l.filter(Boolean).length,0),imageRows:images.filter(l=>l.some(Boolean)).length,skippedImages:notion.skippedImages,pagesFound:notion.pagesFound}:null;
- const stats={rows:table.rows.length,columns:table.headers.length,headers:table.headers,sheets:sheetList,selectedSheets:selected,notion:notionStats,metatrader,remembered:Boolean(saved.data),dateOrder:order};
+ const stats={rows:table.rows.length,columns:table.headers.length,headers:table.headers,sheets:sheetList,selectedSheets:selected,notion:notionStats,metatrader,pdf,remembered:Boolean(saved.data),dateOrder:order};
  check((await db.from('import_jobs').update({status:'mapping',stats}).eq('id',id)).error);
- return {job:{id,source:job.source,fileName:job.file_name,rows:table.rows.length,columns:table.headers.length},notion:notionStats,metatrader,sheets:sheetList,selectedSheets:selected,columns,samples,remembered:Boolean(saved.data),dateOrder:order,accounts:await importAccountsFor(db,userId)};
+ return {job:{id,source:job.source,fileName:job.file_name,rows:table.rows.length,columns:table.headers.length},notion:notionStats,metatrader,pdf,preview:pdf?table.rows.slice(0,5):null,sheets:sheetList,selectedSheets:selected,columns,samples,remembered:Boolean(saved.data),dateOrder:order,accounts:await importAccountsFor(db,userId)};
 }
 
 /** Step 2b: each distinct instrument in the chosen column, and how it is read. */
@@ -1116,6 +1123,8 @@ export async function reviewImportJob(userId:string,id:string,raw:unknown){
  if(!['mapping','ready'].includes(job.status))throw new HttpError(409,'This import cannot be reviewed now.');
  const accounts=await importAccountsFor(db,userId);
  if(!accounts.some(a=>a.id===cfg.accountId))throw new HttpError(404,'Trading account not found.');
+ // Rows read from a PDF are never imported without the trader confirming them.
+ if((job.stats as {pdf?:unknown}).pdf&&!cfg.pdfChecked)throw new HttpError(422,'Confirm that you checked the rows read from the PDF.');
  const missing=REQUIRED.filter(t=>!Object.values(cfg.mapping).includes(t));
  if(missing.length)throw new HttpError(422,'Match the required columns: date, instrument and direction.');
  // The trader's own instrument names are remembered for next time.
@@ -1141,6 +1150,7 @@ export async function reviewImportJob(userId:string,id:string,raw:unknown){
   const group=grouped.get(r.row_index);
   const m=group?mapRow([...FILL_HEADERS],group.cells,{...options,mapping:FILL_MAPPING}):mapRow(headers,r.raw.c,options,r.raw.fix??{});
   m.mapped.preview.shots+=Math.min(r.raw.images?.length??0,4-Math.min(4,m.mapped.preview.shots));
+  if((job.stats as {pdf?:unknown}).pdf)m.issues.push('from_pdf');
   // A row the trader chose to leave out stays out.
   if(r.raw.skip){out.push({job_id:id,row_index:r.row_index,user_id:userId,raw:r.raw,mapped:m.mapped,issues:m.issues,status:'skipped',trade_id:null});continue;}
   if(m.status==='ready'){

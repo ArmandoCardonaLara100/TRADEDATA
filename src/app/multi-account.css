@@ -1117,3 +1117,7 @@ button.text-link{background:none;border:0;padding:0;cursor:pointer;font:inherit;
 .import-fills span{display:flex;flex-direction:column;gap:2px}.import-fills small{font-size:12px;color:var(--text-faint)}
 .import-zone-note{border:1px solid #d79a2b;border-radius:12px;background:var(--surface);padding:12px 14px}
 .import-zone-note p{margin:4px 0 0;font-size:12.5px}
+.import-pdf{display:flex;flex-direction:column;gap:10px;border:1px solid #d79a2b;border-radius:12px;background:var(--surface);padding:12px 14px}
+.import-pdf p{margin:4px 0 0;font-size:12.5px}
+.import-pdf .import-pill{margin-left:6px}
+.import-preview td .import-pill{margin-left:6px}

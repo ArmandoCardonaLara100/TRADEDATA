@@ -54,19 +54,23 @@ const METATRADER=J(['In MetaTrader, open the History tab (Toolbox in MT5, Termin
  ['En MetaTrader, abre la pestaña Historial (Caja de herramientas en MT5, Terminal → Historial de cuenta en MT4) y elige el periodo (Todo el historial o un rango personalizado).','MT5: muestra Posiciones, haz clic derecho y elige Informe; guárdalo como HTML u Open XML (Excel). MT4: clic derecho y elige Guardar como informe detallado.','Sube el informe aquí. Solo se importan las posiciones cerradas; depósitos, créditos y órdenes canceladas quedan fuera.','En el siguiente paso, confirma la zona horaria del servidor de tu bróker: los informes de MetaTrader usan la hora del servidor, no la tuya.']);
 const MT_IMPORTS={en:'Every closed position becomes a trade with its ticket in the notes. Profit, commission and swap give the net result, and R is recalculated from the stop loss or your default risk.',
  es:'Cada posición cerrada se convierte en una operación con su ticket en las notas. El beneficio, la comisión y el swap dan el resultado neto, y el R se recalcula con el stop loss o tu riesgo por defecto.'};
+const PDF_STEPS=J(['Download the report or statement as PDF from your broker, prop firm or journal.','It must be a PDF with real text (you can select the words). Scanned pages can’t be read yet.','Upload the PDF here. Each row read from it is marked for you to check before importing.','If the table isn’t read well, export the same report as CSV or Excel instead.'],
+ ['Descarga el informe o estado de cuenta en PDF de tu bróker, prop firm o diario.','Debe ser un PDF con texto real (puedes seleccionar las palabras). Las páginas escaneadas aún no se pueden leer.','Sube el PDF aquí. Cada fila leída se marca para que la revises antes de importar.','Si la tabla no se lee bien, exporta el mismo informe como CSV o Excel.']);
+const PDF_IMPORTS={en:'BETA: the table of trades is rebuilt from where each word sits on the page. Every row is marked for you to check, and you confirm before importing.',
+ es:'BETA: la tabla de operaciones se reconstruye según dónde está cada palabra en la página. Cada fila se marca para que la revises y confirmas antes de importar.'};
 export const SOURCES:ImportSource[]=[
  {key:'notion',group:'sheets',badge:'N',name:'Notion',accept:'.zip,.csv',extensions:['zip','csv'],enabled:true,steps:NOTION_STEPS,imports:NOTION_IMPORTS},
  {key:'excel',group:'sheets',badge:'XL',name:'Excel',accept:'.xlsx,.xls,.csv',extensions:['xlsx','xls','csv'],enabled:true,steps:EXCEL_STEPS,imports:EXCEL_IMPORTS},
  {key:'google_sheets',group:'sheets',badge:'GS',name:'Google Sheets',accept:'.xlsx,.csv',extensions:['xlsx','csv'],enabled:true,steps:SHEETS_STEPS,imports:SHEETS_IMPORTS},
  {key:'csv',group:'sheets',badge:'CSV',name:'',accept:'.csv,.txt',extensions:['csv','txt'],enabled:true,steps:CSV_STEPS,imports:CSV_IMPORTS},
- {key:'pdf',group:'sheets',badge:'PDF',name:'PDF',accept:'.pdf',extensions:['pdf'],enabled:false,beta:true},
+ {key:'pdf',group:'sheets',badge:'PDF',name:'PDF',accept:'.pdf',extensions:['pdf'],enabled:true,beta:true,steps:PDF_STEPS,imports:PDF_IMPORTS},
  {key:'metatrader',group:'sheets',badge:'MT',name:'MetaTrader 4 / 5',accept:'.htm,.html,.xlsx,.xml',extensions:['xlsx','xml','html','htm'],enabled:true,steps:METATRADER,imports:MT_IMPORTS},
  {key:'tradersync',group:'journals',badge:'TS',name:'TraderSync',accept:'.csv',extensions:['csv'],enabled:true,steps:TRADERSYNC,imports:FILLS_IMPORTS},
  {key:'tradervue',group:'journals',badge:'TV',name:'Tradervue',accept:'.csv',extensions:['csv'],enabled:true,steps:TRADERVUE,imports:JOURNAL_IMPORTS},
  {key:'tradezella',group:'journals',badge:'TZ',name:'TradeZella',accept:'.csv',extensions:['csv'],enabled:true,steps:TRADEZELLA,imports:JOURNAL_IMPORTS},
  {key:'edgewonk',group:'journals',badge:'EW',name:'Edgewonk',accept:'.xlsx',extensions:['xlsx'],enabled:true,steps:EDGEWONK,imports:JOURNAL_IMPORTS},
  {key:'tradesviz',group:'journals',badge:'TZV',name:'TradesViz',accept:'.csv',extensions:['csv'],enabled:true,steps:TRADESVIZ,imports:FILLS_IMPORTS},
- {key:'other',group:'journals',badge:'+',name:'',accept:'.csv,.xlsx',extensions:['csv','xlsx'],enabled:true,steps:OTHER,imports:FILLS_IMPORTS},
+ {key:'other',group:'journals',badge:'+',name:'',accept:'.csv,.xlsx,.pdf',extensions:['csv','xlsx','pdf'],enabled:true,steps:OTHER,imports:FILLS_IMPORTS},
 ];
 export const sourceByKey=(key:string)=>SOURCES.find(s=>s.key===key)??null;
 export const MAX_UPLOAD_BYTES=50*1024*1024;
