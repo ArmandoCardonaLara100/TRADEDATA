@@ -18,7 +18,7 @@ import {looksLikeFills} from '@/lib/import/fills';
 import {FILL_SOURCES} from '@/lib/import/presets';
 
 type Account={id:string;name:string;initialBalance:string;defaultRiskPercent:string|null;currency:string};
-type Analysis={job:{id:string;source:string;fileName:string;rows:number;columns:number};sheets:{name:string;rows:number}[];selectedSheets:string[];notion?:{pagesWithNotes:number;images:number;imageRows:number;skippedImages:number;pagesFound:number}|null;columns:ColumnMatch[];samples:string[][];remembered:boolean;dateOrder:{order:'mdy'|'dmy';certain:boolean};accounts:Account[]};
+type Analysis={job:{id:string;source:string;fileName:string;rows:number;columns:number};sheets:{name:string;rows:number}[];selectedSheets:string[];metatrader?:{kind:string;account:string;skipped:number}|null;notion?:{pagesWithNotes:number;images:number;imageRows:number;skippedImages:number;pagesFound:number}|null;columns:ColumnMatch[];samples:string[][];remembered:boolean;dateOrder:{order:'mdy'|'dmy';certain:boolean};accounts:Account[]};
 type Symbol={raw:string;rows:number;instrumentId:string|null;symbol:string|null};
 type Summary={groupedFills?:number;groupedTrades?:number;ready:number;needsFix:number;duplicates:number;noStop:number;estimated:number;notes:number;shots:number;netUsd:number;netR:number|null;from:string|null;to:string|null};
 type Preview={date:string|null;time:string|null;symbol:string;rawSymbol:string;side:'long'|'short'|null;entry:number|null;pnl:number|null;r:number|null;rEstimated:boolean;notes:string;shots:number};
@@ -72,6 +72,8 @@ export function ImportWizard(){
    setBusy('parse');
    const a=await api<Analysis>(`/api/imports/${id}/parse`,{method:'POST'});
    setAnalysis(a);setColumns(a.columns);setDateOrder(a.dateOrder.order);setSheetPick(a.selectedSheets||[]);
+   // MetaTrader times are the broker's server time: most brokers use GMT+2 / GMT+3 (Eastern European time).
+   if(a.metatrader)setFromZone('Europe/Athens');
    setAccountId(a.accounts.some(x=>x.id===account?.id)?account!.id:a.accounts[0]?.id??'');
    setStep(2);
   }catch(e){setError(message(e));}finally{setBusy('');}
@@ -163,9 +165,10 @@ export function ImportWizard(){
 
   {step===2&&analysis&&<div className="import-step2">
    <div className="import-file"><span className={`import-badge b-${analysis.job.source}`}>{sourceByKey(analysis.job.source)?.badge}</span>
-    <div><strong>{analysis.job.fileName}</strong><small>{fill(t('jimport.fileMeta'),{source:sourceName(analysis.job.source as SourceKey),rows:analysis.job.rows.toLocaleString(),columns:analysis.job.columns})}{analysis.notion&&analysis.notion.pagesFound>0&&` · ${fill(t('jimport.notionMeta'),{pages:analysis.notion.pagesWithNotes,images:analysis.notion.images})}`}</small></div>
+    <div><strong>{analysis.job.fileName}</strong><small>{fill(t('jimport.fileMeta'),{source:sourceName(analysis.job.source as SourceKey),rows:analysis.job.rows.toLocaleString(),columns:analysis.job.columns})}{analysis.metatrader&&` · ${fill(t('jimport.mtMeta'),{kind:analysis.metatrader.kind.toUpperCase(),account:analysis.metatrader.account||'—'})}`}{analysis.notion&&analysis.notion.pagesFound>0&&` · ${fill(t('jimport.notionMeta'),{pages:analysis.notion.pagesWithNotes,images:analysis.notion.images})}`}</small></div>
     <label className="import-into"><span>{t('jimport.into')}</span><select value={accountId} onChange={e=>setAccountId(e.target.value)}>{analysis.accounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label></div>
    {analysis.notion&&analysis.job.fileName.toLowerCase().endsWith('.zip')&&analysis.notion.pagesFound===0&&<p className="info-note">{t('jimport.notionNoPages')}</p>}
+   {analysis.metatrader&&analysis.metatrader.skipped>0&&<p className="info-note">{n('jimport.mtSkipped',analysis.metatrader.skipped)}</p>}
    {analysis.notion&&analysis.notion.skippedImages>0&&<p className="info-note">{fill(t('jimport.notionSkipped'),{count:analysis.notion.skippedImages})}</p>}
    {analysis.sheets?.length>1&&<div className="import-sheets"><div><strong>{t('jimport.sheets')}</strong><p className="muted">{t('jimport.sheetsHint')}</p></div>
     <div className="import-sheet-list">{analysis.sheets.map(sh=><label key={sh.name} className={`soft-chip ${sheetPick.includes(sh.name)?'on':''}`}><input type="checkbox" checked={sheetPick.includes(sh.name)} onChange={()=>setSheetPick(p=>p.includes(sh.name)?p.filter(x=>x!==sh.name):[...p,sh.name])}/>{sh.name} · {n('jimport.sheetRows',sh.rows)}</label>)}</div>
@@ -182,6 +185,7 @@ export function ImportWizard(){
      <td className="import-sample"><span>{analysis.samples[i].join(' · ')||'—'}</span>{c.status==='check'&&c.reason&&<small>{t(`jimport.reason.${c.reason}` as MessageKey)}</small>}</td>
      <td><span className={`import-pill ${c.status}`}>{t(`jimport.status.${c.status}` as MessageKey)}</span></td></tr>)}</tbody></table></div>
    {(fillsLike||FILL_SOURCES.includes(analysis.job.source as SourceKey))&&<label className="import-fills"><input type="checkbox" checked={grouping} onChange={e=>setGroupFills(e.target.checked)}/><span><strong>{t('jimport.groupFills')}</strong><small>{t('jimport.groupFillsHint')}</small></span></label>}
+   {analysis.metatrader&&<div className="import-zone-note"><strong>{t('jimport.mtZoneTitle')}</strong><p className="muted">{t('jimport.mtZoneText')}</p></div>}
    <div className="import-settings">
     <label><span>{t('jimport.dateOrder')}</span><select value={dateOrder} onChange={e=>setDateOrder(e.target.value as DateOrder)}><option value="mdy">{t('jimport.mdy')}</option><option value="dmy">{t('jimport.dmy')}</option></select>
      {!analysis.dateOrder.certain&&<small className="warning-text"><AlertTriangle size={12}/> {t('jimport.dateUnsure')}</small>}</label>
