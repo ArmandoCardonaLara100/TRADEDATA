@@ -9,7 +9,7 @@ import {tradeSchema} from '@/lib/validation/schemas';
 import {defaultPointValue} from '@/lib/analytics/session';
 import {convertWallTime,fold,parseClock,parseDateTime,parseDirection,parseNumber,type DateOrder,type Mapping,type Target} from './fields';
 
-export type Issue='missing_date'|'bad_date'|'missing_instrument'|'unknown_instrument'|'missing_direction'|'missing_result'|'unknown_account'|'invalid'|'duplicate'|'no_stop'|'kept_after_edit';
+export type Issue='from_pdf'|'missing_date'|'bad_date'|'missing_instrument'|'unknown_instrument'|'missing_direction'|'missing_result'|'unknown_account'|'invalid'|'duplicate'|'no_stop'|'kept_after_edit';
 export const BLOCKING:Issue[]=['missing_date','bad_date','missing_instrument','unknown_instrument','missing_direction','missing_result','unknown_account','invalid'];
 export type RowStatus='ready'|'needs_fix'|'duplicate'|'skipped';
 

@@ -16,14 +16,14 @@ const table=(csv:string)=>readCsv(new TextEncoder().encode(csv));
 const matched=(source:SourceKey,t:{headers:string[];rows:string[][]})=>Object.fromEntries(suggestMapping(t.headers,t.rows,null,PRESETS[source]).map(c=>[c.header,c.target])) as Mapping;
 
 describe('journal sources',()=>{
- test('every journal is enabled with EN and ES steps; "Other journal" takes CSV and Excel',()=>{
+ test('every journal is enabled with EN and ES steps; "Other journal" takes CSV, Excel and PDF',()=>{
   for(const k of ['tradersync','tradervue','tradezella','edgewonk','tradesviz','other'] as const){
    const s=sourceByKey(k)!;expect(s.enabled,k).toBe(true);expect(s.steps!.en.length,k).toBe(s.steps!.es.length);
   }
-  expect(sourceByKey('other')!.extensions).toEqual(['csv','xlsx']);
+  expect(sourceByKey('other')!.extensions).toEqual(['csv','xlsx','pdf']);
   expect(sourceByKey('tradezella')!.steps!.en.join(' ')).toContain('Bulk Actions → Export Trades to CSV');
   expect(sourceByKey('tradervue')!.steps!.en.join(' ')).toContain('Notes and Tags');
-  expect(SOURCES.filter(s=>!s.enabled).map(s=>s.key)).toEqual(['pdf']);
+  expect(SOURCES.filter(s=>!s.enabled).map(s=>s.key)).toEqual([]);
  });
  test('TraderSync trades export',()=>{
   const t=table('Status,Symbol,Open Date,Open Time,Close Date,Close Time,Side,Volume,Entry Price,Exit Price,Return $,Return %,Setups,Mistakes,Notes\nWIN,EURUSD,2026-11-24,09:31:00,2026-11-24,10:05:00,LONG,100000,1.0800,1.0850,500,0.5,London sweep,"Early exit",Clean trade\n');

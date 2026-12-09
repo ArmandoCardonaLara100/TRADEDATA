@@ -18,7 +18,7 @@ import {looksLikeFills} from '@/lib/import/fills';
 import {FILL_SOURCES} from '@/lib/import/presets';
 
 type Account={id:string;name:string;initialBalance:string;defaultRiskPercent:string|null;currency:string};
-type Analysis={job:{id:string;source:string;fileName:string;rows:number;columns:number};sheets:{name:string;rows:number}[];selectedSheets:string[];metatrader?:{kind:string;account:string;skipped:number}|null;notion?:{pagesWithNotes:number;images:number;imageRows:number;skippedImages:number;pagesFound:number}|null;columns:ColumnMatch[];samples:string[][];remembered:boolean;dateOrder:{order:'mdy'|'dmy';certain:boolean};accounts:Account[]};
+type Analysis={job:{id:string;source:string;fileName:string;rows:number;columns:number};sheets:{name:string;rows:number}[];selectedSheets:string[];metatrader?:{kind:string;account:string;skipped:number}|null;pdf?:{pages:number;textPages:number;scannedPages:number}|null;preview?:string[][]|null;notion?:{pagesWithNotes:number;images:number;imageRows:number;skippedImages:number;pagesFound:number}|null;columns:ColumnMatch[];samples:string[][];remembered:boolean;dateOrder:{order:'mdy'|'dmy';certain:boolean};accounts:Account[]};
 type Symbol={raw:string;rows:number;instrumentId:string|null;symbol:string|null};
 type Summary={groupedFills?:number;groupedTrades?:number;ready:number;needsFix:number;duplicates:number;noStop:number;estimated:number;notes:number;shots:number;netUsd:number;netR:number|null;from:string|null;to:string|null};
 type Preview={date:string|null;time:string|null;symbol:string;rawSymbol:string;side:'long'|'short'|null;entry:number|null;pnl:number|null;r:number|null;rEstimated:boolean;notes:string;shots:number};
@@ -39,6 +39,7 @@ export function ImportWizard(){
  const [analysis,setAnalysis]=useState<Analysis|null>(null),[columns,setColumns]=useState<ColumnMatch[]>([]);
  const [accountId,setAccountId]=useState(''),[dateOrder,setDateOrder]=useState<DateOrder>('mdy'),[fromZone,setFromZone]=useState(browserZone()),toZone=useMemo(browserZone,[]);
  const [symbols,setSymbols]=useState<Symbol[]>([]),[aliases,setAliases]=useState<Record<string,string>>({}),[picking,setPicking]=useState<string|null>(null);
+ const [pdfChecked,setPdfChecked]=useState(false);
  const [sheetPick,setSheetPick]=useState<string[]>([]),[groupFills,setGroupFills]=useState<boolean|null>(null);
  const [summary,setSummary]=useState<Summary|null>(null),[rows,setRows]=useState<Row[]>([]),[total,setTotal]=useState(0),[page,setPage]=useState(1),[filter,setFilter]=useState<Filter>('all');
  const [progress,setProgress]=useState({done:0,total:0}),[result,setResult]=useState<{imported:number}|null>(null);
@@ -106,8 +107,9 @@ export function ImportWizard(){
  const missingRequired=[...REQUIRED.filter(r=>!has(r)).map(r=>t(`jimport.req.${r==='openTime'?'date':r}` as MessageKey)),...(hasResult?[]:[t('jimport.req.result')])];
  async function review(){
   if(missingRequired.length){setError(fill(t('jimport.missingRequired'),{fields:missingRequired.join(', ')}));return;}
+  if(analysis?.pdf&&!pdfChecked){setError(t('jimport.pdfConfirmFirst'));return;}
   setBusy('review');setError('');
-  try{const r=await api<{summary:Summary;rows:Row[];total:number}>(`/api/imports/${jobId}/review`,{method:'POST',body:JSON.stringify({mapping,accountId,fromZone,toZone,dateOrder,aliases,groupFills:grouping})});
+  try{const r=await api<{summary:Summary;rows:Row[];total:number}>(`/api/imports/${jobId}/review`,{method:'POST',body:JSON.stringify({mapping,accountId,fromZone,toZone,dateOrder,aliases,groupFills:grouping,pdfChecked})});
    setSummary(r.summary);setRows(r.rows);setTotal(r.total);setPage(1);setFilter('all');setStep(3);}
   catch(e){setError(message(e));}finally{setBusy('');}
  }
@@ -116,7 +118,7 @@ export function ImportWizard(){
  async function loadRows(f:Filter,p:number){try{const r=await api<{rows:Row[];total:number}>(`/api/imports/${jobId}/rows?filter=${f}&page=${p}`);setRows(r.rows);setTotal(r.total);setFilter(f);setPage(p);}catch(e){setError(message(e));}}
  async function fixRow(row:number,fix:Record<string,unknown>){
   try{await api(`/api/imports/${jobId}/rows`,{method:'PATCH',body:JSON.stringify({row,fix})});
-   const r=await api<{summary:Summary;rows:Row[];total:number}>(`/api/imports/${jobId}/review`,{method:'POST',body:JSON.stringify({mapping,accountId,fromZone,toZone,dateOrder,aliases,groupFills:grouping})});
+   const r=await api<{summary:Summary;rows:Row[];total:number}>(`/api/imports/${jobId}/review`,{method:'POST',body:JSON.stringify({mapping,accountId,fromZone,toZone,dateOrder,aliases,groupFills:grouping,pdfChecked})});
    setSummary(r.summary);await loadRows(filter,page);notify(t('jimport.fix.saved'));}catch(e){setError(message(e));}
  }
  async function runImport(){
@@ -165,9 +167,12 @@ export function ImportWizard(){
 
   {step===2&&analysis&&<div className="import-step2">
    <div className="import-file"><span className={`import-badge b-${analysis.job.source}`}>{sourceByKey(analysis.job.source)?.badge}</span>
-    <div><strong>{analysis.job.fileName}</strong><small>{fill(t('jimport.fileMeta'),{source:sourceName(analysis.job.source as SourceKey),rows:analysis.job.rows.toLocaleString(),columns:analysis.job.columns})}{analysis.metatrader&&` · ${fill(t('jimport.mtMeta'),{kind:analysis.metatrader.kind.toUpperCase(),account:analysis.metatrader.account||'—'})}`}{analysis.notion&&analysis.notion.pagesFound>0&&` · ${fill(t('jimport.notionMeta'),{pages:analysis.notion.pagesWithNotes,images:analysis.notion.images})}`}</small></div>
+    <div><strong>{analysis.job.fileName}</strong><small>{fill(t('jimport.fileMeta'),{source:sourceName(analysis.job.source as SourceKey),rows:analysis.job.rows.toLocaleString(),columns:analysis.job.columns})}{analysis.pdf&&` · ${fill(t('jimport.pdfMeta'),{pages:analysis.pdf.pages,text:analysis.pdf.textPages})}`}{analysis.metatrader&&` · ${fill(t('jimport.mtMeta'),{kind:analysis.metatrader.kind.toUpperCase(),account:analysis.metatrader.account||'—'})}`}{analysis.notion&&analysis.notion.pagesFound>0&&` · ${fill(t('jimport.notionMeta'),{pages:analysis.notion.pagesWithNotes,images:analysis.notion.images})}`}</small></div>
     <label className="import-into"><span>{t('jimport.into')}</span><select value={accountId} onChange={e=>setAccountId(e.target.value)}>{analysis.accounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label></div>
    {analysis.notion&&analysis.job.fileName.toLowerCase().endsWith('.zip')&&analysis.notion.pagesFound===0&&<p className="info-note">{t('jimport.notionNoPages')}</p>}
+   {analysis.pdf&&analysis.preview&&<div className="import-pdf"><div><strong>{t('jimport.pdfTitle')}</strong><p className="muted">{t('jimport.pdfText')}</p>{analysis.pdf.scannedPages>0&&<p className="warning-text">{fill(t('jimport.pdfScanned'),{count:analysis.pdf.scannedPages})}</p>}</div>
+    <div className="import-table-wrap"><table className="import-preview"><thead><tr>{columns.map(c=><th key={c.header}>{c.header}</th>)}</tr></thead><tbody>{analysis.preview.map((r,i)=><tr key={i}>{r.map((v,k)=><td key={k}>{v||'—'}</td>)}</tr>)}</tbody></table></div>
+    <label className="import-fills"><input type="checkbox" checked={pdfChecked} onChange={e=>setPdfChecked(e.target.checked)}/><span><strong>{t('jimport.pdfConfirm')}</strong></span></label></div>}
    {analysis.metatrader&&analysis.metatrader.skipped>0&&<p className="info-note">{n('jimport.mtSkipped',analysis.metatrader.skipped)}</p>}
    {analysis.notion&&analysis.notion.skippedImages>0&&<p className="info-note">{fill(t('jimport.notionSkipped'),{count:analysis.notion.skippedImages})}</p>}
    {analysis.sheets?.length>1&&<div className="import-sheets"><div><strong>{t('jimport.sheets')}</strong><p className="muted">{t('jimport.sheetsHint')}</p></div>
@@ -235,11 +240,11 @@ export function ImportWizard(){
 
 function PreviewRow({row:r,currency,onFix}:{row:Row;currency:string;onFix:(fix:Record<string,unknown>)=>void}){
  const {t}=useLanguage(),p=r.preview,[edit,setEdit]=useState(false),form=useRef<HTMLFormElement>(null);
- const problems=r.issues.filter(i=>i!=='no_stop');
+ const problems=r.issues.filter(i=>i!=='no_stop'&&i!=='from_pdf'),fromPdf=r.issues.includes('from_pdf');
  const tone=p?.pnl===null||p?.pnl===undefined?'':p.pnl>0?'positive':p.pnl<0?'negative':'';
  return <>
   <tr className={`status-${r.status}`}>
-   <td>{p?.date?`${p.date.slice(5)}${p.time?`, ${p.time.slice(0,5)}`:''}`:'—'}</td>
+   <td>{p?.date?`${p.date.slice(5)}${p.time?`, ${p.time.slice(0,5)}`:''}`:'—'}{fromPdf&&<span className="import-pill check"> {t('jimport.pdfCheck')}</span>}</td>
    <td>{p?.symbol?<InstrumentLabel symbol={p.symbol} size={18}/>:'—'}</td>
    <td className={p?.side==='long'?'positive':p?.side==='short'?'negative':''}>{p?.side?t(p.side==='long'?'jimport.long':'jimport.short'):'—'}</td>
    <td className="num">{p?.entry??'—'}</td>

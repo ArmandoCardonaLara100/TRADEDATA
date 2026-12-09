@@ -45,7 +45,7 @@ const SYNONYMS:Record<Target,string[]>={
 export function headerKey(headers:string[]){return headers.map(fold).join('|');}
 
 export type ColumnStatus='matched'|'check'|'ignored';
-export interface ColumnMatch{header:string;target:MappingValue;status:ColumnStatus;reason?:'planned_rr'|'ambiguous_result'|'not_numeric'|'not_dates'}
+export interface ColumnMatch{header:string;target:MappingValue;status:ColumnStatus;reason?:'planned_rr'|'ambiguous_result'|'not_numeric'|'not_dates'|'from_pdf'}
 
 const ratio=(values:string[],test:(v:string)=>boolean)=>{const filled=values.filter(v=>v.trim());return filled.length?filled.filter(test).length/filled.length:0;};
 const looksRR=(v:string)=>/^\s*1\s*[:/]\s*\d+(\.\d+)?\s*$/.test(v);
