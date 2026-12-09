@@ -1,4 +1,5 @@
 'use client';
+import {LAST_SIMULATION_KEY,summarizeSimulation} from '@/lib/report/simulation-summary';
 import {createContext,useCallback,useContext,useEffect,useRef,useState,type ReactNode} from 'react';
 import {usePathname} from 'next/navigation';
 import type {getWorkspace} from '@/lib/server/repository';
@@ -39,7 +40,7 @@ function writeUrl(view:ViewState){
 }
 
 export function WorkspaceProvider({initial,children}:{initial:WorkspaceData;children:ReactNode}){
- const [data,setData]=useState(initial),[loading,setLoading]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[lastSimulation,setLastSimulation]=useState<SimulationResult|null>(null);
+ const [data,setData]=useState(initial),[loading,setLoading]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[lastSimulation,setSimulationState]=useState<SimulationResult|null>(null);
  const request=useRef(0),view=useRef<ViewState>({scope:initial.scope.key,countBy:initial.countBy,period:initial.period,stage:initial.stage??null}),pathname=usePathname();
  const load=useCallback(async(next:View={})=>{
   const target={...view.current,...next},sequence=++request.current;
@@ -85,6 +86,8 @@ export function WorkspaceProvider({initial,children}:{initial:WorkspaceData;chil
   try{const result=await api<{favorites:string[]}>('/api/instrument-favorites',{method:'PUT',body:JSON.stringify({instrumentId,favorite})});setData(current=>({...current,favorites:result.favorites}));}
   catch(e){setData(current=>({...current,favorites:before}));setError(message(e));}
  },[data.favorites]);
+ // The latest run is also kept on this device (compact) so the journal PDF can include it.
+ const setLastSimulation=useCallback((result:SimulationResult)=>{setSimulationState(result);try{localStorage.setItem(LAST_SIMULATION_KEY,JSON.stringify(summarizeSimulation(result)));}catch{/* storage full or blocked: the PDF just shows no simulation */}},[]);
  const scopeQuery=new URLSearchParams({scope:data.scope.key,countBy:data.countBy}).toString();
  return <WorkspaceContext.Provider value={{...data,refresh,select,setScope,setCountBy,setUnits,setPeriod,setStage,deleteAccount,toggleFavorite,scopeQuery,loading,error,notify:setNotice,notice,lastSimulation,setLastSimulation}}>{children}</WorkspaceContext.Provider>;
 }

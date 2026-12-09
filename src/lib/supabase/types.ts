@@ -20,6 +20,12 @@ export type Database = {
         Update: { is_default?: boolean; name?: string; post_blocks?: Json; pre_blocks?: Json; preset?: string | null; updated_at?: string }
         Relationships: []
       }
+      report_exports: {
+        Row: { id: string; user_id: string; status: string; file_name: string; path: string; pages: number | null; bytes: number | null; created_at: string; completed_at: string | null }
+        Insert: { file_name: string; user_id?: string }
+        Update: { status?: string }
+        Relationships: []
+      }
       session_drafts: {
         Row: { data: Json; template_id: string | null; updated_at: string; user_id: string }
         Insert: { data?: Json; template_id?: string | null; updated_at?: string; user_id: string }
@@ -892,6 +898,7 @@ export type Database = {
       }
     }
     Functions: {
+      finish_report_export: { Args: { p_id: string; p_ok: boolean; p_pages: number; p_bytes: number }; Returns: undefined }
       unreferenced_evidence_paths: { Args: { p_paths: string[] }; Returns: string[] }
       update_trading_session: { Args: { p_id: string; p_data: Json }; Returns: string }
       pending_friend_requests: { Args: never; Returns: number }
