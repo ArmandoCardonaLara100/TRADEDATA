@@ -167,6 +167,13 @@ describe.skipIf(!dir||!existsSync(dir))('production data rehearsal',()=>{
   const stages=(JSON.parse(readFileSync(path.join(dir,'account_stages.json'),'utf8')) as unknown[]).length;
   expect(row).toEqual({filled:0,sessions:0,stages});
  });
+ test.skipIf(migration!=='20261212120000')('watched instruments keep bias and key levels; note and chart photo start empty',async()=>{
+  const exported=JSON.parse(readFileSync(path.join(dir,'session_instruments.json'),'utf8')) as {id:string;bias:string;levels:string;symbol:string}[];
+  const rows=(await h.db.query<{id:string;bias:string;levels:string;symbol:string;note:string;image_path:string}>('select id,bias,levels,symbol,note,image_path from public.session_instruments order by id')).rows;
+  expect(rows.map(r=>({id:r.id,bias:r.bias,levels:r.levels,symbol:r.symbol}))).toEqual(exported.map(r=>({id:r.id,bias:r.bias,levels:r.levels,symbol:r.symbol})).sort((x,y)=>x.id<y.id?-1:1));
+  expect(rows.every(r=>r.note===''&&r.image_path==='')).toBe(true);
+  console.log(`Rehearsal: ${rows.length} watched instruments unchanged`);
+ });
  test.skipIf(migration!=='20261206120000')('calendar, notifications and friends start empty and every profile gets an invite code',async()=>{
   const row=(await h.db.query<Record<string,number>>(`select (select count(*)::int from public.economic_events) events,(select count(*)::int from public.notifications) notifications,
    (select count(*)::int from public.friendships) friendships,(select count(*)::int from public.feed_posts) posts,
