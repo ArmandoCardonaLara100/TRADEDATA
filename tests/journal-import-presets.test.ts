@@ -23,7 +23,7 @@ describe('journal sources',()=>{
   expect(sourceByKey('other')!.extensions).toEqual(['csv','xlsx']);
   expect(sourceByKey('tradezella')!.steps!.en.join(' ')).toContain('Bulk Actions → Export Trades to CSV');
   expect(sourceByKey('tradervue')!.steps!.en.join(' ')).toContain('Notes and Tags');
-  expect(SOURCES.filter(s=>!s.enabled).map(s=>s.key)).toEqual(['pdf','metatrader']);
+  expect(SOURCES.filter(s=>!s.enabled).map(s=>s.key)).toEqual(['pdf']);
  });
  test('TraderSync trades export',()=>{
   const t=table('Status,Symbol,Open Date,Open Time,Close Date,Close Time,Side,Volume,Entry Price,Exit Price,Return $,Return %,Setups,Mistakes,Notes\nWIN,EURUSD,2026-11-24,09:31:00,2026-11-24,10:05:00,LONG,100000,1.0800,1.0850,500,0.5,London sweep,"Early exit",Clean trade\n');

@@ -6,6 +6,7 @@
  */
 import {fold,type MappingValue} from './fields';
 import type {SourceKey} from './sources';
+import {MT_MAPPING} from './metatrader';
 
 const p=(entries:[string,MappingValue][])=>Object.fromEntries(entries.map(([h,t])=>[fold(h),t])) as Record<string,MappingValue>;
 
@@ -34,6 +35,8 @@ export const PRESETS:Partial<Record<SourceKey,Record<string,MappingValue>>>={
   ['Stop Loss','stop'],['SL','stop'],['Take Profit','target'],['TP','target'],['Position Size','size'],['Lots','size'],['Result','netPnl'],['Result (Currency)','netPnl'],['Net Result','netPnl'],
   ['Commission','commission'],['Swap','swap'],['R','rResult'],['Result (R)','rResult'],['Setup','setup'],['Strategy','setup'],['Comment','notes'],['Comments','notes'],['Tags','tags'],['Emotions','emotions'],
  ]),
+ // MetaTrader reports are rewritten into fixed columns, so the preset is exact.
+ metatrader:p(Object.entries(MT_MAPPING)),
  tradesviz:p([
   ['Open Date','openTime'],['Open Time','openClock'],['Close Date','closeTime'],['Close Time','ignore'],['Datetime','openTime'],['Symbol','instrument'],['Side','direction'],['Action','direction'],
   ['Quantity','size'],['Qty','size'],['Entry Price','entry'],['Exit Price','exit'],['Avg Entry Price','entry'],['Avg Exit Price','exit'],['Price','entry'],['Profit','netPnl'],['Net P&L','netPnl'],['P&L','netPnl'],

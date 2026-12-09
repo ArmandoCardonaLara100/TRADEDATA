@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import {readCsv,ImportFileError,MAX_COLUMNS} from '../import/csv';
 import {readXlsx,combineSheets} from '../import/xlsx';
 import {readNotion} from '../import/notion';
+import {readMetaTrader,symbolCandidates,MT_HEADERS} from '../import/metatrader';
 import {PRESETS} from '../import/presets';
 import {groupFills,FILL_HEADERS,FILL_MAPPING} from '../import/fills';
 import sharp from 'sharp';
@@ -993,7 +994,12 @@ async function importAccountsFor(db:Db,userId:string){
 async function symbolResolver(db:Db,userId:string,extra:Record<string,string>={}){
  const {data,error}=await db.from('user_symbol_aliases').select('alias,instrument_id').eq('user_id',userId);check(error);
  const aliases=new Map<string,string>([...(data||[]).map(r=>[r.alias,r.instrument_id] as [string,string]),...Object.entries(extra).map(([k,v])=>[normalizeAlias(k),v] as [string,string])]);
- return (raw:string)=>{const own=aliases.get(normalizeAlias(raw)),item=own?instrumentById(own):instrumentForSymbol(raw);return item?{instrumentId:item.id,symbol:item.symbol}:null;};
+ return (raw:string)=>{
+  const own=aliases.get(normalizeAlias(raw));if(own){const item=instrumentById(own);if(item)return {instrumentId:item.id,symbol:item.symbol};}
+  // Broker suffixes ("EURUSDm", "XAUUSD.raw") are tried without the suffix.
+  for(const c of symbolCandidates(raw)){const item=instrumentForSymbol(c);if(item)return {instrumentId:item.id,symbol:item.symbol};}
+  return null;
+ };
 }
 const normalizeAlias=(raw:string)=>raw.trim().toUpperCase().replace(/\s+/g,'').slice(0,30);
 async function pointValues(db:Db,userId:string){
@@ -1042,9 +1048,14 @@ export async function parseImportJob(userId:string,id:string,raw:unknown={}){
  if(bytes.length>MAX_UPLOAD_BYTES)throw new HttpError(413,'Files can be up to 50 MB.');
  if(sha256Bytes(bytes)!==job.file_sha256)throw new HttpError(422,'The uploaded file does not match. Upload it again.');
  let table:{headers:string[];rows:string[][]},sheetList:{name:string;rows:number}[]=[],selected:string[]=[];
- let notion:ReturnType<typeof readNotion>|null=null;
+ let notion:ReturnType<typeof readNotion>|null=null,metatrader:{kind:string;account:string;skipped:number}|null=null;
  try{
-  if(ext==='xlsx'){
+  if(job.source==='metatrader'){
+   // A MetaTrader report (HTML, Open XML or XML): its closed positions in fixed columns.
+   const mt=readMetaTrader(bytes,ext);metatrader={kind:mt.kind,account:mt.account,skipped:mt.skipped};
+   if(!mt.rows.length)throw new ImportFileError('empty','This report has no closed positions in the chosen period.');
+   table={headers:[...MT_HEADERS],rows:mt.rows};
+  }else if(ext==='xlsx'){
    const sheets=readXlsx(bytes);sheetList=sheets.map(x=>({name:x.name,rows:x.rows.length}));
    // Default: the sheet with the most rows; or the ones the trader chose.
    const pick=chosen?.length?sheets.filter(x=>chosen.includes(x.name)):[[...sheets].sort((a,b)=>b.rows.length-a.rows.length)[0]];
@@ -1084,9 +1095,9 @@ export async function parseImportJob(userId:string,id:string,raw:unknown={}){
  const order=dateCol>=0?detectDateOrder(table.rows.slice(0,500).map(r=>r[dateCol])):{order:'mdy' as const,certain:true};
  const samples=table.headers.map((_,i)=>[...new Set(table.rows.map(r=>r[i]).filter(Boolean))].slice(0,3).map(v=>v.slice(0,60)));
  const notionStats=notion?{pagesWithNotes:notion.pagesWithNotes,images:images.reduce((n,l)=>n+l.filter(Boolean).length,0),imageRows:images.filter(l=>l.some(Boolean)).length,skippedImages:notion.skippedImages,pagesFound:notion.pagesFound}:null;
- const stats={rows:table.rows.length,columns:table.headers.length,headers:table.headers,sheets:sheetList,selectedSheets:selected,notion:notionStats,remembered:Boolean(saved.data),dateOrder:order};
+ const stats={rows:table.rows.length,columns:table.headers.length,headers:table.headers,sheets:sheetList,selectedSheets:selected,notion:notionStats,metatrader,remembered:Boolean(saved.data),dateOrder:order};
  check((await db.from('import_jobs').update({status:'mapping',stats}).eq('id',id)).error);
- return {job:{id,source:job.source,fileName:job.file_name,rows:table.rows.length,columns:table.headers.length},notion:notionStats,sheets:sheetList,selectedSheets:selected,columns,samples,remembered:Boolean(saved.data),dateOrder:order,accounts:await importAccountsFor(db,userId)};
+ return {job:{id,source:job.source,fileName:job.file_name,rows:table.rows.length,columns:table.headers.length},notion:notionStats,metatrader,sheets:sheetList,selectedSheets:selected,columns,samples,remembered:Boolean(saved.data),dateOrder:order,accounts:await importAccountsFor(db,userId)};
 }
 
 /** Step 2b: each distinct instrument in the chosen column, and how it is read. */

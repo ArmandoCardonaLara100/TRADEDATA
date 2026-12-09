@@ -33,7 +33,8 @@ const isDateFormat=(code:string)=>{const c=code.replace(/"[^"]*"|\[[^\]]*\]|\\./
 /** Clean number text: no float noise (0.30000000000000004 -> 0.3). */
 const numberText=(v:string)=>{const n=Number(v);return Number.isFinite(n)?String(Number(n.toPrecision(15))):v;};
 
-export function readXlsx(bytes:Uint8Array):Sheet[]{
+/** Every visible sheet as raw rows (empty rows dropped), before any header is chosen. */
+export function readXlsxGrids(bytes:Uint8Array):{name:string;rows:string[][]}[]{
  if(!(bytes[0]===0x50&&bytes[1]===0x4b))throw new ImportFileError('binary','This is not an .xlsx workbook.');
  let entries=0,expanded=0;
  let files:Record<string,Uint8Array>;
@@ -56,7 +57,7 @@ export function readXlsx(bytes:Uint8Array):Sheet[]{
  const workbook=object(xml('xl/workbook.xml').workbook);
  const date1904=['1','true'].includes(text(object(workbook.workbookPr)['@_date1904']).toLowerCase());
  const rels=new Map(array(object(xml('xl/_rels/workbook.xml.rels').Relationships).Relationship).map(r=>{const n=object(r);return [text(n['@_Id']),text(n['@_Target'])];}));
- const out:Sheet[]=[];let cells=0;
+ const out:{name:string;rows:string[][]}[]=[];let cells=0;
  for(const raw of array(object(workbook.sheets).sheet)){
   const s=object(raw),name=text(s['@_name']).slice(0,100),state=text(s['@_state']);
   if(state==='hidden'||state==='veryHidden')continue;
@@ -86,7 +87,16 @@ export function readXlsx(bytes:Uint8Array):Sheet[]{
    grid[rowIndex]=values;
   }
   const rows=grid.filter(r=>r&&r.some(v=>v)).map(r=>Array.from({length:r.length},(_,i)=>r[i]??''));
-  if(!rows.length)continue;
+  if(rows.length)out.push({name,rows});
+ }
+ if(!out.length)throw new ImportFileError('empty','The workbook has no sheets with data.');
+ return out;
+}
+
+/** Each sheet as a header row and data rows. */
+export function readXlsx(bytes:Uint8Array):Sheet[]{
+ const out:Sheet[]=[];
+ for(const {name,rows} of readXlsxGrids(bytes)){
   const [head,...data]=rows;
   if(data.length>MAX_ROWS)throw new ImportFileError('too_many_rows',`Sheets can have up to ${MAX_ROWS.toLocaleString('en-US')} rows.`);
   const width=Math.min(MAX_COLUMNS,Math.max(head.length,...data.map(r=>r.length)));
