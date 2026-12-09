@@ -24,11 +24,17 @@ const SHEETS_STEPS={
 };
 const SHEETS_IMPORTS={en:'Every row of the chosen tabs becomes a trade. Dates and times are read as they appear in your sheet, notes go to the trade’s notes, and R is recalculated with your stop loss or your default risk.',
  es:'Cada fila de las pestañas elegidas se convierte en una operación. Las fechas y horas se leen tal como aparecen en tu hoja, las notas van a las notas de la operación y el R se recalcula con tu stop loss o tu riesgo por defecto.'};
+const NOTION_STEPS={
+ en:['Open your trading journal database in Notion (as a full page).','Click ••• at the top right, then Export.','Format: Markdown & CSV. Turn on “Include subpages” so your notes and images come too.','Upload the .zip here as it is. No need to unzip it.'],
+ es:['Abre en Notion la base de datos de tu diario de trading (como página completa).','Haz clic en ••• arriba a la derecha y luego en Exportar.','Formato: Markdown y CSV. Activa «Incluir subpáginas» para que también vengan tus notas e imágenes.','Sube aquí el .zip tal cual. No hace falta descomprimirlo.'],
+};
+const NOTION_IMPORTS={en:'Every row becomes a trade, the text inside each page becomes its notes, and the images become its screenshots (up to 4 per trade).',
+ es:'Cada fila se convierte en una operación, el texto de cada página en sus notas y las imágenes en sus capturas (hasta 4 por operación).'};
 const CSV_IMPORTS={en:'Every row becomes a trade. Notes go to the trade’s notes, links to screenshots become its screenshot links, and R is recalculated with your stop loss or your default risk.',
  es:'Cada fila se convierte en una operación. Las notas van a las notas de la operación, los enlaces a capturas quedan como sus enlaces y el R se recalcula con tu stop loss o tu riesgo por defecto.'};
 
 export const SOURCES:ImportSource[]=[
- {key:'notion',group:'sheets',badge:'N',name:'Notion',accept:'.zip,.csv',extensions:['zip','csv'],enabled:false},
+ {key:'notion',group:'sheets',badge:'N',name:'Notion',accept:'.zip,.csv',extensions:['zip','csv'],enabled:true,steps:NOTION_STEPS,imports:NOTION_IMPORTS},
  {key:'excel',group:'sheets',badge:'XL',name:'Excel',accept:'.xlsx,.xls,.csv',extensions:['xlsx','xls','csv'],enabled:true,steps:EXCEL_STEPS,imports:EXCEL_IMPORTS},
  {key:'google_sheets',group:'sheets',badge:'GS',name:'Google Sheets',accept:'.xlsx,.csv',extensions:['xlsx','csv'],enabled:true,steps:SHEETS_STEPS,imports:SHEETS_IMPORTS},
  {key:'csv',group:'sheets',badge:'CSV',name:'',accept:'.csv,.txt',extensions:['csv','txt'],enabled:true,steps:CSV_STEPS,imports:CSV_IMPORTS},

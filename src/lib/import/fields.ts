@@ -114,7 +114,8 @@ const validDate=(y:number,m:number,d:number)=>m>=1&&m<=12&&d>=1&&d<=new Date(Dat
 
 /** A date (and time) as written in the file, without converting time zones. */
 export function parseDateTime(raw:string,order:DateOrder):WallTime|null{
- const s=raw.trim();if(!s)return null;
+ // Notion date ranges ("start → end"): the start.
+ const s=raw.split('→')[0].trim();if(!s)return null;
  let date:string|null=null,rest='';
  let m=/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T\s,]+(.*))?$/.exec(s);
  if(m){const [y,mo,d]=[+m[1],+m[2],+m[3]];if(validDate(y,mo,d)){date=`${y}-${pad(mo)}-${pad(d)}`;rest=m[4]??'';}}

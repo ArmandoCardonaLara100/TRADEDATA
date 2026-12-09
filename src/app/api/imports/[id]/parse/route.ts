@@ -4,7 +4,7 @@ import {handle,requireUser,verifyOrigin,HttpError} from '@/lib/server/http';
 import {parseImportJob} from '@/lib/server/repository';
 import {recordAnalyticsEvent} from '@/lib/server/analytics';
 export const runtime='nodejs';
-export const maxDuration=120;
+export const maxDuration=300;
 type Context={params:Promise<{id:string}>};
 export const POST=(request:Request,context:Context)=>handle(async()=>{
  verifyOrigin(request);const user=await requireUser(),id=z.uuid().parse((await context.params).id);

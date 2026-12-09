@@ -2,6 +2,9 @@ import {z} from 'zod';
 import {createHash} from 'node:crypto';
 import {readCsv,ImportFileError,MAX_COLUMNS} from '../import/csv';
 import {readXlsx,combineSheets} from '../import/xlsx';
+import {readNotion} from '../import/notion';
+import sharp from 'sharp';
+import {randomUUID} from 'node:crypto';
 import {TARGETS,REQUIRED,headerKey,suggestMapping,detectDateOrder,type Mapping,type DateOrder} from '../import/fields';
 import {mapRow,duplicateKey,isDuplicate} from '../import/map-rows';
 import {sourceByKey,MAX_UPLOAD_BYTES} from '../import/sources';
@@ -926,6 +929,47 @@ export async function reportExport(userId:string,id:string){
 }
 
 // ---- Journal import (from another journal or a spreadsheet) ----
+type ImportRaw={c:string[];fix?:Record<string,string>;skip?:boolean;images?:string[];attached?:string[]};
+/** Screenshots are stored as JPEG, at most 2400 px, without metadata (and under the 5 MB evidence limit). */
+async function normalizeScreenshot(bytes:Uint8Array){
+ for(const [size,quality] of [[2400,85],[1800,75],[1400,65]] as const){
+  const out=await sharp(bytes,{failOn:'none',limitInputPixels:80_000_000}).rotate().resize({width:size,height:size,fit:'inside',withoutEnlargement:true}).flatten({background:'#ffffff'}).jpeg({quality}).toBuffer().catch(()=>null);
+  if(!out)return null;if(out.length<=4.5*1024*1024)return out;
+ }
+ return null;
+}
+async function removeImportImages(db:Db,userId:string,id:string){
+ const folder=`${userId}/${id}/images`,{data}=await db.storage.from(IMPORT_BUCKET).list(folder,{limit:1000});
+ if(data?.length)await db.storage.from(IMPORT_BUCKET).remove(data.map(f=>`${folder}/${f.name}`));
+}
+/** After trades exist: their screenshots go from the import folder to the trade's evidence slots. */
+export async function attachImportImages(db:Db,userId:string,id:string,deadline:number){
+ let pending=0;
+ for(let from=0;;from+=500){
+  const {data,error}=await db.from('import_rows').select('row_index,trade_id,raw').eq('user_id',userId).eq('job_id',id).not('trade_id','is',null).order('row_index').range(from,from+499);check(error);
+  for(const r of data||[]){
+   const raw=r.raw as ImportRaw;if(!raw.images?.length||raw.attached)continue;
+   if(Date.now()>deadline){pending++;continue;}
+   const trade=await db.from('trades').select('evidencePath,additionalEvidencePaths').eq('id',r.trade_id!).eq('user_id',userId).maybeSingle();check(trade.error);
+   const used=trade.data?[trade.data.evidencePath,...(trade.data.additionalEvidencePaths||[])]:[];
+   const attached:string[]=[];
+   for(const source of raw.images){
+    const slot=[1,2,3,4].find(s=>!used[s-1]);if(!slot)break;
+    const file=await db.storage.from(IMPORT_BUCKET).download(source);if(file.error||!file.data)continue;
+    const path=`${userId}/${r.trade_id}/${slot}-${randomUUID()}.jpg`;
+    const up=await db.storage.from(EVIDENCE_BUCKET).upload(path,new Uint8Array(await file.data.arrayBuffer()),{contentType:'image/jpeg',upsert:false});
+    if(up.error)continue;
+    const set=await db.rpc('set_trade_evidence_path',{p_trade_id:r.trade_id!,p_slot:slot,p_path:path});
+    if(set.error){await db.storage.from(EVIDENCE_BUCKET).remove([path]);continue;}
+    used[slot-1]=path;attached.push(path);
+   }
+   check((await db.from('import_rows').update({raw:{...raw,attached} as unknown as Json}).eq('job_id',id).eq('row_index',r.row_index)).error);
+   await db.storage.from(IMPORT_BUCKET).remove(raw.images);
+  }
+  if(!data||data.length<500)break;
+ }
+ return pending;
+}
 export const IMPORT_BUCKET='journal-imports';
 type ImportConfig={mapping:Mapping;accountId:string;fromZone:string;toZone:string;dateOrder:DateOrder};
 const importConfigSchema=z.object({
@@ -956,7 +1000,7 @@ async function pointValues(db:Db,userId:string){
  return (symbol:string,entry:number|null)=>map.get(normalizeSymbol(symbol))??defaultPointValue(symbol,entry);
 }
 async function readImportTable(db:Db,userId:string,job:{id:string}){
- const all:{row_index:number;raw:{c:string[];fix?:Record<string,string>;skip?:boolean}}[]=[];
+ const all:{row_index:number;raw:ImportRaw}[]=[];
  for(let from=0;;from+=1000){
   const {data,error}=await db.from('import_rows').select('row_index,raw').eq('user_id',userId).eq('job_id',job.id).order('row_index').range(from,from+999);check(error);
   all.push(...((data||[]) as typeof all));if(!data||data.length<1000)break;
@@ -996,6 +1040,7 @@ export async function parseImportJob(userId:string,id:string,raw:unknown={}){
  if(bytes.length>MAX_UPLOAD_BYTES)throw new HttpError(413,'Files can be up to 50 MB.');
  if(sha256Bytes(bytes)!==job.file_sha256)throw new HttpError(422,'The uploaded file does not match. Upload it again.');
  let table:{headers:string[];rows:string[][]},sheetList:{name:string;rows:number}[]=[],selected:string[]=[];
+ let notion:ReturnType<typeof readNotion>|null=null;
  try{
   if(ext==='xlsx'){
    const sheets=readXlsx(bytes);sheetList=sheets.map(x=>({name:x.name,rows:x.rows.length}));
@@ -1003,14 +1048,31 @@ export async function parseImportJob(userId:string,id:string,raw:unknown={}){
    const pick=chosen?.length?sheets.filter(x=>chosen.includes(x.name)):[[...sheets].sort((a,b)=>b.rows.length-a.rows.length)[0]];
    if(!pick.length)throw new ImportFileError('empty','Choose at least one sheet.');
    selected=pick.map(x=>x.name);table=combineSheets(pick);
+  }else if(job.source==='notion'){
+   // Notion: the database CSV, plus each page's text as a "Page content" column.
+   notion=readNotion(bytes,job.file_name);
+   const withNotes=notion.pagesWithNotes>0,header=notion.headers.includes('Page content')?'Page content (page)':'Page content';
+   table={headers:withNotes?[...notion.headers,header]:notion.headers,rows:notion.rows.map((r,i)=>withNotes?[...r,notion!.pages[i].notes]:r)};
   }else table=readCsv(bytes);
  }catch(e){
   await db.from('import_jobs').update({status:'failed',stats:{...(job.stats as object),error:e instanceof ImportFileError?e.code:'unreadable'}}).eq('id',id);
   throw new HttpError(422,e instanceof Error?e.message:'The file could not be read.');
  }
  check((await db.from('import_rows').delete().eq('user_id',userId).eq('job_id',id)).error);
+ // Images from a Notion export wait in the import folder until the trades exist.
+ const images:string[][]=table.rows.map(()=>[]);
+ if(notion?.images){
+  await removeImportImages(db,userId,id);
+  const work=notion.pages.flatMap((p,row)=>p.images.map((img,k)=>({row,k,bytes:img.bytes})));
+  for(let i=0;i<work.length;i+=6)await Promise.all(work.slice(i,i+6).map(async w=>{
+   const jpeg=await normalizeScreenshot(w.bytes);if(!jpeg)return;
+   const path=`${userId}/${id}/images/${w.row}-${w.k}.jpg`;
+   const up=await db.storage.from(IMPORT_BUCKET).upload(path,jpeg,{contentType:'image/jpeg',upsert:false});
+   if(!up.error)images[w.row][w.k]=path;
+  }));
+ }
  for(let i=0;i<table.rows.length;i+=1000){
-  const batch=table.rows.slice(i,i+1000).map((c,k)=>({job_id:id,row_index:i+k,user_id:userId,raw:{c},status:'needs_fix'}));
+  const batch=table.rows.slice(i,i+1000).map((c,k)=>({job_id:id,row_index:i+k,user_id:userId,raw:images[i+k].filter(Boolean).length?{c,images:images[i+k].filter(Boolean)}:{c},status:'needs_fix'}));
   check((await db.from('import_rows').insert(batch)).error);
  }
  const signature=sha256(headerKey(table.headers));
@@ -1019,9 +1081,10 @@ export async function parseImportJob(userId:string,id:string,raw:unknown={}){
  const dateCol=columns.findIndex(c=>c.target==='openTime');
  const order=dateCol>=0?detectDateOrder(table.rows.slice(0,500).map(r=>r[dateCol])):{order:'mdy' as const,certain:true};
  const samples=table.headers.map((_,i)=>[...new Set(table.rows.map(r=>r[i]).filter(Boolean))].slice(0,3).map(v=>v.slice(0,60)));
- const stats={rows:table.rows.length,columns:table.headers.length,headers:table.headers,sheets:sheetList,selectedSheets:selected,remembered:Boolean(saved.data),dateOrder:order};
+ const notionStats=notion?{pagesWithNotes:notion.pagesWithNotes,images:images.reduce((n,l)=>n+l.filter(Boolean).length,0),imageRows:images.filter(l=>l.some(Boolean)).length,skippedImages:notion.skippedImages,pagesFound:notion.pagesFound}:null;
+ const stats={rows:table.rows.length,columns:table.headers.length,headers:table.headers,sheets:sheetList,selectedSheets:selected,notion:notionStats,remembered:Boolean(saved.data),dateOrder:order};
  check((await db.from('import_jobs').update({status:'mapping',stats}).eq('id',id)).error);
- return {job:{id,source:job.source,fileName:job.file_name,rows:table.rows.length,columns:table.headers.length},sheets:sheetList,selectedSheets:selected,columns,samples,remembered:Boolean(saved.data),dateOrder:order,accounts:await importAccountsFor(db,userId)};
+ return {job:{id,source:job.source,fileName:job.file_name,rows:table.rows.length,columns:table.headers.length},notion:notionStats,sheets:sheetList,selectedSheets:selected,columns,samples,remembered:Boolean(saved.data),dateOrder:order,accounts:await importAccountsFor(db,userId)};
 }
 
 /** Step 2b: each distinct instrument in the chosen column, and how it is read. */
@@ -1054,6 +1117,7 @@ export async function reviewImportJob(userId:string,id:string,raw:unknown){
  const out=[];let ready=0,needsFix=0,duplicates=0,noStop=0,estimated=0,notes=0,shots=0,netUsd=0,netR=0,withR=0,from:string|null=null,to:string|null=null;
  for(const r of await readImportTable(db,userId,job)){
   const m=mapRow(headers,r.raw.c,options,r.raw.fix??{});
+  m.mapped.preview.shots+=Math.min(r.raw.images?.length??0,4-Math.min(4,m.mapped.preview.shots));
   // A row the trader chose to leave out stays out.
   if(r.raw.skip){out.push({job_id:id,row_index:r.row_index,user_id:userId,raw:r.raw,mapped:m.mapped,issues:m.issues,status:'skipped',trade_id:null});continue;}
   if(m.status==='ready'){
@@ -1108,25 +1172,39 @@ export async function fixImportRow(userId:string,id:string,raw:unknown){
 /** Import: ready rows become trades through the journal's own save path, in batches. */
 export async function commitImport(userId:string,id:string){
  const db=await supabaseServer(),job=await ownedJob(db,userId,id),started=Date.now();
- if(!['ready','importing'].includes(job.status))throw new HttpError(409,'This import cannot be imported now.');
- let imported=0,remaining=1;
+ if(!['ready','importing','imported'].includes(job.status))throw new HttpError(409,'This import cannot be imported now.');
+ // Trades first (unless already done), then their screenshots.
+ let imported=0,remaining=job.status==='imported'?0:1;
  while(remaining>0&&Date.now()-started<20000){
   const r=await db.rpc('commit_import_batch',{p_job:id,p_limit:150});
   if(r.error?.code==='22023')throw new HttpError(422,r.error.message);check(r.error);
   const v=r.data as {imported:number;remaining:number};imported+=v.imported;remaining=v.remaining;
   if(!v.imported)break;
  }
- return {imported,remaining};
+ const pendingImages=await attachImportImages(db,userId,id,started+25000);
+ return {imported,remaining:remaining+pendingImages};
 }
 /** Undo within 7 days: only the trades this import created and nobody edited since. */
 export async function undoImport(userId:string,id:string){
  const db=await supabaseServer(),started=Date.now();await ownedJob(db,userId,id);
+ // Screenshots attached by this import, to delete with their trades.
+ const withImages:{row_index:number;attached:string[]}[]=[];
+ for(let from=0;;from+=1000){
+  const {data,error}=await db.from('import_rows').select('row_index,raw').eq('user_id',userId).eq('job_id',id).not('trade_id','is',null).order('row_index').range(from,from+999);check(error);
+  for(const r of data||[]){const a=(r.raw as ImportRaw).attached;if(a?.length)withImages.push({row_index:r.row_index,attached:a});}
+  if(!data||data.length<1000)break;
+ }
  let removed=0,kept=0,remaining=1;
  while(remaining>0&&Date.now()-started<20000){
   const r=await db.rpc('undo_import_batch',{p_job:id,p_limit:300});
   if(r.error?.code==='22023')throw new HttpError(422,r.error.message);check(r.error);
   const v=r.data as {removed:number;kept:number;remaining:number};removed+=v.removed;kept+=v.kept;remaining=v.remaining;
   if(!v.removed&&!v.kept)break;
+ }
+ if(withImages.length){
+  const {data,error}=await db.from('import_rows').select('row_index,status').eq('user_id',userId).eq('job_id',id).in('row_index',withImages.map(r=>r.row_index));check(error);
+  const gone=new Set((data||[]).filter(r=>r.status==='skipped').map(r=>r.row_index));
+  await removeEvidenceFiles(withImages.filter(r=>gone.has(r.row_index)).flatMap(r=>r.attached));
  }
  return {removed,kept,remaining};
 }
@@ -1140,6 +1218,7 @@ export async function deleteImport(userId:string,id:string){
  if(['importing','imported'].includes(job.status))throw new HttpError(409,'Undo the import first.');
  const ext=job.file_name.toLowerCase().split('.').pop()||'';
  await db.storage.from(IMPORT_BUCKET).remove([`${userId}/${id}/source.${ext}`]);
+ await removeImportImages(db,userId,id);
  check((await db.from('import_jobs').delete().eq('id',id).eq('user_id',userId)).error);
 }
 const sha256Bytes=(b:Uint8Array)=>createHash('sha256').update(b).digest('hex');

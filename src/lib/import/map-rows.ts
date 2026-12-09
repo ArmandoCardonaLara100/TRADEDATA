@@ -46,7 +46,9 @@ export function mapRow(headers:string[],cells:string[],o:MapOptions,fix:Partial<
   if(!w)issues.push('bad_date');
   else{const clock=!w.time&&one('openClock')?parseClock(one('openClock')):null;const local=convertWallTime({...w,time:w.time??clock?.time??null,offsetMinutes:w.offsetMinutes??clock?.offset??null},o.fromZone,o.toZone);date=local.date;time=local.time;}}
  let duration:number|null=null;
- if(date&&time&&one('closeTime')){const c=parseDateTime(one('closeTime'),o.dateOrder);if(c?.time){const cl=convertWallTime(c,o.fromZone,o.toZone);if(cl.time){const mins=(Date.parse(`${cl.date}T${cl.time}Z`)-Date.parse(`${date}T${time}Z`))/60000;if(mins>=0&&mins<1e7)duration=Math.round(mins);}}}
+ // A close column, or the end of a Notion date range ("start → end").
+ const closeRaw=one('closeTime')||(openRaw.includes('→')?openRaw.split('→')[1].trim():'');
+ if(date&&time&&closeRaw){const c=parseDateTime(closeRaw,o.dateOrder);if(c?.time){const cl=convertWallTime(c,o.fromZone,o.toZone);if(cl.time){const mins=(Date.parse(`${cl.date}T${cl.time}Z`)-Date.parse(`${date}T${time}Z`))/60000;if(mins>=0&&mins<1e7)duration=Math.round(mins);}}}
  // Instrument and side.
  const rawSymbol=(fix.symbol??one('instrument')).trim();
  const resolved=rawSymbol?o.resolveSymbol(rawSymbol):null;
