@@ -863,3 +863,56 @@ export async function removeReview(userId:string,id:string){
  const {data,error}=await db.from('review_submissions').delete().eq('id',id).select('id');
  check(error);if(!data?.length)throw new HttpError(404,'Review not found.');
 }
+
+/**
+ * Everything the journal PDF needs, for the caller's own accounts only (never a
+ * friend's, even with access). Trades are those dated inside the period.
+ */
+export async function journalReportData(userId:string,o:{scope:string;from:string;to:string;countBy:CountBy;sessions:boolean;funded:boolean}){
+ const db=await supabaseServer(),{scope,accounts}=await scopeFor(db,userId,new URLSearchParams({scope:o.scope}));
+ const all=await loadTrades(db,userId,accounts.map(a=>a.id));
+ const trades=all.filter(t=>t.date!==null&&t.date>=o.from&&t.date<=o.to).sort(chronological);
+ const undated=all.filter(t=>t.date===null).length;
+ const sessions=o.sessions?(await listSessions(userId,new URLSearchParams({from:o.from,to:o.to,size:'200'}))).sessions.filter(s=>s.accounts.length===0||s.accounts.some(a=>scope.accountIds.includes(a.accountId))):[];
+ const fundedAccounts=accounts.filter(a=>a.accountType==='challenge'||a.accountType==='funded');
+ const funded=o.funded?await Promise.all(fundedAccounts.map(a=>getAccountStages(userId,a.id,o.to).then(v=>({account:a,stages:v.stages,withdrawals:v.withdrawals,ledgers:v.ledgers,activeStageId:v.activeStageId,withdrawn:v.withdrawn})))):[];
+ return {accounts,trades,lifetime:all,undated,sessions,funded,fundedCount:fundedAccounts.length,countBy:o.countBy};
+}
+/** Downloads one of the caller's own trade screenshots (RLS keeps it to their folder). */
+export async function ownEvidenceImage(userId:string,path:string){
+ if(!path.startsWith(`${userId}/`))return null;
+ const {data,error}=await (await supabaseServer()).storage.from(EVIDENCE_BUCKET).download(path);
+ return error||!data?null:new Uint8Array(await data.arrayBuffer());
+}
+
+/** Background PDF exports: created pending, finished once, downloadable for 24 hours. */
+export const REPORT_BUCKET='report-exports';
+export async function createReportExport(userId:string,fileName:string){
+ const db=await supabaseServer();
+ // Clear the caller's exports older than 24 hours (files and rows) before adding one.
+ const old=await db.from('report_exports').select('id,path').eq('user_id',userId).lt('created_at',new Date(Date.now()-86_400_000).toISOString());
+ check(old.error);
+ const paths=(old.data||[]).map(r=>r.path).filter(Boolean);
+ if(paths.length)await db.storage.from(REPORT_BUCKET).remove(paths);
+ if(old.data?.length)check((await db.from('report_exports').delete().in('id',old.data.map(r=>r.id))).error);
+ const {data,error}=await db.from('report_exports').insert({file_name:fileName}).select('id').single();check(error);
+ return data!.id;
+}
+export async function finishReportExport(userId:string,id:string,pdf:Buffer|null,pages:number){
+ const db=await supabaseServer();
+ if(pdf){
+  const {error}=await db.storage.from(REPORT_BUCKET).upload(`${userId}/${id}.pdf`,pdf,{contentType:'application/pdf',upsert:false});
+  if(error){await db.rpc('finish_report_export',{p_id:id,p_ok:false,p_pages:0,p_bytes:0});return false;}
+ }
+ check((await db.rpc('finish_report_export',{p_id:id,p_ok:Boolean(pdf),p_pages:pages,p_bytes:pdf?.length??0})).error);
+ return Boolean(pdf);
+}
+export async function reportExport(userId:string,id:string){
+ const db=await supabaseServer(),{data,error}=await db.from('report_exports').select('*').eq('user_id',userId).eq('id',id).maybeSingle();
+ check(error);if(!data)throw new HttpError(404,'Export not found.');
+ const expired=Date.now()-new Date(data.created_at).getTime()>86_400_000;
+ if(data.status!=='ready'||expired)return {status:expired?'expired' as const:data.status as 'pending'|'failed',url:null,pages:data.pages};
+ const signed=await db.storage.from(REPORT_BUCKET).createSignedUrl(data.path,120,{download:data.file_name});
+ if(signed.error||!signed.data)throw new HttpError(404,'Export not found.');
+ return {status:'ready' as const,url:signed.data.signedUrl,pages:data.pages};
+}

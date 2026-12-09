@@ -35,7 +35,9 @@ export function describe(n:AppNotification,t:Translate){
    if(p.kind==='comment')return {icon:initials(name),text:fill(t('notify.friendComment'),{name,text:str(p.text).slice(0,120)}),action:t('notify.friendAction')};
    if(p.kind==='like')return {icon:initials(name),text:fill(t('notify.friendLike'),{name}),action:t('notify.friendAction')};
    return {icon:initials(name),text:fill(t('notify.friendShared'),{name,what:t(`notify.what.${p.what==='trade'?'trade':p.what==='recap'?'recap':'premarket'}` as MessageKey)}),action:t('notify.friendAction')};
-  default:return {icon:'T',text:str(p.title)||t('notify.platform'),action:t('notify.open')};
+  default:
+   if(p.kind==='report_ready')return {icon:'PDF',text:fill(t('report.notifyReady'),{pages:str(p.pages)}),action:t('report.notifyAction')};
+   return {icon:'T',text:str(p.title)||t('notify.platform'),action:t('notify.open')};
  }
 }
 const modulesText=(modules:unknown,t:Translate)=>(Array.isArray(modules)?modules:[]).filter(m=>typeof m==='string'&&/^[a-z_]+$/.test(m)).map(m=>t(`friendView.module.${m}` as MessageKey)).join(', ');
@@ -75,7 +77,7 @@ export function NotificationBell(){
     <span className={`bell-icon ${d.tone||''}`}>{d.icon}</span>
     <div><p>{d.text}</p><small>{timeAgo(n.createdAt,t)}</small>
      {d.request?<div className="bell-actions"><Button variant="secondary" disabled={busy===n.id} onClick={()=>void respond(n,d.request!,true)}>{t('notify.accept')}</Button><Button variant="ghost" disabled={busy===n.id} onClick={()=>void respond(n,d.request!,false)}>{t('notify.decline')}</Button></div>
-      :n.link&&d.action&&<Link className="text-link" href={n.link} onClick={()=>{void markOne(n);setOpen(false);}}>{d.action}</Link>}</div>
+      :n.link&&d.action&&(n.link.startsWith('/api/')?<a className="text-link" href={n.link} onClick={()=>{void markOne(n);setOpen(false);}}>{d.action}</a>:<Link className="text-link" href={n.link} onClick={()=>{void markOne(n);setOpen(false);}}>{d.action}</Link>)}</div>
     <button type="button" className="icon-button bell-dismiss" aria-label={t('notify.delete')} onClick={()=>void dismiss(n)}><X size={13}/></button>
    </li>;})}</ul>
   </div>}
