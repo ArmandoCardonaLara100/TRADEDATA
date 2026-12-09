@@ -1,0 +1,33 @@
+/**
+ * Import sources shown in step 1, with their accepted files and export steps (EN / ES).
+ * Only enabled sources can be used; the others are built one at a time, each with
+ * its own parser and tests, and their export steps are checked against the vendor's
+ * current documentation before they are enabled.
+ */
+export type SourceKey='notion'|'excel'|'google_sheets'|'csv'|'pdf'|'metatrader'|'tradersync'|'tradervue'|'tradezella'|'edgewonk'|'tradesviz'|'other';
+export interface ImportSource{key:SourceKey;group:'sheets'|'journals';badge:string;name:string;accept:string;extensions:string[];enabled:boolean;beta?:boolean;
+ steps?:{en:string[];es:string[]};imports?:{en:string;es:string}}
+
+const CSV_STEPS={
+ en:['Export your trades from your journal or spreadsheet as a CSV file (comma, semicolon or tab separated).','Keep the first row as the column names, with one trade per row.','Include the columns you have: date, instrument, side, entry, stop loss, size, result, notes.','Upload the file here. Nothing is saved until you review and confirm.'],
+ es:['Exporta tus operaciones de tu diario u hoja de cálculo como archivo CSV (separado por comas, punto y coma o tabulaciones).','Deja la primera fila con los nombres de las columnas, con una operación por fila.','Incluye las columnas que tengas: fecha, instrumento, dirección, entrada, stop loss, tamaño, resultado, notas.','Sube el archivo aquí. No se guarda nada hasta que lo revises y confirmes.'],
+};
+const CSV_IMPORTS={en:'Every row becomes a trade. Notes go to the trade’s notes, links to screenshots become its screenshot links, and R is recalculated with your stop loss or your default risk.',
+ es:'Cada fila se convierte en una operación. Las notas van a las notas de la operación, los enlaces a capturas quedan como sus enlaces y el R se recalcula con tu stop loss o tu riesgo por defecto.'};
+
+export const SOURCES:ImportSource[]=[
+ {key:'notion',group:'sheets',badge:'N',name:'Notion',accept:'.zip,.csv',extensions:['zip','csv'],enabled:false},
+ {key:'excel',group:'sheets',badge:'XL',name:'Excel',accept:'.xlsx,.xls,.csv',extensions:['xlsx','xls','csv'],enabled:false},
+ {key:'google_sheets',group:'sheets',badge:'GS',name:'Google Sheets',accept:'.xlsx,.csv',extensions:['xlsx','csv'],enabled:false},
+ {key:'csv',group:'sheets',badge:'CSV',name:'',accept:'.csv,.txt',extensions:['csv','txt'],enabled:true,steps:CSV_STEPS,imports:CSV_IMPORTS},
+ {key:'pdf',group:'sheets',badge:'PDF',name:'PDF',accept:'.pdf',extensions:['pdf'],enabled:false,beta:true},
+ {key:'metatrader',group:'sheets',badge:'MT',name:'MetaTrader 4 / 5',accept:'.xlsx,.xml,.html,.htm',extensions:['xlsx','xml','html','htm'],enabled:false},
+ {key:'tradersync',group:'journals',badge:'TS',name:'TraderSync',accept:'.csv',extensions:['csv'],enabled:false},
+ {key:'tradervue',group:'journals',badge:'TV',name:'Tradervue',accept:'.csv',extensions:['csv'],enabled:false},
+ {key:'tradezella',group:'journals',badge:'TZ',name:'TradeZella',accept:'.csv',extensions:['csv'],enabled:false},
+ {key:'edgewonk',group:'journals',badge:'EW',name:'Edgewonk',accept:'.xlsx',extensions:['xlsx'],enabled:false},
+ {key:'tradesviz',group:'journals',badge:'TZV',name:'TradesViz',accept:'.csv',extensions:['csv'],enabled:false},
+ {key:'other',group:'journals',badge:'+',name:'',accept:'.csv,.xlsx,.pdf',extensions:['csv','xlsx','pdf'],enabled:false},
+];
+export const sourceByKey=(key:string)=>SOURCES.find(s=>s.key===key)??null;
+export const MAX_UPLOAD_BYTES=50*1024*1024;

@@ -20,6 +20,30 @@ export type Database = {
         Update: { is_default?: boolean; name?: string; post_blocks?: Json; pre_blocks?: Json; preset?: string | null; updated_at?: string }
         Relationships: []
       }
+      user_symbol_aliases: {
+        Row: { user_id: string; alias: string; instrument_id: string; created_at: string }
+        Insert: { alias: string; instrument_id: string; user_id?: string }
+        Update: { instrument_id?: string }
+        Relationships: []
+      }
+      import_mappings: {
+        Row: { user_id: string; source: string; header_signature: string; mapping: Json; updated_at: string }
+        Insert: { source: string; header_signature: string; mapping: Json; user_id?: string; updated_at?: string }
+        Update: { mapping?: Json; updated_at?: string }
+        Relationships: []
+      }
+      import_jobs: {
+        Row: { id: string; user_id: string; source: string; file_name: string; file_sha256: string | null; file_bytes: number | null; status: string; account_id: string | null; timezone: string | null; stats: Json; created_at: string; imported_at: string | null; undo_until: string | null }
+        Insert: { source: string; file_name: string; file_sha256?: string | null; file_bytes?: number | null; status?: string; account_id?: string | null; timezone?: string | null; stats?: Json; user_id?: string }
+        Update: { status?: string; account_id?: string | null; timezone?: string | null; stats?: Json }
+        Relationships: []
+      }
+      import_rows: {
+        Row: { job_id: string; row_index: number; user_id: string; raw: Json; mapped: Json | null; issues: Json; status: string; trade_id: string | null; trade_version: number | null }
+        Insert: { job_id: string; row_index: number; raw: Json; mapped?: Json | null; issues?: Json; status?: string; trade_id?: string | null; user_id?: string }
+        Update: { raw?: Json; mapped?: Json | null; issues?: Json; status?: string }
+        Relationships: []
+      }
       report_exports: {
         Row: { id: string; user_id: string; status: string; file_name: string; path: string; pages: number | null; bytes: number | null; created_at: string; completed_at: string | null }
         Insert: { file_name: string; user_id?: string }
@@ -898,6 +922,8 @@ export type Database = {
       }
     }
     Functions: {
+      commit_import_batch: { Args: { p_job: string; p_limit?: number }; Returns: Json }
+      undo_import_batch: { Args: { p_job: string; p_limit?: number }; Returns: Json }
       finish_report_export: { Args: { p_id: string; p_ok: boolean; p_pages: number; p_bytes: number }; Returns: undefined }
       unreferenced_evidence_paths: { Args: { p_paths: string[] }; Returns: string[] }
       update_trading_session: { Args: { p_id: string; p_data: Json }; Returns: string }

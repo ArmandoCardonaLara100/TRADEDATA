@@ -1,4 +1,11 @@
 import {z} from 'zod';
+import {createHash} from 'node:crypto';
+import {readCsv,ImportFileError,MAX_COLUMNS,type ParsedTable} from '../import/csv';
+import {TARGETS,REQUIRED,headerKey,suggestMapping,detectDateOrder,type Mapping,type DateOrder} from '../import/fields';
+import {mapRow,duplicateKey,isDuplicate} from '../import/map-rows';
+import {sourceByKey,MAX_UPLOAD_BYTES} from '../import/sources';
+import {instrumentById,instrumentForSymbol} from '../instruments';
+import {defaultPointValue} from '../analytics/session';
 import {supabaseServer} from '../supabase/server';
 import {HttpError} from './http';
 import {classify} from '../analytics/journal';
@@ -916,3 +923,211 @@ export async function reportExport(userId:string,id:string){
  if(signed.error||!signed.data)throw new HttpError(404,'Export not found.');
  return {status:'ready' as const,url:signed.data.signedUrl,pages:data.pages};
 }
+
+// ---- Journal import (from another journal or a spreadsheet) ----
+export const IMPORT_BUCKET='journal-imports';
+type ImportConfig={mapping:Mapping;accountId:string;fromZone:string;toZone:string;dateOrder:DateOrder};
+const importConfigSchema=z.object({
+ mapping:z.record(z.string().max(120),z.enum([...TARGETS,'ignore'])).refine(m=>Object.keys(m).length<=MAX_COLUMNS,'Too many columns.'),
+ accountId:z.uuid(),fromZone:z.string().max(64).refine(validTimeZone,'Choose a valid time zone.'),toZone:z.string().max(64).refine(validTimeZone,'Choose a valid time zone.'),
+ dateOrder:z.enum(['auto','mdy','dmy']),aliases:z.record(z.string().max(30),z.string().regex(/^[a-z0-9]{1,12}$/)).default({}),
+});
+const sha256=(s:string)=>createHash('sha256').update(s).digest('hex');
+
+async function ownedJob(db:Db,userId:string,id:string){
+ const {data,error}=await db.from('import_jobs').select('*').eq('user_id',userId).eq('id',id).maybeSingle();check(error);
+ if(!data)throw new HttpError(404,'Import not found.');return data;
+}
+async function importAccountsFor(db:Db,userId:string){
+ const {accounts}=await loadAccountsAndGroups(db,userId);
+ return accounts.map(a=>({id:a.id,name:a.name,initialBalance:a.initialBalance,defaultRiskPercent:a.defaultRiskPercent,currency:a.currency}));
+}
+/** Raw symbol -> catalog instrument: the trader's own aliases first, then the catalog and its aliases. */
+async function symbolResolver(db:Db,userId:string,extra:Record<string,string>={}){
+ const {data,error}=await db.from('user_symbol_aliases').select('alias,instrument_id').eq('user_id',userId);check(error);
+ const aliases=new Map<string,string>([...(data||[]).map(r=>[r.alias,r.instrument_id] as [string,string]),...Object.entries(extra).map(([k,v])=>[normalizeAlias(k),v] as [string,string])]);
+ return (raw:string)=>{const own=aliases.get(normalizeAlias(raw)),item=own?instrumentById(own):instrumentForSymbol(raw);return item?{instrumentId:item.id,symbol:item.symbol}:null;};
+}
+const normalizeAlias=(raw:string)=>raw.trim().toUpperCase().replace(/\s+/g,'').slice(0,30);
+async function pointValues(db:Db,userId:string){
+ const {data,error}=await db.from('instrument_specs').select('symbol,point_value').eq('user_id',userId);check(error);
+ const map=new Map((data||[]).map(r=>[String(r.symbol),Number(r.point_value)]));
+ return (symbol:string,entry:number|null)=>map.get(normalizeSymbol(symbol))??defaultPointValue(symbol,entry);
+}
+async function readImportTable(db:Db,userId:string,job:{id:string}){
+ const all:{row_index:number;raw:{c:string[];fix?:Record<string,string>;skip?:boolean}}[]=[];
+ for(let from=0;;from+=1000){
+  const {data,error}=await db.from('import_rows').select('row_index,raw').eq('user_id',userId).eq('job_id',job.id).order('row_index').range(from,from+999);check(error);
+  all.push(...((data||[]) as typeof all));if(!data||data.length<1000)break;
+ }
+ return all;
+}
+
+/** Step 1: a new import and a one-time link to upload the file straight to storage. */
+export async function createImportJob(userId:string,raw:unknown){
+ const input=z.object({source:z.string().regex(/^[a-z0-9_]{1,30}$/),fileName:z.string().trim().min(1).max(200),size:z.number().int().min(1),sha256:z.string().regex(/^[0-9a-f]{64}$/)}).parse(raw);
+ const source=sourceByKey(input.source);
+ if(!source?.enabled)throw new HttpError(422,'This source is not available yet.');
+ const ext=input.fileName.toLowerCase().split('.').pop()||'';
+ if(!source.extensions.includes(ext))throw new HttpError(422,`Choose a ${source.extensions.map(e=>`.${e}`).join(', ')} file.`);
+ if(/\.(xlsm|xltm|exe|bat|cmd|sh|js|msi|dll|com|scr)$/i.test(input.fileName))throw new HttpError(422,'This type of file is not accepted.');
+ if(input.size>MAX_UPLOAD_BYTES)throw new HttpError(413,'Files can be up to 50 MB.');
+ const db=await supabaseServer();
+ const previous=await db.from('import_jobs').select('id,file_name,imported_at').eq('user_id',userId).eq('file_sha256',input.sha256).eq('status','imported').order('imported_at',{ascending:false}).limit(1);check(previous.error);
+ const job=await db.from('import_jobs').insert({source:input.source,file_name:input.fileName,file_sha256:input.sha256,file_bytes:input.size}).select('id').single();check(job.error);
+ const path=`${userId}/${job.data!.id}/source.${ext}`;
+ const upload=await db.storage.from(IMPORT_BUCKET).createSignedUploadUrl(path);
+ if(upload.error||!upload.data)throw new HttpError(500,'The upload could not be prepared.');
+ return {jobId:job.data!.id,path,token:upload.data.token,alreadyImported:previous.data?.[0]?{fileName:previous.data[0].file_name,importedAt:previous.data[0].imported_at}:null};
+}
+
+/** Step 2a: read the uploaded file, keep every row, and suggest where each column goes. */
+export async function parseImportJob(userId:string,id:string){
+ const db=await supabaseServer(),job=await ownedJob(db,userId,id);
+ if(!['uploaded','mapping','ready','failed'].includes(job.status))throw new HttpError(409,'This import was already imported.');
+ const ext=job.file_name.toLowerCase().split('.').pop()||'';
+ const file=await db.storage.from(IMPORT_BUCKET).download(`${userId}/${id}/source.${ext}`);
+ if(file.error||!file.data)throw new HttpError(404,'Upload the file first.');
+ const bytes=new Uint8Array(await file.data.arrayBuffer());
+ if(bytes.length>MAX_UPLOAD_BYTES)throw new HttpError(413,'Files can be up to 50 MB.');
+ if(sha256Bytes(bytes)!==job.file_sha256)throw new HttpError(422,'The uploaded file does not match. Upload it again.');
+ let table:ParsedTable;
+ try{table=readCsv(bytes);}catch(e){
+  await db.from('import_jobs').update({status:'failed',stats:{...(job.stats as object),error:e instanceof ImportFileError?e.code:'unreadable'}}).eq('id',id);
+  throw new HttpError(422,e instanceof Error?e.message:'The file could not be read.');
+ }
+ check((await db.from('import_rows').delete().eq('user_id',userId).eq('job_id',id)).error);
+ for(let i=0;i<table.rows.length;i+=1000){
+  const batch=table.rows.slice(i,i+1000).map((c,k)=>({job_id:id,row_index:i+k,user_id:userId,raw:{c},status:'needs_fix'}));
+  check((await db.from('import_rows').insert(batch)).error);
+ }
+ const signature=sha256(headerKey(table.headers));
+ const saved=await db.from('import_mappings').select('mapping').eq('user_id',userId).eq('source',job.source).eq('header_signature',signature).maybeSingle();check(saved.error);
+ const columns=suggestMapping(table.headers,table.rows,(saved.data?.mapping as Mapping|undefined)??null);
+ const dateCol=columns.findIndex(c=>c.target==='openTime');
+ const order=dateCol>=0?detectDateOrder(table.rows.slice(0,500).map(r=>r[dateCol])):{order:'mdy' as const,certain:true};
+ const samples=table.headers.map((_,i)=>[...new Set(table.rows.map(r=>r[i]).filter(Boolean))].slice(0,3).map(v=>v.slice(0,60)));
+ const stats={rows:table.rows.length,columns:table.headers.length,headers:table.headers,delimiter:table.delimiter,remembered:Boolean(saved.data),dateOrder:order};
+ check((await db.from('import_jobs').update({status:'mapping',stats}).eq('id',id)).error);
+ return {job:{id,source:job.source,fileName:job.file_name,rows:table.rows.length,columns:table.headers.length},columns,samples,remembered:Boolean(saved.data),dateOrder:order,accounts:await importAccountsFor(db,userId)};
+}
+
+/** Step 2b: each distinct instrument in the chosen column, and how it is read. */
+export async function importSymbols(userId:string,id:string,raw:unknown){
+ const {column,aliases}=z.object({column:z.string().max(120),aliases:z.record(z.string().max(30),z.string().regex(/^[a-z0-9]{1,12}$/)).default({})}).parse(raw);
+ const db=await supabaseServer(),job=await ownedJob(db,userId,id),headers=((job.stats as {headers?:string[]}).headers)||[],index=headers.indexOf(column);
+ if(index<0)return {symbols:[]};
+ const resolve=await symbolResolver(db,userId,aliases),counts=new Map<string,number>();
+ for(const r of await readImportTable(db,userId,job)){const v=(r.raw.fix?.symbol??r.raw.c[index]??'').trim();if(v)counts.set(v,(counts.get(v)??0)+1);}
+ return {symbols:[...counts.entries()].sort((a,b)=>b[1]-a[1]).slice(0,500).map(([rawSymbol,rows])=>{const m=resolve(rawSymbol);return {raw:rawSymbol,rows,instrumentId:m?.instrumentId??null,symbol:m?.symbol??null};})};
+}
+
+/** Step 3: map every row with the chosen columns, find duplicates and problems. Nothing is saved as a trade. */
+export async function reviewImportJob(userId:string,id:string,raw:unknown){
+ const cfg=importConfigSchema.parse(raw),db=await supabaseServer(),job=await ownedJob(db,userId,id);
+ if(!['mapping','ready'].includes(job.status))throw new HttpError(409,'This import cannot be reviewed now.');
+ const accounts=await importAccountsFor(db,userId);
+ if(!accounts.some(a=>a.id===cfg.accountId))throw new HttpError(404,'Trading account not found.');
+ const missing=REQUIRED.filter(t=>!Object.values(cfg.mapping).includes(t));
+ if(missing.length)throw new HttpError(422,'Match the required columns: date, instrument and direction.');
+ // The trader's own instrument names are remembered for next time.
+ if(Object.keys(cfg.aliases).length){
+  const rows=Object.entries(cfg.aliases).filter(([,v])=>instrumentById(v)).map(([alias,instrument_id])=>({user_id:userId,alias:normalizeAlias(alias),instrument_id}));
+  if(rows.length)check((await db.from('user_symbol_aliases').upsert(rows,{onConflict:'user_id,alias'})).error);
+ }
+ const headers=((job.stats as {headers?:string[]}).headers)||[];
+ const options={mapping:cfg.mapping,accountId:cfg.accountId,accounts,fromZone:cfg.fromZone,toZone:cfg.toZone,dateOrder:cfg.dateOrder,resolveSymbol:await symbolResolver(db,userId),pointValue:await pointValues(db,userId)};
+ const existing=(await loadTrades(db,userId,accounts.map(a=>a.id))).flatMap(t=>{const k=duplicateKey({accountId:t.accountId,symbol:t.symbol,date:t.date,time:t.tradeTime,size:t.lots??null});return k?[k]:[];});
+ const seen:NonNullable<ReturnType<typeof duplicateKey>>[]=[];
+ const out=[];let ready=0,needsFix=0,duplicates=0,noStop=0,estimated=0,notes=0,shots=0,netUsd=0,netR=0,withR=0,from:string|null=null,to:string|null=null;
+ for(const r of await readImportTable(db,userId,job)){
+  const m=mapRow(headers,r.raw.c,options,r.raw.fix??{});
+  // A row the trader chose to leave out stays out.
+  if(r.raw.skip){out.push({job_id:id,row_index:r.row_index,user_id:userId,raw:r.raw,mapped:m.mapped,issues:m.issues,status:'skipped',trade_id:null});continue;}
+  if(m.status==='ready'){
+   const e=m.mapped.executions![0],k=duplicateKey({accountId:String(e.accountId),symbol:String(m.mapped.shared!.symbol),date:m.mapped.preview.date,time:m.mapped.preview.time,size:(e.lots as string|null)??null});
+   if(k&&(existing.some(x=>isDuplicate(k,x))||seen.some(x=>isDuplicate(k,x)))){m.status='duplicate';m.issues.push('duplicate');}
+   else if(k)seen.push(k);
+  }
+  const p=m.mapped.preview;
+  if(m.status==='ready'){ready++;if(m.issues.includes('no_stop'))noStop++;if(p.rEstimated)estimated++;if(p.notes)notes++;shots+=p.shots;netUsd+=p.pnl??0;if(p.r!==null){netR+=p.r;withR++;}
+   if(p.date){if(!from||p.date<from)from=p.date;if(!to||p.date>to)to=p.date;}}
+  else if(m.status==='duplicate')duplicates++;else needsFix++;
+  out.push({job_id:id,row_index:r.row_index,user_id:userId,raw:r.raw,mapped:m.mapped,issues:m.issues,status:m.status,trade_id:null});
+ }
+ for(let i=0;i<out.length;i+=500)check((await db.from('import_rows').upsert(out.slice(i,i+500) as never,{onConflict:'job_id,row_index'})).error);
+ check((await db.from('import_mappings').upsert({user_id:userId,source:job.source,header_signature:sha256(headerKey(headers)),mapping:cfg.mapping,updated_at:new Date().toISOString()},{onConflict:'user_id,source,header_signature'})).error);
+ const {aliases:_a,...config}=cfg;void _a;
+ const summary={ready,needsFix,duplicates,noStop,estimated,notes,shots,netUsd:Math.round(netUsd*100)/100,netR:withR?Math.round(netR*100)/100:null,from,to};
+ check((await db.from('import_jobs').update({status:'ready',account_id:cfg.accountId,timezone:cfg.fromZone,stats:{...(job.stats as object),config,summary}}).eq('id',id)).error);
+ return {summary,...await importRows(userId,id,new URLSearchParams())};
+}
+
+const ISSUE_FILTER:Record<string,string[]>={needs_fix:['needs_fix'],duplicate:['duplicate'],ready:['ready'],no_stop:['ready']};
+/** Preview rows for the review table, 25 per page. */
+export async function importRows(userId:string,id:string,params:URLSearchParams){
+ const db=await supabaseServer();await ownedJob(db,userId,id);
+ const filter=params.get('filter')||'all',page=Math.max(1,Number(params.get('page'))||1);
+ let q=db.from('import_rows').select('row_index,mapped,issues,status',{count:'exact'}).eq('user_id',userId).eq('job_id',id).order('row_index').range((page-1)*25,page*25-1);
+ if(ISSUE_FILTER[filter])q=q.in('status',ISSUE_FILTER[filter]);
+ if(filter==='no_stop')q=q.contains('issues',['no_stop']);
+ if(filter==='all')q=q.neq('status','skipped');
+ const {data,error,count}=await q;check(error);
+ return {rows:(data||[]).map(r=>({row:r.row_index,status:r.status,issues:r.issues as string[],preview:(r.mapped as {preview?:unknown}|null)?.preview??null,error:(r.mapped as {error?:string}|null)?.error??null})),total:count??0,page};
+}
+
+/** Fix now: values typed in the review for one row, then that row is mapped again. */
+export async function fixImportRow(userId:string,id:string,raw:unknown){
+ const {row,fix}=z.object({row:z.number().int().min(0).max(19999),fix:z.object({date:z.iso.date().optional(),time:z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).optional(),symbol:z.string().trim().max(30).optional(),direction:z.enum(['long','short']).optional(),netPnl:z.string().max(30).optional(),skip:z.boolean().optional()})}).parse(raw);
+ const db=await supabaseServer(),job=await ownedJob(db,userId,id);
+ if(job.status!=='ready')throw new HttpError(409,'Review the import first.');
+ const current=await db.from('import_rows').select('raw').eq('user_id',userId).eq('job_id',id).eq('row_index',row).maybeSingle();check(current.error);
+ if(!current.data)throw new HttpError(404,'Row not found.');
+ const rawRow=current.data.raw as {c:string[];fix?:Record<string,string>;skip?:boolean};
+ if(fix.skip){check((await db.from('import_rows').update({status:'skipped',raw:{...rawRow,skip:true}}).eq('job_id',id).eq('row_index',row)).error);return {row,status:'skipped'};}
+ const {skip:_s,...values}=fix;void _s;
+ const merged={...(rawRow.fix||{}),...values},stats=job.stats as {headers:string[];config:ImportConfig};
+ const accounts=await importAccountsFor(db,userId);
+ const m=mapRow(stats.headers,rawRow.c,{...stats.config,accounts,resolveSymbol:await symbolResolver(db,userId),pointValue:await pointValues(db,userId)},merged);
+ check((await db.from('import_rows').update({raw:{...rawRow,fix:merged},mapped:m.mapped as unknown as Json,issues:m.issues,status:m.status}).eq('job_id',id).eq('row_index',row)).error);
+ return {row,status:m.status,issues:m.issues,preview:m.mapped.preview};
+}
+
+/** Import: ready rows become trades through the journal's own save path, in batches. */
+export async function commitImport(userId:string,id:string){
+ const db=await supabaseServer(),job=await ownedJob(db,userId,id),started=Date.now();
+ if(!['ready','importing'].includes(job.status))throw new HttpError(409,'This import cannot be imported now.');
+ let imported=0,remaining=1;
+ while(remaining>0&&Date.now()-started<20000){
+  const r=await db.rpc('commit_import_batch',{p_job:id,p_limit:150});
+  if(r.error?.code==='22023')throw new HttpError(422,r.error.message);check(r.error);
+  const v=r.data as {imported:number;remaining:number};imported+=v.imported;remaining=v.remaining;
+  if(!v.imported)break;
+ }
+ return {imported,remaining};
+}
+/** Undo within 7 days: only the trades this import created and nobody edited since. */
+export async function undoImport(userId:string,id:string){
+ const db=await supabaseServer(),started=Date.now();await ownedJob(db,userId,id);
+ let removed=0,kept=0,remaining=1;
+ while(remaining>0&&Date.now()-started<20000){
+  const r=await db.rpc('undo_import_batch',{p_job:id,p_limit:300});
+  if(r.error?.code==='22023')throw new HttpError(422,r.error.message);check(r.error);
+  const v=r.data as {removed:number;kept:number;remaining:number};removed+=v.removed;kept+=v.kept;remaining=v.remaining;
+  if(!v.removed&&!v.kept)break;
+ }
+ return {removed,kept,remaining};
+}
+export async function listImports(userId:string){
+ const db=await supabaseServer(),{data,error}=await db.from('import_jobs').select('id,source,file_name,status,created_at,imported_at,undo_until,stats').eq('user_id',userId).order('created_at',{ascending:false}).limit(50);check(error);
+ return {imports:(data||[]).map(j=>{const s=j.stats as {summary?:{ready:number};keptAfterEdit?:number};return {id:j.id,source:j.source,fileName:j.file_name,status:j.status,createdAt:j.created_at,importedAt:j.imported_at,undoUntil:j.undo_until,trades:s.summary?.ready??0,keptAfterEdit:s.keptAfterEdit??0};})};
+}
+/** Cancel an import that was not imported: its rows and file are removed. */
+export async function deleteImport(userId:string,id:string){
+ const db=await supabaseServer(),job=await ownedJob(db,userId,id);
+ if(['importing','imported'].includes(job.status))throw new HttpError(409,'Undo the import first.');
+ const ext=job.file_name.toLowerCase().split('.').pop()||'';
+ await db.storage.from(IMPORT_BUCKET).remove([`${userId}/${id}/source.${ext}`]);
+ check((await db.from('import_jobs').delete().eq('id',id).eq('user_id',userId)).error);
+}
+const sha256Bytes=(b:Uint8Array)=>createHash('sha256').update(b).digest('hex');
