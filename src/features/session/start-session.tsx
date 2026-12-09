@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useMemo,useRef,useState} from 'react';
+import {useTemplateText} from './use-template-text';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 import {Check,ImagePlus,PlayCircle,X} from 'lucide-react';
@@ -36,6 +37,7 @@ export function SessionButton(){
 }
 
 function StartSessionModal({onClose}:{onClose:()=>void}){
+ const tx=useTemplateText();
  const {accounts,scope,strategies,refresh,notify}=useWorkspace(),{t,language}=useLanguage(),router=useRouter();
  const {data,error:loadError}=useSessionData();
  const [step,setStep]=useState(1),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -94,8 +96,8 @@ function StartSessionModal({onClose}:{onClose:()=>void}){
     <ErrorMessage error={error||loadError}/>
     {step===1&&<div className="form-stack">
      {data?.lesson&&<div className="lesson-banner"><span className="eyebrow">{t('templates.yesterdayLesson')}</span><span>{data.lesson.lesson}</span></div>}
-     {template&&<div className="template-line"><span>{t('templates.questionsFrom')} <strong>{template.name}</strong></span><span className="template-line-actions">{(templates?.length||0)>1&&<button type="button" className="text-link" onClick={()=>setPicking(p=>!p)}>{t('templates.change')}</button>}<Link className="text-link" href={`/sessions/templates/${template.id}`} onClick={onClose}>{t('templates.customize')}</Link></span></div>}
-     {picking&&templates&&<div className="choice-row template-picker">{templates.map(x=><button type="button" key={x.id} aria-pressed={x.id===templateId} className={`choice ${x.id===templateId?'selected':''}`} onClick={()=>{setTemplateId(x.id);setPicking(false);}}>{x.name}</button>)}</div>}
+     {template&&<div className="template-line"><span>{t('templates.questionsFrom')} <strong>{tx(template.name)}</strong></span><span className="template-line-actions">{(templates?.length||0)>1&&<button type="button" className="text-link" onClick={()=>setPicking(p=>!p)}>{t('templates.change')}</button>}<Link className="text-link" href={`/sessions/templates/${template.id}`} onClick={onClose}>{t('templates.customize')}</Link></span></div>}
+     {picking&&templates&&<div className="choice-row template-picker">{templates.map(x=><button type="button" key={x.id} aria-pressed={x.id===templateId} className={`choice ${x.id===templateId?'selected':''}`} onClick={()=>{setTemplateId(x.id);setPicking(false);}}>{tx(x.name)}</button>)}</div>}
      {!templates?<p className="table-status" role="status">{t('common.loading')}</p>:<BlockForm blocks={preBlocks} answers={answers} columns={columns} mode="fill" onAnswer={(id,v)=>setAnswers(a=>({...a,[id]:v}))} onColumn={onColumn}/>}
      <div className="session-news"><div className="legend-row"><strong>{t('session.news')}</strong><Link className="text-link" href="/news" onClick={onClose}>{t('agenda.nav')}</Link></div>
       {(()=>{const currencies=currenciesFor(instruments.map(i=>i.symbol)),events=(data?.calendar.todayEvents||[]).filter(e=>currencies.includes(e.currency));
@@ -132,7 +134,7 @@ function StartSessionModal({onClose}:{onClose:()=>void}){
     <label className="share-toggle"><input type="checkbox" checked={shared} onChange={e=>setShared(e.target.checked)}/><span>{t('session.share')}<small>{t('session.shareLater')}</small></span></label>
     <div className="dialog-actions">{step>1&&<Button type="button" variant="secondary" onClick={()=>setStep(s=>s-1)}>{t('session.back')}</Button>}
      {step===1&&<span className={`autosave ${saveState}`} role="status">{saveState==='saving'?t('templates.saving'):saveState==='saved'?t('templates.saved2'):saveState==='error'?t('templates.saveError'):''}</span>}
-     {step<3?<Button type="button" disabled={!data||(step===1&&missing.length>0)} title={step===1&&missing.length?fill(t('templates.requiredMissing'),{fields:missing.map(b=>b.label).join(', ')}):undefined} onClick={()=>setStep(s=>s+1)}>{t('session.next')}</Button>:<Button type="button" className="begin-session" loading={busy} onClick={()=>void begin()}>{t('session.begin')}</Button>}</div>
+     {step<3?<Button type="button" disabled={!data||(step===1&&missing.length>0)} title={step===1&&missing.length?fill(t('templates.requiredMissing'),{fields:missing.map(b=>tx(b.label)).join(', ')}):undefined} onClick={()=>setStep(s=>s+1)}>{t('session.next')}</Button>:<Button type="button" className="begin-session" loading={busy} onClick={()=>void begin()}>{t('session.begin')}</Button>}</div>
    </div>
   </Dialog.Content></Dialog.Portal></Dialog.Root>;
 }

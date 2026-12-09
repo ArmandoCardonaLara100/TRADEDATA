@@ -42,7 +42,7 @@ const POST_STANDARD=(lang:Lang)=>{const L=T[lang];return [
 ];};
 
 type Lang='en'|'es';
-const T={
+export const TEMPLATE_TEXTS={
  en:{markets:'Which session will you trade?',state:'How are you arriving today?',instruments:'Instruments you’ll watch and your bias',notes:'Premarket notes',scenarios:'Scenarios',screenshot:'Chart screenshot',
   marketOverview:'Market overview',bias:'Trading bias',keyLevels:'Key levels',plan:'Trading plan',risk:'Risk management',personal:'Personal notes',calendar:'Economic calendar',
   htf:'Higher timeframe analysis',structure:'Market structure',sr:'Support and resistance',liquidity:'Where is the liquidity?',entries:'Entry scenarios',invalidation:'Invalidation levels',
@@ -64,9 +64,15 @@ const T={
   psychMistakes:'Errores psicológicos',lessons:'Lecciones aprendidas',wentWell:'¿Qué hiciste bien?',toImprove:'¿Qué vas a mejorar?',lesson:'Lección para mañana',revenge:'¿Operaste por revancha?',
   respectedStop:'¿Respetaste tu stop?',weekReview:'¿Cómo fue la semana?'},
 } as const;
+const T=TEMPLATE_TEXTS;
 
 export type PresetKey='standard'|'technical'|'psychology'|'minimal'|'smart_money'|'scalping'|'swing';
 export const PRESET_KEYS:PresetKey[]=['standard','technical','psychology','minimal','smart_money','scalping','swing'];
+
+export const PRESET_NAMES:Record<PresetKey,[string,string]>={standard:['Standard trading session','Sesión estándar'],technical:['Technical analysis','Análisis técnico'],psychology:['Psychological preparation','Preparación psicológica'],
+ minimal:['Minimal journal','Diario mínimo'],smart_money:['Intraday · Smart Money','Intradía · Smart Money'],scalping:['Quick scalping','Scalping rápido'],swing:['Weekly swing','Swing semanal']};
+/** Other system words used inside generated templates, as [English, Spanish]. */
+export const EXTRA_TEXTS:[string,string][]=[['Bullish','Alcista'],['Bearish','Bajista'],['Range','Rango'],['Closing screenshot','Captura del cierre'],['Intraday','Intradía'],['Indicators','Indicadores'],['News','Noticias'],['Patience','Paciencia'],['Emotions','Emociones']];
 
 /** Ready-made templates, in the user's language. Starting points, fully editable. */
 export function preset(key:PresetKey,lang:Lang):TemplateBody{
@@ -89,9 +95,7 @@ export function preset(key:PresetKey,lang:Lang):TemplateBody{
   scalping:[b('summary',L.summary),b('followed_plan',L.followedPlan,{required:true}),f('yes_no',L.respectedStop),b('lesson',L.lesson)],
   swing:[b('summary',L.summary),f('long_text',L.weekReview),b('bias_review',L.biasReview),b('followed_plan',L.followedPlan,{required:true}),b('went_well',L.wentWell),b('to_improve',L.toImprove),b('lesson',L.lesson)],
  };
- const names:Record<PresetKey,[string,string]>={standard:['Standard trading session','Sesión estándar'],technical:['Technical analysis','Análisis técnico'],psychology:['Psychological preparation','Preparación psicológica'],
-  minimal:['Minimal journal','Diario mínimo'],smart_money:['Intraday · Smart Money','Intradía · Smart Money'],scalping:['Quick scalping','Scalping rápido'],swing:['Weekly swing','Swing semanal']};
- return {name:names[key][lang==='es'?1:0],pre:withIds(`${key}-pre-`,pre[key]),post:withIds(`${key}-post-`,postFor[key])};
+ return {name:PRESET_NAMES[key][lang==='es'?1:0],pre:withIds(`${key}-pre-`,pre[key]),post:withIds(`${key}-post-`,postFor[key])};
 }
 
 /** The 3-question builder: trading style, analysis and focus → a tailored preset. */

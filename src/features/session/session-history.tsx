@@ -1,5 +1,6 @@
 'use client';
 import {useCallback,useEffect,useState} from 'react';
+import {useTemplateText} from './use-template-text';
 import Link from 'next/link';
 import {CalendarDays,ChevronLeft,ChevronRight,Pencil,Search,Trash2} from 'lucide-react';
 import {Button,Empty,ErrorMessage,Field,Modal,PageHeading,Panel} from '@/components/ui';
@@ -80,7 +81,7 @@ export function PremarketSummary({session,screenshotSrc}:{session:TradingSession
 
 function SessionDetail({id,onClose,onChanged}:{id:string;onClose:()=>void;onChanged:()=>void}){
  const {t,language}=useLanguage(),{accounts,notify,refresh}=useWorkspace(),dayLabel=useDayLabel();
- const [tab,setTab]=useState<'pre'|'overview'|'post'>('pre'),[detail,setDetail]=useState<Detail|null>(null),[error,setError]=useState(''),[editing,setEditing]=useState(false),[deleting,setDeleting]=useState(false),[busy,setBusy]=useState(false);
+ const tx=useTemplateText(),[tab,setTab]=useState<'pre'|'overview'|'post'>('pre'),[detail,setDetail]=useState<Detail|null>(null),[error,setError]=useState(''),[editing,setEditing]=useState(false),[deleting,setDeleting]=useState(false),[busy,setBusy]=useState(false);
  useEffect(()=>{const abort=new AbortController();api<Detail>(`/api/sessions/${id}`,{signal:abort.signal}).then(setDetail).catch(e=>{if(!abort.signal.aborted)setError(message(e));});return ()=>abort.abort();},[id]);
  const time=(iso:string)=>new Intl.DateTimeFormat(language==='es'?'es-MX':'en-US',{hour:'2-digit',minute:'2-digit'}).format(new Date(iso));
  async function remove(){setBusy(true);setError('');try{await api(`/api/sessions/${id}`,{method:'DELETE'});notify(t('sessions.deleted'));await refresh();onChanged();onClose();}catch(e){setError(message(e));}finally{setBusy(false);}}
@@ -90,7 +91,7 @@ function SessionDetail({id,onClose,onChanged}:{id:string;onClose:()=>void;onChan
  return <>
   <Modal open={!editing&&!deleting} onOpenChange={v=>{if(!v)onClose();}} title={fill(t('sessions.detailTitle'),{date:dayLabel(session.localDate)})} description={`${t('sessions.started')} ${time(session.startedAt)}${session.endedAt?` · ${t('sessions.ended')} ${time(session.endedAt)}`:` · ${t('sessions.open')}`}`} wide>
    <ErrorMessage error={error}/>
-   <div className="session-detail-head"><SessionStatusBadge session={session}/>{session.template&&<span className="muted">{session.template.name}</span>}</div>
+   <div className="session-detail-head"><SessionStatusBadge session={session}/>{session.template&&<span className="muted">{tx(session.template.name)}</span>}</div>
    <div className="segmented session-tabs" role="tablist">{(['pre','overview','post'] as const).map(k=><button key={k} type="button" role="tab" aria-selected={tab===k} className={tab===k?'selected':''} onClick={()=>setTab(k)}>{t(`sessions.tab.${k}` as MessageKey)}</button>)}</div>
    {tab==='pre'&&<SessionAnswers detail={detail} stage="pre"/>}
    {tab==='post'&&(session.endedAt?<><SessionAnswers detail={detail} stage="post"/>{!session.postCompletedAt&&<Link className="button primary full-width" href={`/sessions/${session.id}/review`}>{t('templates.completePost')}</Link>}</>:<p className="muted">{t('templates.postAfterClose')}</p>)}
