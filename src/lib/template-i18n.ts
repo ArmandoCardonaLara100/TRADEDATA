@@ -8,6 +8,7 @@
  */
 import {EXTRA_TEXTS,PRESET_NAMES,TEMPLATE_TEXTS} from './session-templates';
 import {guideMessages} from './guide-messages';
+import {builderMessages} from './builder-messages';
 
 type Lang='en'|'es';
 const toEs=new Map<string,string>(),toEn=new Map<string,string>();
@@ -23,6 +24,9 @@ pair(`${TEMPLATE_TEXTS.en.htf} (H4 / D1)`,`${TEMPLATE_TEXTS.es.htf} (H4 / D1)`);
 // Default labels the editor gives to new blocks and templates.
 for(const [key,en] of Object.entries(guideMessages.en))
  if(key.startsWith('templates.type.')||key==='templates.newSection'||key==='templates.newName')pair(en,(guideMessages.es as Record<string,string>)[key]);
+
+// Default titles of blocks added from the builder library ("Text note", "Checklist"…).
+for(const [key,en] of Object.entries(builderMessages.en))if(key.startsWith('builder.tile.')&&!key.endsWith('Help')&&key!=='builder.tile.title')pair(en,(builderMessages.es as Record<string,string>)[key]);
 
 export function localizeTemplateText(text:string,lang:Lang):string{
  const map=lang==='es'?toEs:toEn,exact=map.get(text);

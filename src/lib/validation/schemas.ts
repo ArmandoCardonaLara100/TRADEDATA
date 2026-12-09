@@ -90,17 +90,20 @@ const blockSchema=z.object({
  id:z.string().regex(/^[A-Za-z0-9_-]{1,40}$/),
  kind:z.enum(['section','field','markets','state','instruments','notes','scenarios','screenshot','summary','rules_broken','bias_review','followed_plan','execution','went_well','to_improve','lesson']),
  label:z.string().trim().min(1).max(120),help:z.string().trim().max(300).optional(),
- type:z.enum(['short_text','long_text','number','select','multi','checklist','rating','datetime','yes_no','instruments','image','link']).optional(),
+ type:z.enum(['short_text','long_text','number','select','multi','checklist','rating','datetime','yes_no','instruments','image','link','media','markets']).optional(),
  required:z.boolean().optional(),options:z.array(z.string().trim().min(1).max(60)).max(12).optional(),
 }).refine(b=>b.kind!=='field'||b.type,'A field needs a type.').refine(b=>!['select','multi','checklist'].includes(b.type||'')||(b.options?.length||0)>=1,'Add at least one option.');
 const blockList=z.array(blockSchema).max(40).refine(list=>new Set(list.map(b=>b.id)).size===list.length,'Block ids must be unique.');
 export const templateSchema=z.object({name:z.string().trim().min(1).max(60),pre:blockList,post:blockList,preset:z.string().regex(/^[a-z_]{1,30}$/).nullable().optional(),isDefault:z.boolean().optional()});
+/** A chart photo in the user's "answers" folder: <user id>/answers/<uuid>.<ext>. */
+export const ANSWER_IMAGE_PATH=/^[0-9a-f-]{36}\/answers\/[0-9a-f-]{36}\.(png|jpg|jpeg|webp|gif)$/;
 const answerValue:z.ZodType=z.union([z.string().max(5000),z.number().finite(),z.boolean(),z.null(),z.array(z.string().max(300)).max(30),
- z.array(z.object({instrumentId:z.string().max(12),symbol:z.string().max(30),bias:z.string().max(10),levels:z.string().max(300)})).max(20),z.record(z.string().max(40),z.string().max(20))]);
+ z.array(z.object({instrumentId:z.string().max(12),symbol:z.string().max(30),bias:z.string().max(10).nullable(),levels:z.string().max(300).default(''),note:z.string().max(1000).optional(),imagePath:z.string().regex(ANSWER_IMAGE_PATH).nullable().optional()})).max(20),z.record(z.string().max(40),z.string().max(20))]);
 export const answersSchema=z.record(z.string().regex(/^[A-Za-z0-9_-]{1,40}$/),answerValue).refine(a=>Object.keys(a).length<=60&&JSON.stringify(a).length<=50000,'Answers are too long.');
 export const sessionSnapshotSchema=z.object({id:z.string().max(40).optional(),name:z.string().max(60),pre:blockList,post:blockList});
 const sessionInstrument=z.object({instrumentId:z.preprocess(v=>v===''?null:v,z.string().regex(/^[a-z0-9]{1,12}$/).nullable()).optional(),symbol:z.string().trim().max(30).default(''),
- bias:z.enum(['bullish','neutral','bearish']).default('neutral'),levels:z.string().trim().max(300).default('')}).refine(i=>i.instrumentId||i.symbol,'Choose an instrument.');
+ bias:z.enum(['bullish','neutral','bearish']).nullable().default(null),levels:z.string().trim().max(300).default(''),
+ note:z.string().trim().max(1000).default(''),imagePath:z.string().regex(ANSWER_IMAGE_PATH).nullable().optional()}).refine(i=>i.instrumentId||i.symbol,'Choose an instrument.');
 export const sessionStartSchema=z.object({
  localDate:z.iso.date(),markets:z.array(z.enum(['asia','london','new_york'])).max(3).default([]),
  rest:level,focus:level,emotional:level,intention:z.string().trim().max(300).default(''),rules:sessionRulesSchema,

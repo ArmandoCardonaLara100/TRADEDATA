@@ -75,7 +75,7 @@ export type Database = {
         Relationships: []
       }
       session_instruments: {
-        Row: { bias: string; id: string; instrument_id: string | null; levels: string; session_id: string; sort_order: number; symbol: string; user_id: string }
+        Row: { bias: string; id: string; instrument_id: string | null; levels: string; note: string; image_path: string; session_id: string; sort_order: number; symbol: string; user_id: string }
         Insert: { session_id: string; symbol: string; user_id: string }
         Update: { bias?: string; levels?: string }
         Relationships: []

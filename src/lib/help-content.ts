@@ -75,8 +75,9 @@ const en:HelpTopic[]=[
   {q:'Where does “Lesson for tomorrow” go?',a:'It appears at the top of your next pre-market.'},
  ]},
  {module:'templates',title:'Session templates',tour:[
-  {target:'template-blocks',title:'Your questions',text:'Add, reorder (drag or arrows), require or remove. Sections group the questions under a heading.'},
-  {target:'template-preview',title:'Live preview',text:'This is how the session will look. Try it without saving.'},
+  {target:'template-library',title:'Add blocks',text:'Tap + on any block or suggested question. It goes to the end of your session.'},
+  {target:'template-blocks',title:'Your session',text:'Give each block a title and, if you want, a short instruction. Reorder (drag or arrows), require or remove.'},
+  {target:'template-preview',title:'Preview',text:'Opens the real Start trading session window with this format. Nothing is saved.'},
  ],faq:[
   {q:'If I change my template, do old sessions change?',a:'No. Each session keeps the questions and answers it had.'},
   {q:'What are automatic blocks?',a:'Session summary and broken rules are filled from your trades and rules.'},
@@ -141,8 +142,9 @@ const es:HelpTopic[]=[
   {q:'¿A dónde va la «Lección para mañana»?',a:'Aparece arriba de tu siguiente premarket.'},
  ]},
  {module:'templates',title:'Formatos de sesión',tour:[
-  {target:'template-blocks',title:'Tus preguntas',text:'Agrega, reordena (arrastra o usa las flechas), marca como obligatoria o quita. Las secciones agrupan preguntas bajo un título.'},
-  {target:'template-preview',title:'Vista previa en vivo',text:'Así se verá la sesión. Pruébala sin guardar.'},
+  {target:'template-library',title:'Agrega bloques',text:'Toca + en cualquier bloque o pregunta sugerida. Se agrega al final de tu sesión.'},
+  {target:'template-blocks',title:'Tu sesión',text:'Ponle a cada bloque un título y, si quieres, una instrucción corta. Reordena (arrastra o usa las flechas), marca como obligatorio o quita.'},
+  {target:'template-preview',title:'Vista previa',text:'Abre la ventana real de Iniciar sesión operativa con este formato. No se guarda nada.'},
  ],faq:[
   {q:'Si cambio mi formato, ¿cambian las sesiones anteriores?',a:'No. Cada sesión conserva las preguntas y respuestas que tuvo.'},
   {q:'¿Qué son los bloques automáticos?',a:'El resumen de la sesión y las reglas rotas se llenan con tus trades y tus reglas.'},

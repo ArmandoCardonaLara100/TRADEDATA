@@ -10,8 +10,8 @@ import {signedMoney} from '@/lib/format';
 import {useLanguage,type MessageKey} from '@/lib/i18n';
 import {useWorkspace} from '@/features/workspace/context';
 import {AccountDot,fill} from '@/features/workspace/account-scope';
-import type {Market,SessionInstrument,SessionSummary,Trade,TradingSession} from '@/types/trading';
-import {SessionInstrumentsEditor} from './session-instruments';
+import type {DraftInstrument,Market,SessionSummary,Trade,TradingSession} from '@/types/trading';
+import {InstrumentsReadView,SessionInstrumentsEditor} from './session-instruments';
 import {BlockForm} from './blocks';
 import type {SessionDetailData} from './post-market';
 import {legacyTemplate} from '@/lib/session-templates';
@@ -72,7 +72,7 @@ export function PremarketSummary({session,screenshotSrc}:{session:TradingSession
    {states.map(k=><div key={k}><dt>{t(`session.${k}` as MessageKey)}</dt><dd>{session[k]}/5</dd></div>)}
   </dl>}
   {session.intention&&<p className="premarket-intention">“{session.intention}”</p>}
-  {session.instruments.length>0&&<section><h3>{t('sessions.instrumentsTitle')}</h3><ul className="premarket-instruments">{session.instruments.map(i=><li key={i.symbol}><InstrumentLabel instrumentId={i.instrumentId} symbol={i.symbol} size={24}/><span className={`bias-chip ${i.bias}`}>{t(`session.bias.${i.bias}` as MessageKey)}</span>{i.levels&&<small>{i.levels}</small>}</li>)}</ul></section>}
+  {session.instruments.length>0&&<section><h3>{t('sessions.instrumentsTitle')}</h3><InstrumentsReadView value={session.instruments}/></section>}
   {session.scenarios&&<section><h3>{t('sessions.scenarios')}</h3><p className="premarket-text">{session.scenarios}</p></section>}
   {session.notes&&<section><h3>{t('sessions.premarketNotes')}</h3><p className="premarket-text">{session.notes}</p></section>}
   {session.hasScreenshot&&<section><h3>{t('sessions.screenshot')}</h3>{/* eslint-disable-next-line @next/next/no-img-element */}<img className="premarket-image" src={screenshotSrc??`/api/sessions/${session.id}/screenshot`} alt={t('sessions.screenshot')} loading="lazy"/></section>}
@@ -111,7 +111,7 @@ function SessionDetail({id,onClose,onChanged}:{id:string;onClose:()=>void;onChan
 
 function SessionEditor({session,onClose,onSaved}:{session:TradingSession;onClose:()=>void;onSaved:(d:Detail)=>void}){
  const {t}=useLanguage();
- const [markets,setMarkets]=useState<Market[]>(session.markets),[instruments,setInstruments]=useState<SessionInstrument[]>(session.instruments);
+ const [markets,setMarkets]=useState<Market[]>(session.markets),[instruments,setInstruments]=useState<DraftInstrument[]>(session.instruments);
  const [form,setForm]=useState({intention:session.intention,scenarios:session.scenarios,notes:session.notes,followedPlan:session.followedPlan,wentWell:session.wentWell,toImprove:session.toImprove});
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  async function save(){setBusy(true);setError('');try{
