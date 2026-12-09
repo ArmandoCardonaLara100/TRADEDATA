@@ -33,6 +33,23 @@ const NOTION_IMPORTS={en:'Every row becomes a trade, the text inside each page b
 const CSV_IMPORTS={en:'Every row becomes a trade. Notes go to the trade’s notes, links to screenshots become its screenshot links, and R is recalculated with your stop loss or your default risk.',
  es:'Cada fila se convierte en una operación. Las notas van a las notas de la operación, los enlaces a capturas quedan como sus enlaces y el R se recalcula con tu stop loss o tu riesgo por defecto.'};
 
+const J=(en:string[],es:string[])=>({en,es});
+const JOURNAL_IMPORTS={en:'Every trade becomes a trade in TradeData with its notes, tags and setup. Column names are matched for you, and R is recalculated with your stop loss or your default risk.',
+ es:'Cada operación pasa a TradeData con sus notas, etiquetas y setup. Las columnas se relacionan solas y el R se recalcula con tu stop loss o tu riesgo por defecto.'};
+const FILLS_IMPORTS={en:'Trades or executions. Executions (one row per fill) are grouped into trades: a trade opens when the position leaves zero and closes when it returns. R is recalculated with your stop loss or your default risk.',
+ es:'Operaciones o ejecuciones. Las ejecuciones (una fila por cada fill) se agrupan en operaciones: una operación se abre cuando la posición sale de cero y se cierra cuando vuelve. El R se recalcula con tu stop loss o tu riesgo por defecto.'};
+const TRADERSYNC=J(['In TraderSync, open Trades and choose the date range you want.','Click Export and choose CSV. You can export Trades or Executions; both work.','Upload the file here.','Check the column matching in the next step: TraderSync’s columns are recognized, and you can change any of them.'],
+ ['En TraderSync, abre Trades y elige el rango de fechas.','Haz clic en Export y elige CSV. Puedes exportar Trades o Executions; ambos funcionan.','Sube el archivo aquí.','Revisa la relación de columnas en el siguiente paso: las columnas de TraderSync se reconocen y puedes cambiar cualquiera.']);
+const TRADERVUE=J(['In Tradervue, open Trades and set the filters for the trades you want (export is available on Silver and Gold plans).','Show the Notes and Tags columns first (Customize Columns): the CSV only includes the columns you can see.','Click Export.','Upload the CSV here. Setups saved as tags come in as tags.'],
+ ['En Tradervue, abre Trades y ajusta los filtros para las operaciones que quieres (la exportación está en los planes Silver y Gold).','Primero muestra las columnas Notes y Tags (Customize Columns): el CSV solo incluye las columnas visibles.','Haz clic en Export.','Sube el CSV aquí. Los setups guardados como etiquetas llegan como etiquetas.']);
+const TRADEZELLA=J(['In TradeZella, open the Trade Log.','Tick the checkbox to select the trades you want (or all of them).','Click Bulk Actions → Export Trades to CSV, include every column, then Download Trades.','Upload the CSV here.'],
+ ['En TradeZella, abre el Trade Log.','Marca la casilla para seleccionar las operaciones que quieres (o todas).','Haz clic en Bulk Actions → Export Trades to CSV, incluye todas las columnas y luego Download Trades.','Sube el CSV aquí.']);
+const EDGEWONK=J(['In Edgewonk, open your journal.','Use the export to Excel. Edgewonk’s export includes the main journal columns.','Upload the .xlsx here; if it has several sheets, choose the one with your trades in the next step.','Check the column matching: anything not recognized can be matched by hand.'],
+ ['En Edgewonk, abre tu diario.','Usa la exportación a Excel. La exportación de Edgewonk incluye las columnas principales del diario.','Sube el .xlsx aquí; si tiene varias hojas, elige la de tus operaciones en el siguiente paso.','Revisa la relación de columnas: lo que no se reconozca puedes relacionarlo a mano.']);
+const TRADESVIZ=J(['In TradesViz, open the Import/Export page.','In export management, choose the account and download its trades as CSV.','Upload the CSV here. Trades and executions both work.','Check the column matching in the next step.'],
+ ['En TradesViz, abre la página Import/Export.','En la gestión de exportaciones, elige la cuenta y descarga sus operaciones en CSV.','Sube el CSV aquí. Funcionan tanto operaciones como ejecuciones.','Revisa la relación de columnas en el siguiente paso.']);
+const OTHER=J(['Export your trades from your journal as CSV or Excel (.xlsx).','Keep one row per trade (or one row per fill: they can be grouped into trades).','Upload the file here and match the columns in the next step.','Nothing is saved until you review and confirm.'],
+ ['Exporta tus operaciones de tu diario como CSV o Excel (.xlsx).','Deja una fila por operación (o una fila por fill: se pueden agrupar en operaciones).','Sube el archivo aquí y relaciona las columnas en el siguiente paso.','No se guarda nada hasta que revises y confirmes.']);
 export const SOURCES:ImportSource[]=[
  {key:'notion',group:'sheets',badge:'N',name:'Notion',accept:'.zip,.csv',extensions:['zip','csv'],enabled:true,steps:NOTION_STEPS,imports:NOTION_IMPORTS},
  {key:'excel',group:'sheets',badge:'XL',name:'Excel',accept:'.xlsx,.xls,.csv',extensions:['xlsx','xls','csv'],enabled:true,steps:EXCEL_STEPS,imports:EXCEL_IMPORTS},
@@ -40,12 +57,12 @@ export const SOURCES:ImportSource[]=[
  {key:'csv',group:'sheets',badge:'CSV',name:'',accept:'.csv,.txt',extensions:['csv','txt'],enabled:true,steps:CSV_STEPS,imports:CSV_IMPORTS},
  {key:'pdf',group:'sheets',badge:'PDF',name:'PDF',accept:'.pdf',extensions:['pdf'],enabled:false,beta:true},
  {key:'metatrader',group:'sheets',badge:'MT',name:'MetaTrader 4 / 5',accept:'.xlsx,.xml,.html,.htm',extensions:['xlsx','xml','html','htm'],enabled:false},
- {key:'tradersync',group:'journals',badge:'TS',name:'TraderSync',accept:'.csv',extensions:['csv'],enabled:false},
- {key:'tradervue',group:'journals',badge:'TV',name:'Tradervue',accept:'.csv',extensions:['csv'],enabled:false},
- {key:'tradezella',group:'journals',badge:'TZ',name:'TradeZella',accept:'.csv',extensions:['csv'],enabled:false},
- {key:'edgewonk',group:'journals',badge:'EW',name:'Edgewonk',accept:'.xlsx',extensions:['xlsx'],enabled:false},
- {key:'tradesviz',group:'journals',badge:'TZV',name:'TradesViz',accept:'.csv',extensions:['csv'],enabled:false},
- {key:'other',group:'journals',badge:'+',name:'',accept:'.csv,.xlsx,.pdf',extensions:['csv','xlsx','pdf'],enabled:false},
+ {key:'tradersync',group:'journals',badge:'TS',name:'TraderSync',accept:'.csv',extensions:['csv'],enabled:true,steps:TRADERSYNC,imports:FILLS_IMPORTS},
+ {key:'tradervue',group:'journals',badge:'TV',name:'Tradervue',accept:'.csv',extensions:['csv'],enabled:true,steps:TRADERVUE,imports:JOURNAL_IMPORTS},
+ {key:'tradezella',group:'journals',badge:'TZ',name:'TradeZella',accept:'.csv',extensions:['csv'],enabled:true,steps:TRADEZELLA,imports:JOURNAL_IMPORTS},
+ {key:'edgewonk',group:'journals',badge:'EW',name:'Edgewonk',accept:'.xlsx',extensions:['xlsx'],enabled:true,steps:EDGEWONK,imports:JOURNAL_IMPORTS},
+ {key:'tradesviz',group:'journals',badge:'TZV',name:'TradesViz',accept:'.csv',extensions:['csv'],enabled:true,steps:TRADESVIZ,imports:FILLS_IMPORTS},
+ {key:'other',group:'journals',badge:'+',name:'',accept:'.csv,.xlsx',extensions:['csv','xlsx'],enabled:true,steps:OTHER,imports:FILLS_IMPORTS},
 ];
 export const sourceByKey=(key:string)=>SOURCES.find(s=>s.key===key)??null;
 export const MAX_UPLOAD_BYTES=50*1024*1024;
