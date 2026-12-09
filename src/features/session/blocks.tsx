@@ -1,5 +1,6 @@
 'use client';
 import {useState} from 'react';
+import {useTemplateText} from './use-template-text';
 import {Check,ImagePlus,LoaderCircle,X} from 'lucide-react';
 import {InstrumentLabel} from '@/components/instrument-icon';
 import {api,message} from '@/lib/client';
@@ -25,18 +26,18 @@ function sections(blocks:Block[]){const out:{section:Block|null;items:Block[]}[]
 
 export function BlockForm({blocks,answers,columns,mode,onAnswer,onColumn,auto,biasInstruments,screenshotSrc}:{blocks:Block[];answers:Answers;columns:Columns;mode:Mode;
  onAnswer?:(id:string,v:AnswerValue)=>void;onColumn?:<K extends keyof Columns>(k:K,v:Columns[K])=>void;auto?:AutoData;biasInstruments?:SessionInstrument[];screenshotSrc?:string}){
- const groups=sections(blocks);
+ const groups=sections(blocks),tx=useTemplateText();
  return <div className={`block-form ${mode}`}>{groups.map((g,i)=><section key={g.section?.id??`s${i}`} className={g.section?'block-section':'block-section bare'}>
-  {g.section&&<h3>{g.section.label}</h3>}
+  {g.section&&<h3>{tx(g.section.label)}</h3>}
   {g.items.map(b=><BlockView key={b.id} block={b} value={answers[b.id]??null} columns={columns} mode={mode} onAnswer={v=>onAnswer?.(b.id,v)} onColumn={onColumn} auto={auto} biasInstruments={biasInstruments} screenshotSrc={screenshotSrc}/>)}
  </section>)}</div>;
 }
 
-function Label({block}:{block:Block}){return <div className="block-label"><span>{block.label}{block.required&&<b aria-label="required"> *</b>}</span>{block.help&&<small>{block.help}</small>}</div>;}
+function Label({block}:{block:Block}){const tx=useTemplateText(),{t}=useLanguage();return <div className="block-label"><span>{tx(block.label)}{block.required&&<b aria-label={t('templates.required')}> *</b>}</span>{block.help&&<small>{tx(block.help)}</small>}</div>;}
 
 function BlockView({block,value,columns,mode,onAnswer,onColumn,auto,biasInstruments,screenshotSrc}:{block:Block;value:AnswerValue;columns:Columns;mode:Mode;onAnswer:(v:AnswerValue)=>void;
  onColumn?:<K extends keyof Columns>(k:K,v:Columns[K])=>void;auto?:AutoData;biasInstruments?:SessionInstrument[];screenshotSrc?:string}){
- const {t}=useLanguage(),read=mode==='read',dis=mode==='preview';
+ const {t}=useLanguage(),tx=useTemplateText(),read=mode==='read',dis=mode==='preview';
  const col=<K extends keyof Columns>(k:K,v:Columns[K])=>onColumn?.(k,v);
  const choice=(options:readonly string[],selected:string[],toggle:(o:string)=>void,labels?:(o:string)=>string)=><div className="choice-row">{options.map(o=><button type="button" key={o} disabled={dis} aria-pressed={selected.includes(o)} className={`choice ${selected.includes(o)?'selected':''}`} onClick={()=>!read&&toggle(o)}>{labels?labels(o):o}</button>)}</div>;
  const scale=(v:number|null|undefined,set:(n:number)=>void,label:string)=><div className="state-scale" role="radiogroup" aria-label={label}>{[1,2,3,4,5].map(n=><button type="button" key={n} role="radio" disabled={dis} aria-checked={v===n} aria-label={fill(t('session.scale'),{label,value:n})} className={(v??0)>=n?'on':''} onClick={()=>!read&&set(n)}>{n}</button>)}</div>;
@@ -46,14 +47,14 @@ function BlockView({block,value,columns,mode,onAnswer,onColumn,auto,biasInstrume
   case 'markets':{const v=columns.markets||[];return wrap(read?<p className="block-answer">{v.map(m=>t(`session.market.${m}` as MessageKey)).join(' · ')||'—'}</p>:choice(MARKETS,v,m=>col('markets',v.includes(m as Market)?v.filter(x=>x!==m):[...v,m as Market]),m=>t(`session.market.${m}` as MessageKey)));}
   case 'state':{const st=columns.state||{rest:null,focus:null,emotional:null};return wrap(<div className="state-grid">{(['rest','focus','emotional'] as const).map(k=><div className="state-card" key={k}><div><span>{t(`session.${k}` as MessageKey)}</span><strong>{st[k]??'–'}/5</strong></div>{!read&&scale(st[k],n=>col('state',{...st,[k]:n}),t(`session.${k}` as MessageKey))}</div>)}</div>);}
   case 'instruments':{const v=columns.instruments||[];return read?wrap(v.length?<ul className="premarket-instruments">{v.map(i=><li key={i.symbol}><InstrumentLabel instrumentId={i.instrumentId} symbol={i.symbol} size={22}/><span className={`bias-chip ${i.bias}`}>{t(`session.bias.${i.bias}` as MessageKey)}</span>{i.levels&&<small>{i.levels}</small>}</li>)}</ul>:<p className="block-answer">—</p>)
-   :dis?wrap(<div className="block-placeholder">+ {t('session.addInstrument')}</div>):<div className="block"><SessionInstrumentsEditor value={v} onChange={next=>col('instruments',next)} legend={block.label+(block.required?' *':'')}/></div>;}
+   :dis?wrap(<div className="block-placeholder">+ {t('session.addInstrument')}</div>):<div className="block"><SessionInstrumentsEditor value={v} onChange={next=>col('instruments',next)} legend={tx(block.label)+(block.required?' *':'')}/></div>;}
   case 'notes':return wrap(text(columns.notes,v=>col('notes',v)));
   case 'scenarios':return wrap(text(columns.scenarios,v=>col('scenarios',v),true,3000));
-  case 'screenshot':return wrap(read?(columns.hasScreenshot&&screenshotSrc?<img className="premarket-image" src={screenshotSrc} alt={block.label} loading="lazy"/>:<p className="block-answer">—</p>)
+  case 'screenshot':return wrap(read?(columns.hasScreenshot&&screenshotSrc?<img className="premarket-image" src={screenshotSrc} alt={tx(block.label)} loading="lazy"/>:<p className="block-answer">—</p>)
    :<label className={`premarket-upload ${columns.screenshot?'chosen':''}`}><ImagePlus size={18}/><span>{columns.screenshot?t('session.screenshotChosen'):t('session.screenshot')}</span>{columns.screenshot&&<small>{columns.screenshot.name}</small>}
     <input type="file" disabled={dis} accept="image/png,image/jpeg,image/webp,image/gif" onChange={e=>{const file=e.target.files?.[0];if(file&&file.size<=MAX_EVIDENCE_BYTES)col('screenshot',file);e.target.value='';}}/></label>);
   case 'followed_plan':{const v=columns.followed_plan??null;return wrap(read?<p className="block-answer">{v?t(`session.followed.${v}` as MessageKey):'—'}</p>:choice(['yes','partially','no'],v?[v]:[],o=>col('followed_plan',o as 'yes'),o=>t(`session.followed.${o}` as MessageKey)));}
-  case 'execution':return wrap(read?<p className="block-answer">{columns.execution?`${columns.execution}/5`:'—'}</p>:scale(columns.execution,n=>col('execution',n),block.label));
+  case 'execution':return wrap(read?<p className="block-answer">{columns.execution?`${columns.execution}/5`:'—'}</p>:scale(columns.execution,n=>col('execution',n),tx(block.label)));
   case 'went_well':return wrap(text(columns.went_well,v=>col('went_well',v),true,3000));
   case 'to_improve':return wrap(text(columns.to_improve,v=>col('to_improve',v),true,3000));
   case 'lesson':return wrap(<>{text(columns.lesson,v=>col('lesson',v),true,1000)}{!read&&<small className="block-hint">{t('templates.lessonHint')}</small>}</>,'lesson-block');
@@ -68,16 +69,16 @@ function BlockView({block,value,columns,mode,onAnswer,onColumn,auto,biasInstrume
 }
 
 function FieldInput({block,value,mode,onChange}:{block:Block;value:AnswerValue;mode:Mode;onChange:(v:AnswerValue)=>void}){
- const {t}=useLanguage(),read=mode==='read',dis=mode==='preview',[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const {t}=useLanguage(),tx=useTemplateText(),read=mode==='read',dis=mode==='preview',[busy,setBusy]=useState(false),[error,setError]=useState('');
  const str=typeof value==='string'?value:typeof value==='number'?String(value):'';
  const list=Array.isArray(value)?(value as string[]):[];
  const toggle=(o:string,single=false)=>onChange(single?(str===o?null:o):list.includes(o)?list.filter(x=>x!==o):[...list,o]);
  const opts=block.options||[];
  if(read){
-  if(block.type==='image')return str?<img className="premarket-image" src={`/api/session-files?path=${encodeURIComponent(str)}`} alt={block.label} loading="lazy"/>:<p className="block-answer">—</p>;
+  if(block.type==='image')return str?<img className="premarket-image" src={`/api/session-files?path=${encodeURIComponent(str)}`} alt={tx(block.label)} loading="lazy"/>:<p className="block-answer">—</p>;
   if(block.type==='link')return str?<a className="text-link" href={str} target="_blank" rel="noopener noreferrer">{str}</a>:<p className="block-answer">—</p>;
   if(block.type==='instruments'){const v=Array.isArray(value)?value as {symbol:string;instrumentId:string;bias:string}[]:[];return v.length?<div className="bias-chips">{v.map(i=><InstrumentLabel key={i.symbol} instrumentId={i.instrumentId} symbol={i.symbol} size={20}/>)}</div>:<p className="block-answer">—</p>;}
-  const shown=block.type==='yes_no'?(value===true?t('templates.yes'):value===false?t('templates.no'):''):block.type==='rating'?(str?`${str}/5`:''):Array.isArray(value)?list.join(' · '):str;
+  const shown=block.type==='yes_no'?(value===true?t('templates.yes'):value===false?t('templates.no'):''):block.type==='rating'?(str?`${str}/5`:''):Array.isArray(value)?list.map(tx).join(' · '):block.type==='select'?tx(str):str;
   return <p className="block-answer">{shown||'—'}</p>;
  }
  switch(block.type){
@@ -86,14 +87,14 @@ function FieldInput({block,value,mode,onChange}:{block:Block;value:AnswerValue;m
   case 'number':return <input type="number" inputMode="decimal" step="any" disabled={dis} value={str} onChange={e=>onChange(e.target.value===''?null:Number(e.target.value))}/>;
   case 'datetime':return <input type="datetime-local" disabled={dis} value={str} onChange={e=>onChange(e.target.value)}/>;
   case 'link':return <input type="url" maxLength={2000} placeholder="https://" disabled={dis} value={str} onChange={e=>onChange(e.target.value)}/>;
-  case 'select':return <div className="choice-row">{opts.map(o=><button type="button" key={o} disabled={dis} aria-pressed={str===o} className={`choice ${str===o?'selected':''}`} onClick={()=>toggle(o,true)}>{o}</button>)}</div>;
-  case 'multi':return <div className="choice-row">{opts.map(o=><button type="button" key={o} disabled={dis} aria-pressed={list.includes(o)} className={`choice ${list.includes(o)?'selected':''}`} onClick={()=>toggle(o)}>{o}</button>)}</div>;
-  case 'checklist':return <div className="checklist">{opts.map(o=><label key={o}><input type="checkbox" disabled={dis} checked={list.includes(o)} onChange={()=>toggle(o)}/>{o}</label>)}</div>;
-  case 'rating':return <div className="state-scale" role="radiogroup" aria-label={block.label}>{[1,2,3,4,5].map(n=><button type="button" key={n} role="radio" disabled={dis} aria-checked={str===String(n)} aria-label={fill(t('session.scale'),{label:block.label,value:n})} className={Number(str)>=n?'on':''} onClick={()=>onChange(n)}>{n}</button>)}</div>;
+  case 'select':return <div className="choice-row">{opts.map(o=><button type="button" key={o} disabled={dis} aria-pressed={str===o} className={`choice ${str===o?'selected':''}`} onClick={()=>toggle(o,true)}>{tx(o)}</button>)}</div>;
+  case 'multi':return <div className="choice-row">{opts.map(o=><button type="button" key={o} disabled={dis} aria-pressed={list.includes(o)} className={`choice ${list.includes(o)?'selected':''}`} onClick={()=>toggle(o)}>{tx(o)}</button>)}</div>;
+  case 'checklist':return <div className="checklist">{opts.map(o=><label key={o}><input type="checkbox" disabled={dis} checked={list.includes(o)} onChange={()=>toggle(o)}/>{tx(o)}</label>)}</div>;
+  case 'rating':return <div className="state-scale" role="radiogroup" aria-label={tx(block.label)}>{[1,2,3,4,5].map(n=><button type="button" key={n} role="radio" disabled={dis} aria-checked={str===String(n)} aria-label={fill(t('session.scale'),{label:tx(block.label),value:n})} className={Number(str)>=n?'on':''} onClick={()=>onChange(n)}>{n}</button>)}</div>;
   case 'yes_no':return <div className="choice-row">{([true,false] as const).map(o=><button type="button" key={String(o)} disabled={dis} aria-pressed={value===o} className={`choice ${value===o?'selected':''}`} onClick={()=>onChange(value===o?null:o)}>{t(o?'templates.yes':'templates.no')}</button>)}</div>;
   case 'instruments':{const v=Array.isArray(value)?value as {instrumentId:string;symbol:string;bias:string;levels:string}[]:[];
    return dis?<div className="block-placeholder">+ {t('session.addInstrument')}</div>:<SessionInstrumentsEditor bare value={v.map(i=>({...i,bias:(i.bias as SessionInstrument['bias'])||'neutral'}))} onChange={next=>onChange(next.map(i=>({instrumentId:i.instrumentId||'',symbol:i.symbol,bias:i.bias,levels:i.levels})))}/>;}
-  case 'image':return <div className="image-answer">{str&&<img className="premarket-image" src={`/api/session-files?path=${encodeURIComponent(str)}`} alt={block.label}/>}
+  case 'image':return <div className="image-answer">{str&&<img className="premarket-image" src={`/api/session-files?path=${encodeURIComponent(str)}`} alt={tx(block.label)}/>}
    <label className="premarket-upload">{busy?<LoaderCircle size={18} className="spin"/>:<ImagePlus size={18}/>}<span>{t(str?'journal.replaceImage':'journal.chooseImage')}</span>
     <input type="file" disabled={dis||busy} accept="image/png,image/jpeg,image/webp,image/gif" onChange={async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;if(file.size>MAX_EVIDENCE_BYTES){setError(t('journal.evidenceSizeError'));return;}
      setBusy(true);setError('');try{const form=new FormData();form.set('image',file);const r=await api<{path:string}>('/api/session-files',{method:'POST',body:form});onChange(r.path);}catch(err){setError(message(err));}finally{setBusy(false);}}}/></label>

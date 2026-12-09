@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
+import {useTemplateText} from './use-template-text';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 import {ArrowLeft,Check} from 'lucide-react';
@@ -21,7 +22,7 @@ export type SessionDetailData={session:TradingSession;trades:Trade[];performance
  * It never creates or changes trades.
  */
 export function PostMarket({id}:{id:string}){
- const {t,language}=useLanguage(),router=useRouter(),{notify,scopedAccounts}=useWorkspace(),dayLabel=useDayLabel(),lang=language==='es'?'es':'en';
+ const tx=useTemplateText(),{t,language}=useLanguage(),router=useRouter(),{notify,scopedAccounts}=useWorkspace(),dayLabel=useDayLabel(),lang=language==='es'?'es':'en';
  const [detail,setDetail]=useState<SessionDetailData|null>(null),[error,setError]=useState('');
  const [answers,setAnswers]=useState<Answers>({}),[columns,setColumns]=useState<Columns>({});
  const [saveState,setSaveState]=useState<'idle'|'saving'|'saved'|'error'>('idle'),[busy,setBusy]=useState(false),ready=useRef(false);
@@ -41,12 +42,12 @@ export function PostMarket({id}:{id:string}){
  return <div className="post-market">
   <div className="post-market-top"><Link href={`/sessions?open=${id}`} className="text-link back-link"><ArrowLeft size={14}/>{t('templates.backToSession')}</Link>
    <span className="post-progress"><span>{t('templates.postStep')}</span><span className="progress-track"><span style={{width:`${total?Math.round(filled/total*100):100}%`}}/></span><span className={`autosave ${saveState}`} role="status">{saveState==='saving'?t('templates.saving'):saveState==='saved'?t('templates.saved2'):saveState==='error'?t('templates.saveError'):''}</span></span></div>
-  <span className="eyebrow">{t('templates.postEyebrow')} · {dayLabel(s.localDate)}{s.template?` · ${s.template.name}`:''}</span>
+  <span className="eyebrow">{t('templates.postEyebrow')} · {dayLabel(s.localDate)}{s.template?` · ${tx(s.template.name)}`:''}</span>
   <h1>{t('templates.howDidItGo')}</h1><p className="muted">{t('templates.postIntro')}</p>
   {s.postCompletedAt&&<p className="info-note"><Check size={14}/> {t('templates.postDoneNote')}</p>}
   <ErrorMessage error={error}/>
   <BlockForm blocks={blocks} answers={answers} columns={columns} mode="fill" onAnswer={(bid,v:AnswerValue)=>setAnswers(a=>({...a,[bid]:v}))} onColumn={(k,v)=>setColumns(c=>({...c,[k]:v}))}
    auto={{performance:detail.performance,violations:detail.violations,trades:detail.trades,currency:scopedAccounts[0]?.currency||'USD',startedAt:s.startedAt,endedAt:s.endedAt}} biasInstruments={s.instruments}/>
-  <div className="post-market-foot">{missing.length>0&&<span className="muted">{fill(t('templates.requiredMissing'),{fields:missing.map(b=>b.label).join(', ')})}</span>}<Button loading={busy} disabled={missing.length>0} onClick={()=>void complete()}>{t(s.postCompletedAt?'templates.updatePost':'templates.completePost')}</Button></div>
+  <div className="post-market-foot">{missing.length>0&&<span className="muted">{fill(t('templates.requiredMissing'),{fields:missing.map(b=>tx(b.label)).join(', ')})}</span>}<Button loading={busy} disabled={missing.length>0} onClick={()=>void complete()}>{t(s.postCompletedAt?'templates.updatePost':'templates.completePost')}</Button></div>
  </div>;
 }
