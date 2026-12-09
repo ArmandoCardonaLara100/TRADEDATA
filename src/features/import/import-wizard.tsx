@@ -16,7 +16,7 @@ import {SOURCES,MAX_UPLOAD_BYTES,sourceByKey,type SourceKey} from '@/lib/import/
 import {TARGETS,REQUIRED,type ColumnMatch,type MappingValue,type DateOrder} from '@/lib/import/fields';
 
 type Account={id:string;name:string;initialBalance:string;defaultRiskPercent:string|null;currency:string};
-type Analysis={job:{id:string;source:string;fileName:string;rows:number;columns:number};sheets:{name:string;rows:number}[];selectedSheets:string[];columns:ColumnMatch[];samples:string[][];remembered:boolean;dateOrder:{order:'mdy'|'dmy';certain:boolean};accounts:Account[]};
+type Analysis={job:{id:string;source:string;fileName:string;rows:number;columns:number};sheets:{name:string;rows:number}[];selectedSheets:string[];notion?:{pagesWithNotes:number;images:number;imageRows:number;skippedImages:number;pagesFound:number}|null;columns:ColumnMatch[];samples:string[][];remembered:boolean;dateOrder:{order:'mdy'|'dmy';certain:boolean};accounts:Account[]};
 type Symbol={raw:string;rows:number;instrumentId:string|null;symbol:string|null};
 type Summary={ready:number;needsFix:number;duplicates:number;noStop:number;estimated:number;notes:number;shots:number;netUsd:number;netR:number|null;from:string|null;to:string|null};
 type Preview={date:string|null;time:string|null;symbol:string;rawSymbol:string;side:'long'|'short'|null;entry:number|null;pnl:number|null;r:number|null;rEstimated:boolean;notes:string;shots:number};
@@ -160,8 +160,10 @@ export function ImportWizard(){
 
   {step===2&&analysis&&<div className="import-step2">
    <div className="import-file"><span className={`import-badge b-${analysis.job.source}`}>{sourceByKey(analysis.job.source)?.badge}</span>
-    <div><strong>{analysis.job.fileName}</strong><small>{fill(t('jimport.fileMeta'),{source:sourceName(analysis.job.source as SourceKey),rows:analysis.job.rows.toLocaleString(),columns:analysis.job.columns})}</small></div>
+    <div><strong>{analysis.job.fileName}</strong><small>{fill(t('jimport.fileMeta'),{source:sourceName(analysis.job.source as SourceKey),rows:analysis.job.rows.toLocaleString(),columns:analysis.job.columns})}{analysis.notion&&analysis.notion.pagesFound>0&&` · ${fill(t('jimport.notionMeta'),{pages:analysis.notion.pagesWithNotes,images:analysis.notion.images})}`}</small></div>
     <label className="import-into"><span>{t('jimport.into')}</span><select value={accountId} onChange={e=>setAccountId(e.target.value)}>{analysis.accounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label></div>
+   {analysis.notion&&analysis.job.fileName.toLowerCase().endsWith('.zip')&&analysis.notion.pagesFound===0&&<p className="info-note">{t('jimport.notionNoPages')}</p>}
+   {analysis.notion&&analysis.notion.skippedImages>0&&<p className="info-note">{fill(t('jimport.notionSkipped'),{count:analysis.notion.skippedImages})}</p>}
    {analysis.sheets?.length>1&&<div className="import-sheets"><div><strong>{t('jimport.sheets')}</strong><p className="muted">{t('jimport.sheetsHint')}</p></div>
     <div className="import-sheet-list">{analysis.sheets.map(sh=><label key={sh.name} className={`soft-chip ${sheetPick.includes(sh.name)?'on':''}`}><input type="checkbox" checked={sheetPick.includes(sh.name)} onChange={()=>setSheetPick(p=>p.includes(sh.name)?p.filter(x=>x!==sh.name):[...p,sh.name])}/>{sh.name} · {n('jimport.sheetRows',sh.rows)}</label>)}</div>
     {(sheetPick.length!==analysis.selectedSheets.length||sheetPick.some(x=>!analysis.selectedSheets.includes(x)))&&<Button variant="secondary" loading={busy==='parse'} onClick={()=>void applySheets()}>{t('jimport.applySheets')}</Button>}</div>}
