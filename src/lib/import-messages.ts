@@ -1,6 +1,7 @@
 /** Copy for "Bring your journal to TradeData" (import wizard and history). ES and EN keep identical keys (tested). */
 export const importMessages={
  en:{
+  'jimport.xls':'Excel 97–2003 files (.xls) can’t be read. In Excel choose File → Save As → Excel Workbook (.xlsx), then upload that file.','jimport.sheets':'Sheets to import','jimport.sheetsHint':'Your workbook has several sheets. Choose the ones with your trades; columns are matched by name.','jimport.sheetRows':'{count} rows','jimport.sheetRows1':'1 row','jimport.applySheets':'Use these sheets','jimport.sheetNone':'Choose at least one sheet.',
   'jimport.issue.needsFix1':'1 row has a problem.','jimport.issue.duplicates1':'1 trade is already in TradeData.','jimport.issue.noStop1':'1 trade has no stop loss.','jimport.rowsCount1':'1 row','jimport.importN1':'Import 1 trade','jimport.doneTitle1':'1 trade imported',
   'jimport.nav':'Import','jimport.menu':'Import','jimport.fromJournal':'From another journal','jimport.fromWorkbook':'TradeData workbook',
   'jimport.eyebrow':'IMPORT','jimport.title':'Bring your journal to TradeData','jimport.description':'Move your trades, notes and screenshots from Notion, Excel, a PDF or another trading journal. Nothing is saved until you confirm.',
@@ -44,6 +45,7 @@ export const importMessages={
   'jimport.emptyAccount':'Bring your history from another journal','jimport.emptyAccountText':'Import trades, notes and screenshots from Notion, Excel or a CSV file.',
  },
  es:{
+  'jimport.xls':'Los archivos de Excel 97–2003 (.xls) no se pueden leer. En Excel elige Archivo → Guardar como → Libro de Excel (.xlsx) y sube ese archivo.','jimport.sheets':'Hojas a importar','jimport.sheetsHint':'Tu libro tiene varias hojas. Elige las que tienen tus operaciones; las columnas se relacionan por nombre.','jimport.sheetRows':'{count} filas','jimport.sheetRows1':'1 fila','jimport.applySheets':'Usar estas hojas','jimport.sheetNone':'Elige al menos una hoja.',
   'jimport.issue.needsFix1':'1 fila tiene un problema.','jimport.issue.duplicates1':'1 operación ya está en TradeData.','jimport.issue.noStop1':'1 operación no tiene stop loss.','jimport.rowsCount1':'1 fila','jimport.importN1':'Importar 1 operación','jimport.doneTitle1':'1 operación importada',
   'jimport.nav':'Importar','jimport.menu':'Importar','jimport.fromJournal':'Desde otro diario','jimport.fromWorkbook':'Libro de TradeData',
   'jimport.eyebrow':'IMPORTAR','jimport.title':'Trae tu diario a TradeData','jimport.description':'Mueve tus operaciones, notas y capturas desde Notion, Excel, un PDF u otro diario de trading. No se guarda nada hasta que confirmes.',

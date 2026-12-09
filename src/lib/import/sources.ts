@@ -12,12 +12,18 @@ const CSV_STEPS={
  en:['Export your trades from your journal or spreadsheet as a CSV file (comma, semicolon or tab separated).','Keep the first row as the column names, with one trade per row.','Include the columns you have: date, instrument, side, entry, stop loss, size, result, notes.','Upload the file here. Nothing is saved until you review and confirm.'],
  es:['Exporta tus operaciones de tu diario u hoja de cálculo como archivo CSV (separado por comas, punto y coma o tabulaciones).','Deja la primera fila con los nombres de las columnas, con una operación por fila.','Incluye las columnas que tengas: fecha, instrumento, dirección, entrada, stop loss, tamaño, resultado, notas.','Sube el archivo aquí. No se guarda nada hasta que lo revises y confirmes.'],
 };
+const EXCEL_STEPS={
+ en:['Open your trading journal workbook in Excel.','Keep the file as .xlsx, or save the trades worksheet as CSV (File → Save As → CSV UTF-8).','If the workbook has several worksheets, upload it as it is: you choose the sheets with your trades in the next step.','Upload the file here. Formulas are not run: the values saved in the file are used. Nothing is saved until you confirm.'],
+ es:['Abre en Excel el libro de tu diario de trading.','Deja el archivo como .xlsx, o guarda la hoja de operaciones como CSV (Archivo → Guardar como → CSV UTF-8).','Si el libro tiene varias hojas, súbelo tal cual: en el siguiente paso eliges las hojas con tus operaciones.','Sube el archivo aquí. Las fórmulas no se ejecutan: se usan los valores guardados en el archivo. No se guarda nada hasta que confirmes.'],
+};
+const EXCEL_IMPORTS={en:'Every row of the chosen sheets becomes a trade. Dates and times from Excel are read as they appear, notes go to the trade’s notes, and R is recalculated with your stop loss or your default risk.',
+ es:'Cada fila de las hojas elegidas se convierte en una operación. Las fechas y horas de Excel se leen tal como aparecen, las notas van a las notas de la operación y el R se recalcula con tu stop loss o tu riesgo por defecto.'};
 const CSV_IMPORTS={en:'Every row becomes a trade. Notes go to the trade’s notes, links to screenshots become its screenshot links, and R is recalculated with your stop loss or your default risk.',
  es:'Cada fila se convierte en una operación. Las notas van a las notas de la operación, los enlaces a capturas quedan como sus enlaces y el R se recalcula con tu stop loss o tu riesgo por defecto.'};
 
 export const SOURCES:ImportSource[]=[
  {key:'notion',group:'sheets',badge:'N',name:'Notion',accept:'.zip,.csv',extensions:['zip','csv'],enabled:false},
- {key:'excel',group:'sheets',badge:'XL',name:'Excel',accept:'.xlsx,.xls,.csv',extensions:['xlsx','xls','csv'],enabled:false},
+ {key:'excel',group:'sheets',badge:'XL',name:'Excel',accept:'.xlsx,.xls,.csv',extensions:['xlsx','xls','csv'],enabled:true,steps:EXCEL_STEPS,imports:EXCEL_IMPORTS},
  {key:'google_sheets',group:'sheets',badge:'GS',name:'Google Sheets',accept:'.xlsx,.csv',extensions:['xlsx','csv'],enabled:false},
  {key:'csv',group:'sheets',badge:'CSV',name:'',accept:'.csv,.txt',extensions:['csv','txt'],enabled:true,steps:CSV_STEPS,imports:CSV_IMPORTS},
  {key:'pdf',group:'sheets',badge:'PDF',name:'PDF',accept:'.pdf',extensions:['pdf'],enabled:false,beta:true},

@@ -16,7 +16,7 @@ import {SOURCES,MAX_UPLOAD_BYTES,sourceByKey,type SourceKey} from '@/lib/import/
 import {TARGETS,REQUIRED,type ColumnMatch,type MappingValue,type DateOrder} from '@/lib/import/fields';
 
 type Account={id:string;name:string;initialBalance:string;defaultRiskPercent:string|null;currency:string};
-type Analysis={job:{id:string;source:string;fileName:string;rows:number;columns:number};columns:ColumnMatch[];samples:string[][];remembered:boolean;dateOrder:{order:'mdy'|'dmy';certain:boolean};accounts:Account[]};
+type Analysis={job:{id:string;source:string;fileName:string;rows:number;columns:number};sheets:{name:string;rows:number}[];selectedSheets:string[];columns:ColumnMatch[];samples:string[][];remembered:boolean;dateOrder:{order:'mdy'|'dmy';certain:boolean};accounts:Account[]};
 type Symbol={raw:string;rows:number;instrumentId:string|null;symbol:string|null};
 type Summary={ready:number;needsFix:number;duplicates:number;noStop:number;estimated:number;notes:number;shots:number;netUsd:number;netR:number|null;from:string|null;to:string|null};
 type Preview={date:string|null;time:string|null;symbol:string;rawSymbol:string;side:'long'|'short'|null;entry:number|null;pnl:number|null;r:number|null;rEstimated:boolean;notes:string;shots:number};
@@ -37,6 +37,7 @@ export function ImportWizard(){
  const [analysis,setAnalysis]=useState<Analysis|null>(null),[columns,setColumns]=useState<ColumnMatch[]>([]);
  const [accountId,setAccountId]=useState(''),[dateOrder,setDateOrder]=useState<DateOrder>('mdy'),[fromZone,setFromZone]=useState(browserZone()),toZone=useMemo(browserZone,[]);
  const [symbols,setSymbols]=useState<Symbol[]>([]),[aliases,setAliases]=useState<Record<string,string>>({}),[picking,setPicking]=useState<string|null>(null);
+ const [sheetPick,setSheetPick]=useState<string[]>([]);
  const [summary,setSummary]=useState<Summary|null>(null),[rows,setRows]=useState<Row[]>([]),[total,setTotal]=useState(0),[page,setPage]=useState(1),[filter,setFilter]=useState<Filter>('all');
  const [progress,setProgress]=useState({done:0,total:0}),[result,setResult]=useState<{imported:number}|null>(null);
  // Singular wording when the count is 1.
@@ -48,6 +49,7 @@ export function ImportWizard(){
  function choose(f:File|null|undefined){
   if(!f)return;setError('');
   const ext=f.name.toLowerCase().split('.').pop()||'';
+  if(ext==='xls'){setError(t('jimport.xls'));return;}
   if(!src.extensions.includes(ext)){setError(fill(t('jimport.wrongType'),{types:src.extensions.map(e=>`.${e}`).join(', ')}));return;}
   if(f.size>MAX_UPLOAD_BYTES){setError(t('jimport.tooBig'));return;}
   setFile(f);
@@ -67,10 +69,17 @@ export function ImportWizard(){
    if(upErr)throw new Error(upErr.message);
    setBusy('parse');
    const a=await api<Analysis>(`/api/imports/${id}/parse`,{method:'POST'});
-   setAnalysis(a);setColumns(a.columns);setDateOrder(a.dateOrder.order);
+   setAnalysis(a);setColumns(a.columns);setDateOrder(a.dateOrder.order);setSheetPick(a.selectedSheets||[]);
    setAccountId(a.accounts.some(x=>x.id===account?.id)?account!.id:a.accounts[0]?.id??'');
    setStep(2);
   }catch(e){setError(message(e));}finally{setBusy('');}
+ }
+ // A different set of sheets: read the workbook again with them.
+ async function applySheets(){
+  if(!sheetPick.length){setError(t('jimport.sheetNone'));return;}
+  setBusy('parse');setError('');
+  try{const a=await api<Analysis>(`/api/imports/${jobId}/parse`,{method:'POST',body:JSON.stringify({sheets:sheetPick})});setAnalysis(a);setColumns(a.columns);setDateOrder(a.dateOrder.order);setSheetPick(a.selectedSheets);}
+  catch(e){setError(message(e));}finally{setBusy('');}
  }
  async function cancelAlready(){if(already)await api(`/api/imports/${already.jobId}`,{method:'DELETE'}).catch(()=>{});setAlready(null);}
  const onPaste=(e:ClipboardEvent)=>{const f=e.clipboardData.files[0];if(f){e.preventDefault();choose(f);}};
@@ -153,6 +162,9 @@ export function ImportWizard(){
    <div className="import-file"><span className={`import-badge b-${analysis.job.source}`}>{sourceByKey(analysis.job.source)?.badge}</span>
     <div><strong>{analysis.job.fileName}</strong><small>{fill(t('jimport.fileMeta'),{source:sourceName(analysis.job.source as SourceKey),rows:analysis.job.rows.toLocaleString(),columns:analysis.job.columns})}</small></div>
     <label className="import-into"><span>{t('jimport.into')}</span><select value={accountId} onChange={e=>setAccountId(e.target.value)}>{analysis.accounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label></div>
+   {analysis.sheets?.length>1&&<div className="import-sheets"><div><strong>{t('jimport.sheets')}</strong><p className="muted">{t('jimport.sheetsHint')}</p></div>
+    <div className="import-sheet-list">{analysis.sheets.map(sh=><label key={sh.name} className={`soft-chip ${sheetPick.includes(sh.name)?'on':''}`}><input type="checkbox" checked={sheetPick.includes(sh.name)} onChange={()=>setSheetPick(p=>p.includes(sh.name)?p.filter(x=>x!==sh.name):[...p,sh.name])}/>{sh.name} · {n('jimport.sheetRows',sh.rows)}</label>)}</div>
+    {(sheetPick.length!==analysis.selectedSheets.length||sheetPick.some(x=>!analysis.selectedSheets.includes(x)))&&<Button variant="secondary" loading={busy==='parse'} onClick={()=>void applySheets()}>{t('jimport.applySheets')}</Button>}</div>}
    <div className="import-required"><span>{t('jimport.required')}</span>{([['openTime','date'],['instrument','instrument'],['direction','direction']] as const).map(([target,key])=><em key={key} className={has(target)?'ok':''}>{has(target)&&<Check size={12}/>}{t(`jimport.req.${key}` as MessageKey)}</em>)}
     <em className={hasResult?'ok':''}>{hasResult&&<Check size={12}/>}{t('jimport.req.result')}</em>
     <small>{fill(t('jimport.matchedCount'),{matched:analysis.columns.filter(c=>c.status==='matched').length,total:analysis.columns.length})}</small></div>

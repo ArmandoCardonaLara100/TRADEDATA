@@ -1,6 +1,7 @@
 import {z} from 'zod';
 import {createHash} from 'node:crypto';
-import {readCsv,ImportFileError,MAX_COLUMNS,type ParsedTable} from '../import/csv';
+import {readCsv,ImportFileError,MAX_COLUMNS} from '../import/csv';
+import {readXlsx,combineSheets} from '../import/xlsx';
 import {TARGETS,REQUIRED,headerKey,suggestMapping,detectDateOrder,type Mapping,type DateOrder} from '../import/fields';
 import {mapRow,duplicateKey,isDuplicate} from '../import/map-rows';
 import {sourceByKey,MAX_UPLOAD_BYTES} from '../import/sources';
@@ -971,6 +972,7 @@ export async function createImportJob(userId:string,raw:unknown){
  const ext=input.fileName.toLowerCase().split('.').pop()||'';
  if(!source.extensions.includes(ext))throw new HttpError(422,`Choose a ${source.extensions.map(e=>`.${e}`).join(', ')} file.`);
  if(/\.(xlsm|xltm|exe|bat|cmd|sh|js|msi|dll|com|scr)$/i.test(input.fileName))throw new HttpError(422,'This type of file is not accepted.');
+ if(ext==='xls')throw new HttpError(422,'Excel 97–2003 files (.xls) can’t be read. In Excel choose File → Save As → Excel Workbook (.xlsx), then upload that file.');
  if(input.size>MAX_UPLOAD_BYTES)throw new HttpError(413,'Files can be up to 50 MB.');
  const db=await supabaseServer();
  const previous=await db.from('import_jobs').select('id,file_name,imported_at').eq('user_id',userId).eq('file_sha256',input.sha256).eq('status','imported').order('imported_at',{ascending:false}).limit(1);check(previous.error);
@@ -982,7 +984,9 @@ export async function createImportJob(userId:string,raw:unknown){
 }
 
 /** Step 2a: read the uploaded file, keep every row, and suggest where each column goes. */
-export async function parseImportJob(userId:string,id:string){
+/** Step 2a: read the uploaded file (CSV or Excel), keep every row, and suggest where each column goes. With several sheets, `sheets` chooses which to import. */
+export async function parseImportJob(userId:string,id:string,raw:unknown={}){
+ const {sheets:chosen}=z.object({sheets:z.array(z.string().max(100)).max(50).optional()}).parse(raw??{});
  const db=await supabaseServer(),job=await ownedJob(db,userId,id);
  if(!['uploaded','mapping','ready','failed'].includes(job.status))throw new HttpError(409,'This import was already imported.');
  const ext=job.file_name.toLowerCase().split('.').pop()||'';
@@ -991,8 +995,16 @@ export async function parseImportJob(userId:string,id:string){
  const bytes=new Uint8Array(await file.data.arrayBuffer());
  if(bytes.length>MAX_UPLOAD_BYTES)throw new HttpError(413,'Files can be up to 50 MB.');
  if(sha256Bytes(bytes)!==job.file_sha256)throw new HttpError(422,'The uploaded file does not match. Upload it again.');
- let table:ParsedTable;
- try{table=readCsv(bytes);}catch(e){
+ let table:{headers:string[];rows:string[][]},sheetList:{name:string;rows:number}[]=[],selected:string[]=[];
+ try{
+  if(ext==='xlsx'){
+   const sheets=readXlsx(bytes);sheetList=sheets.map(x=>({name:x.name,rows:x.rows.length}));
+   // Default: the sheet with the most rows; or the ones the trader chose.
+   const pick=chosen?.length?sheets.filter(x=>chosen.includes(x.name)):[[...sheets].sort((a,b)=>b.rows.length-a.rows.length)[0]];
+   if(!pick.length)throw new ImportFileError('empty','Choose at least one sheet.');
+   selected=pick.map(x=>x.name);table=combineSheets(pick);
+  }else table=readCsv(bytes);
+ }catch(e){
   await db.from('import_jobs').update({status:'failed',stats:{...(job.stats as object),error:e instanceof ImportFileError?e.code:'unreadable'}}).eq('id',id);
   throw new HttpError(422,e instanceof Error?e.message:'The file could not be read.');
  }
@@ -1007,9 +1019,9 @@ export async function parseImportJob(userId:string,id:string){
  const dateCol=columns.findIndex(c=>c.target==='openTime');
  const order=dateCol>=0?detectDateOrder(table.rows.slice(0,500).map(r=>r[dateCol])):{order:'mdy' as const,certain:true};
  const samples=table.headers.map((_,i)=>[...new Set(table.rows.map(r=>r[i]).filter(Boolean))].slice(0,3).map(v=>v.slice(0,60)));
- const stats={rows:table.rows.length,columns:table.headers.length,headers:table.headers,delimiter:table.delimiter,remembered:Boolean(saved.data),dateOrder:order};
+ const stats={rows:table.rows.length,columns:table.headers.length,headers:table.headers,sheets:sheetList,selectedSheets:selected,remembered:Boolean(saved.data),dateOrder:order};
  check((await db.from('import_jobs').update({status:'mapping',stats}).eq('id',id)).error);
- return {job:{id,source:job.source,fileName:job.file_name,rows:table.rows.length,columns:table.headers.length},columns,samples,remembered:Boolean(saved.data),dateOrder:order,accounts:await importAccountsFor(db,userId)};
+ return {job:{id,source:job.source,fileName:job.file_name,rows:table.rows.length,columns:table.headers.length},sheets:sheetList,selectedSheets:selected,columns,samples,remembered:Boolean(saved.data),dateOrder:order,accounts:await importAccountsFor(db,userId)};
 }
 
 /** Step 2b: each distinct instrument in the chosen column, and how it is read. */
