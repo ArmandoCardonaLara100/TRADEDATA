@@ -1127,7 +1127,7 @@ button.text-link{background:none;border:0;padding:0;cursor:pointer;font:inherit;
 .legal-links a{color:inherit;text-decoration:underline;text-decoration-color:transparent;text-underline-offset:3px}
 .legal-links a:hover{color:var(--text-secondary);text-decoration-color:currentColor}
 .landing-legal-links{display:flex;flex-direction:column;gap:11px}
-.auth-main-foot{display:flex;flex-direction:column;align-items:center;gap:6px;padding:0 20px}
+.auth-main-foot{display:flex;flex-direction:column;align-items:center;gap:6px;padding:0 20px;font-size:11px;color:var(--text-secondary)}
 .auth-main-foot .legal-links{justify-content:center}
 .sidebar-legal{padding:10px 12px 4px;font-size:10.5px;gap:2px 12px}
 .consent-check{display:flex;align-items:flex-start;gap:10px;font-size:13px;line-height:1.5;color:var(--text-secondary)}
@@ -1135,7 +1135,7 @@ button.text-link{background:none;border:0;padding:0;cursor:pointer;font:inherit;
 .consent-check label{cursor:pointer}
 .consent-check a{color:var(--accent);font-weight:600;text-decoration:underline;text-underline-offset:2px}
 .auth-privacy-notice{font-size:11px;line-height:1.55;color:var(--text-faint);margin-top:-6px}
-.auth-privacy-notice a{color:var(--text-secondary);text-decoration:underline;text-underline-offset:2px}
+.auth-privacy-notice a{color:var(--accent);font-weight:600;text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
 .auth-form .button:disabled,.auth-form button:disabled{opacity:.45;cursor:not-allowed}
 .legal-page{min-height:100vh;display:flex;flex-direction:column;background:var(--canvas);color:var(--text)}
 .legal-header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px clamp(18px,4vw,40px);border-bottom:1px solid var(--border)}

@@ -7,6 +7,6 @@ export const dynamic='force-dynamic';
 export default async function Register({searchParams}:{searchParams:Promise<{authError?:string}>}){
  if(await currentUser())redirect('/dashboard');
  const params=await searchParams;
- const notice=<QuotedParagraph source={await readLegalDocument('aviso-simplificado')}/>;
+ const notice=<QuotedParagraph source={await readLegalDocument('aviso-simplificado')} origin="https://www.tradingdata.tech"/>;
  return <AuthForm register initialErrorKey={params.authError==='terms'?'auth.termsRequired':undefined} privacyNotice={notice}/>;
 }
