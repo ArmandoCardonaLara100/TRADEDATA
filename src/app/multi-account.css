@@ -1121,3 +1121,47 @@ button.text-link{background:none;border:0;padding:0;cursor:pointer;font:inherit;
 .import-pdf p{margin:4px 0 0;font-size:12.5px}
 .import-pdf .import-pill{margin-left:6px}
 .import-preview td .import-pill{margin-left:6px}
+
+/* Legal: footer links, registration consent and the public legal pages. */
+.legal-links{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11px;color:var(--text-faint)}
+.legal-links a{color:inherit;text-decoration:underline;text-decoration-color:transparent;text-underline-offset:3px}
+.legal-links a:hover{color:var(--text-secondary);text-decoration-color:currentColor}
+.landing-legal-links{display:flex;flex-direction:column;gap:11px}
+.auth-main-foot{display:flex;flex-direction:column;align-items:center;gap:6px;padding:0 20px}
+.auth-main-foot .legal-links{justify-content:center}
+.sidebar-legal{padding:10px 12px 4px;font-size:10.5px;gap:2px 12px}
+.consent-check{display:flex;align-items:flex-start;gap:10px;font-size:13px;line-height:1.5;color:var(--text-secondary)}
+.consent-check input{width:17px;height:17px;margin:2px 0 0;flex:0 0 auto;accent-color:var(--accent);cursor:pointer}
+.consent-check label{cursor:pointer}
+.consent-check a{color:var(--accent);font-weight:600;text-decoration:underline;text-underline-offset:2px}
+.auth-privacy-notice{font-size:11px;line-height:1.55;color:var(--text-faint);margin-top:-6px}
+.auth-privacy-notice a{color:var(--text-secondary);text-decoration:underline;text-underline-offset:2px}
+.auth-form .button:disabled,.auth-form button:disabled{opacity:.45;cursor:not-allowed}
+.legal-page{min-height:100vh;display:flex;flex-direction:column;background:var(--canvas);color:var(--text)}
+.legal-header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px clamp(18px,4vw,40px);border-bottom:1px solid var(--border)}
+.legal-header-actions{display:flex;align-items:center;gap:14px}
+.legal-back{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--text-secondary)}
+.legal-back:hover{color:var(--text)}
+.legal-content{flex:1;padding:clamp(28px,6vw,64px) clamp(18px,4vw,40px)}
+.legal-document{max-width:760px;margin:0 auto;font-size:15px;line-height:1.75;color:var(--text-secondary);overflow-wrap:anywhere}
+.legal-document h1{font-size:clamp(26px,4vw,34px);color:var(--text);margin-bottom:10px}
+.legal-document h2{font-size:19px;color:var(--text);margin:40px 0 12px;letter-spacing:-.3px}
+.legal-document h3{font-size:16px;color:var(--text);margin:28px 0 10px}
+.legal-document h4,.legal-document h5,.legal-document h6{font-size:15px;color:var(--text);margin:22px 0 8px}
+.legal-document p{margin:0 0 14px;color:var(--text-secondary)}
+.legal-document ul,.legal-document ol{margin:0 0 16px;padding-left:24px}
+.legal-document li{margin:0 0 7px;padding-left:2px}
+.legal-document li p{margin-bottom:8px}
+.legal-document strong{color:var(--text);font-weight:600}
+.legal-document a{color:var(--accent);text-decoration:underline;text-underline-offset:2px}
+.legal-document blockquote{margin:0 0 16px;padding:12px 16px;border-left:3px solid var(--accent);background:var(--surface);border-radius:0 10px 10px 0}
+.legal-document blockquote p:last-child{margin-bottom:0}
+.legal-document hr{border:0;border-top:1px solid var(--border);margin:32px 0}
+.legal-document code{font-size:.9em;padding:1px 5px;border-radius:5px;background:var(--surface);border:1px solid var(--border)}
+.legal-table{overflow-x:auto;margin:0 0 18px;border:1px solid var(--border);border-radius:10px}
+.legal-table table{width:100%;border-collapse:collapse;font-size:13.5px;line-height:1.55}
+.legal-table th,.legal-table td{padding:10px 12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--border)}
+.legal-table th{color:var(--text);font-weight:600;background:var(--surface)}
+.legal-table tr:last-child td{border-bottom:0}
+.legal-footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:20px clamp(18px,4vw,40px);border-top:1px solid var(--border);font-size:11px;color:var(--text-faint)}
+@media (max-width:640px){.legal-document{font-size:14.5px}.legal-document h2{margin-top:32px}.legal-header .brand{transform:scale(.9);transform-origin:left center}}

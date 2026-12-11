@@ -2,7 +2,8 @@ import type { NextConfig } from 'next';
 // Session images are uploaded to and shown from Supabase Storage directly (they can be larger than the app server allows).
 const storage=(()=>{try{return new URL(process.env.NEXT_PUBLIC_SUPABASE_URL||'').origin;}catch{return '';}})();
 const config: NextConfig = {
- serverExternalPackages:['@electric-sql/pglite','pg','pdfjs-dist'], poweredByHeader:false,
+ serverExternalPackages:['@electric-sql/pglite','pg','pdfjs-dist'],
+ outputFileTracingIncludes:{'/register':['./legal/*.md'],'/aviso-de-privacidad':['./legal/*.md'],'/terminos':['./legal/*.md']}, poweredByHeader:false,
  async headers(){return [{source:'/(.*)',headers:[
   {key:'X-Content-Type-Options',value:'nosniff'}, {key:'X-Frame-Options',value:'DENY'},
   {key:'Referrer-Policy',value:'strict-origin-when-cross-origin'},

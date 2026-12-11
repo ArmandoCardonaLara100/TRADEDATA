@@ -291,16 +291,22 @@ export type Database = {
           created_at: string
           id: string
           name: string
+          terms_accepted_at: string | null
+          terms_version: string | null
         }
         Insert: {
           created_at?: string
           id: string
           name?: string
+          terms_accepted_at?: string | null
+          terms_version?: string | null
         }
         Update: {
           created_at?: string
           id?: string
           name?: string
+          terms_accepted_at?: string | null
+          terms_version?: string | null
         }
         Relationships: []
       }
