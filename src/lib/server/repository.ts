@@ -6,11 +6,14 @@ import {readNotion} from '../import/notion';
 import {readPdf} from '../import/pdf';
 import {readMetaTrader,symbolCandidates,MT_HEADERS} from '../import/metatrader';
 import {PRESETS} from '../import/presets';
-import {groupFills,FILL_HEADERS,FILL_MAPPING} from '../import/fills';
+import {groupFills,FILL_HEADERS,FILL_MAPPING,FILL_NUMBER_FORMATS} from '../import/fills';
 import sharp from 'sharp';
 import {randomUUID} from 'node:crypto';
-import {TARGETS,REQUIRED,headerKey,suggestMapping,detectDateOrder,type Mapping,type DateOrder} from '../import/fields';
-import {mapRow,duplicateKey,isDuplicate} from '../import/map-rows';
+import {TARGETS,REQUIRED,headerKey,suggestMapping,fold,type Mapping,type DateOrder,type Target} from '../import/fields';
+import {detectDateFormat,type NumberFormat} from '../import/normalize';
+import {dateFormatFor,describeFields,numberFormatsFor,fileRow,reportCsv,rowState,shownProblems,NUMERIC_TARGETS} from '../import/review';
+import {mapRow,duplicateKey,isDuplicate,type MappedRow,type RowFix,type Problem} from '../import/map-rows';
+import {importMessages} from '../import-messages';
 import {sourceByKey,MAX_UPLOAD_BYTES} from '../import/sources';
 import {instrumentById,instrumentForSymbol} from '../instruments';
 import {defaultPointValue} from '../analytics/session';
@@ -975,11 +978,15 @@ export async function attachImportImages(db:Db,userId:string,id:string,deadline:
  return pending;
 }
 export const IMPORT_BUCKET='journal-imports';
-type ImportConfig={mapping:Mapping;accountId:string;fromZone:string;toZone:string;dateOrder:DateOrder;groupFills?:boolean};
+type ImportConfig={mapping:Mapping;accountId:string;fromZone:string;toZone:string;dateOrder:DateOrder;groupFills?:boolean;numberFormats?:Record<string,NumberFormat>;directionMap?:Record<string,'long'|'short'>};
 const importConfigSchema=z.object({
  mapping:z.record(z.string().max(120),z.enum([...TARGETS,'ignore'])).refine(m=>Object.keys(m).length<=MAX_COLUMNS,'Too many columns.'),
  accountId:z.uuid(),fromZone:z.string().max(64).refine(validTimeZone,'Choose a valid time zone.'),toZone:z.string().max(64).refine(validTimeZone,'Choose a valid time zone.'),
  dateOrder:z.enum(['auto','mdy','dmy']),groupFills:z.boolean().default(false),pdfChecked:z.boolean().default(false),aliases:z.record(z.string().max(30),z.string().regex(/^[a-z0-9]{1,12}$/)).default({}),
+ /** Decimal separator the trader chose for a column (header). */
+ numberFormats:z.record(z.string().max(120),z.enum(['dot','comma'])).refine(m=>Object.keys(m).length<=MAX_COLUMNS).default({}),
+ /** The trader's mapping of direction values the app doesn't know (folded value). */
+ directionMap:z.record(z.string().max(60),z.enum(['long','short'])).refine(m=>Object.keys(m).length<=200).default({}),
 });
 const sha256=(s:string)=>createHash('sha256').update(s).digest('hex');
 
@@ -1048,7 +1055,7 @@ export async function parseImportJob(userId:string,id:string,raw:unknown={}){
  const bytes=new Uint8Array(await file.data.arrayBuffer());
  if(bytes.length>MAX_UPLOAD_BYTES)throw new HttpError(413,'Files can be up to 50 MB.');
  if(sha256Bytes(bytes)!==job.file_sha256)throw new HttpError(422,'The uploaded file does not match. Upload it again.');
- let table:{headers:string[];rows:string[][]},sheetList:{name:string;rows:number}[]=[],selected:string[]=[];
+ let table:{headers:string[];rows:string[][];typed?:boolean[]},sheetList:{name:string;rows:number}[]=[],selected:string[]=[];
  let pdf:{pages:number;textPages:number;scannedPages:number}|null=null;
  let notion:ReturnType<typeof readNotion>|null=null,metatrader:{kind:string;account:string;skipped:number}|null=null;
  try{
@@ -1059,11 +1066,14 @@ export async function parseImportJob(userId:string,id:string,raw:unknown={}){
    // A MetaTrader report (HTML, Open XML or XML): its closed positions in fixed columns.
    const mt=readMetaTrader(bytes,ext);metatrader={kind:mt.kind,account:mt.account,skipped:mt.skipped};
    if(!mt.rows.length)throw new ImportFileError('empty','This report has no closed positions in the chosen period.');
-   table={headers:[...MT_HEADERS],rows:mt.rows};
+   // MetaTrader always writes a dot decimal: its numbers are read as exact.
+   table={headers:[...MT_HEADERS],rows:mt.rows,typed:MT_HEADERS.map(()=>true)};
   }else if(ext==='xlsx'){
    const sheets=readXlsx(bytes);sheetList=sheets.map(x=>({name:x.name,rows:x.rows.length}));
    // Default: the sheet with the most rows; or the ones the trader chose.
-   const pick=chosen?.length?sheets.filter(x=>chosen.includes(x.name)):[[...sheets].sort((a,b)=>b.rows.length-a.rows.length)[0]];
+   // Default: the sheet whose columns look most like trades (date, instrument, direction), then the one with most rows.
+   const fit=(x:typeof sheets[number])=>suggestMapping(x.headers,x.rows).filter(c=>REQUIRED.includes(c.target as never)&&c.status==='matched').length;
+   const pick=chosen?.length?sheets.filter(x=>chosen.includes(x.name)):[[...sheets].sort((a,b)=>fit(b)-fit(a)||b.rows.length-a.rows.length)[0]];
    if(!pick.length)throw new ImportFileError('empty','Choose at least one sheet.');
    selected=pick.map(x=>x.name);table=combineSheets(pick);
   }else if(job.source==='notion'){
@@ -1099,10 +1109,13 @@ export async function parseImportJob(userId:string,id:string,raw:unknown={}){
  // Columns read from a PDF are always shown for a check.
  const columns=pdf?suggested.map(c=>c.target==='ignore'?c:{...c,status:'check' as const,reason:'from_pdf' as const}):suggested;
  const dateCol=columns.findIndex(c=>c.target==='openTime');
- const order=dateCol>=0?detectDateOrder(table.rows.slice(0,500).map(r=>r[dateCol])):{order:'mdy' as const,certain:true};
+ // Day/month order only when the dates establish it; otherwise the trader chooses in step 3.
+ const detected=dateCol>=0?detectDateFormat(table.rows.map(r=>r[dateCol]??'')):null;
+ const order={order:detected?.order??null,certain:detected?.certain??true,conflict:detected?.conflict??false};
+ const typed=table.headers.filter((_,i)=>table.typed?.[i]);
  const samples=table.headers.map((_,i)=>[...new Set(table.rows.map(r=>r[i]).filter(Boolean))].slice(0,3).map(v=>v.slice(0,60)));
  const notionStats=notion?{pagesWithNotes:notion.pagesWithNotes,images:images.reduce((n,l)=>n+l.filter(Boolean).length,0),imageRows:images.filter(l=>l.some(Boolean)).length,skippedImages:notion.skippedImages,pagesFound:notion.pagesFound}:null;
- const stats={rows:table.rows.length,columns:table.headers.length,headers:table.headers,sheets:sheetList,selectedSheets:selected,notion:notionStats,metatrader,pdf,remembered:Boolean(saved.data),dateOrder:order};
+ const stats={rows:table.rows.length,columns:table.headers.length,headers:table.headers,sheets:sheetList,selectedSheets:selected,notion:notionStats,metatrader,pdf,remembered:Boolean(saved.data),dateOrder:order,typed};
  check((await db.from('import_jobs').update({status:'mapping',stats}).eq('id',id)).error);
  return {job:{id,source:job.source,fileName:job.file_name,rows:table.rows.length,columns:table.headers.length},notion:notionStats,metatrader,pdf,preview:pdf?table.rows.slice(0,5):null,sheets:sheetList,selectedSheets:selected,columns,samples,remembered:Boolean(saved.data),dateOrder:order,accounts:await importAccountsFor(db,userId)};
 }
@@ -1132,75 +1145,136 @@ export async function reviewImportJob(userId:string,id:string,raw:unknown){
   const rows=Object.entries(cfg.aliases).filter(([,v])=>instrumentById(v)).map(([alias,instrument_id])=>({user_id:userId,alias:normalizeAlias(alias),instrument_id}));
   if(rows.length)check((await db.from('user_symbol_aliases').upsert(rows,{onConflict:'user_id,alias'})).error);
  }
- const headers=((job.stats as {headers?:string[]}).headers)||[];
- const options={mapping:cfg.mapping,accountId:cfg.accountId,accounts,fromZone:cfg.fromZone,toZone:cfg.toZone,dateOrder:cfg.dateOrder,resolveSymbol:await symbolResolver(db,userId),pointValue:await pointValues(db,userId)};
+ const headers=((job.stats as {headers?:string[]}).headers)||[],typed=new Set(((job.stats as {typed?:string[]}).typed)||[]);
+ const table=await readImportTable(db,userId,job),cellsOf=table.map(r=>r.raw.c);
+ // How dates and numbers are read: established by the file, or chosen by the trader — never guessed.
+ const dateChoice=dateFormatFor(headers,cellsOf,cfg.mapping,cfg.dateOrder);
+ const numberChoices=numberFormatsFor(headers,cellsOf,cfg.mapping,cfg.numberFormats,typed);
+ const numberFormats=Object.fromEntries(numberChoices.filter(n=>n.format).map(n=>[n.header,n.format!]));
+ const directionMap=Object.fromEntries(Object.entries(cfg.directionMap).map(([k,v])=>[fold(k),v]));
+ const dateOrder:DateOrder=dateChoice.order??'auto';
+ const options={mapping:cfg.mapping,accountId:cfg.accountId,accounts,fromZone:cfg.fromZone,toZone:cfg.toZone,dateOrder,numberFormats,directionMap,resolveSymbol:await symbolResolver(db,userId),pointValue:await pointValues(db,userId)};
  const existing=(await loadTrades(db,userId,accounts.map(a=>a.id))).flatMap(t=>{const k=duplicateKey({accountId:t.accountId,symbol:t.symbol,date:t.date,time:t.tradeTime,size:t.lots??null});return k?[k]:[];});
  const seen:NonNullable<ReturnType<typeof duplicateKey>>[]=[];
- const out=[];let ready=0,needsFix=0,duplicates=0,noStop=0,estimated=0,notes=0,shots=0,netUsd=0,netR=0,withR=0,from:string|null=null,to:string|null=null;
- const table=await readImportTable(db,userId,job);
+ const out=[];let ready=0,needsFix=0,duplicates=0,skipped=0,warnings=0,noStop=0,estimated=0,notes=0,shots=0,netUsd=0,netR=0,withR=0,from:string|null=null,to:string|null=null;
+ const results:MappedRow[]=[];
  // Fills (executions): one trade per group of rows, stored on the row of its first fill.
  const grouped=new Map<number,{cells:string[];rows:number[]}>(),member=new Set<number>();
  let groupedFills=0,groupedTrades=0;
  if(cfg.groupFills){
-  const g=groupFills(headers,table.map(r=>r.raw.c),cfg.mapping,{dateOrder:cfg.dateOrder,pointValue:(sym,price)=>options.pointValue(options.resolveSymbol(sym)?.symbol??sym,price)});
+  const g=groupFills(headers,cellsOf,cfg.mapping,{dateOrder:dateOrder==='auto'?'mdy':dateOrder,pointValue:(sym,price)=>options.pointValue(options.resolveSymbol(sym)?.symbol??sym,price)});
   for(const t of g.trades){const first=table[t.rows[0]].row_index;grouped.set(first,{cells:t.cells,rows:t.rows});t.rows.slice(1).forEach(i=>member.add(table[i].row_index));groupedFills+=t.rows.length;groupedTrades++;}
  }
  for(const r of table){
   if(member.has(r.row_index)){out.push({job_id:id,row_index:r.row_index,user_id:userId,raw:r.raw,mapped:null,issues:['grouped'],status:'skipped',trade_id:null});continue;}
   const group=grouped.get(r.row_index);
-  const m=group?mapRow([...FILL_HEADERS],group.cells,{...options,mapping:FILL_MAPPING}):mapRow(headers,r.raw.c,options,r.raw.fix??{});
+  // Fills are grouped into trades by the app itself: their numbers are already exact.
+  const m=group?mapRow([...FILL_HEADERS],group.cells,{...options,mapping:FILL_MAPPING,numberFormats:FILL_NUMBER_FORMATS}):mapRow(headers,r.raw.c,options,r.raw.fix??{});
+  results.push(m);
   m.mapped.preview.shots+=Math.min(r.raw.images?.length??0,4-Math.min(4,m.mapped.preview.shots));
   if((job.stats as {pdf?:unknown}).pdf)m.issues.push('from_pdf');
   // A row the trader chose to leave out stays out.
-  if(r.raw.skip){out.push({job_id:id,row_index:r.row_index,user_id:userId,raw:r.raw,mapped:m.mapped,issues:m.issues,status:'skipped',trade_id:null});continue;}
+  if(r.raw.skip){skipped++;out.push({job_id:id,row_index:r.row_index,user_id:userId,raw:r.raw,mapped:m.mapped,issues:m.issues,status:'skipped',trade_id:null});continue;}
   if(m.status==='ready'){
    const e=m.mapped.executions![0],k=duplicateKey({accountId:String(e.accountId),symbol:String(m.mapped.shared!.symbol),date:m.mapped.preview.date,time:m.mapped.preview.time,size:(e.lots as string|null)??null});
    if(k&&(existing.some(x=>isDuplicate(k,x))||seen.some(x=>isDuplicate(k,x)))){m.status='duplicate';m.issues.push('duplicate');}
    else if(k)seen.push(k);
   }
   const p=m.mapped.preview;
-  if(m.status==='ready'){ready++;if(m.issues.includes('no_stop'))noStop++;if(p.rEstimated)estimated++;if(p.notes)notes++;shots+=p.shots;netUsd+=p.pnl??0;if(p.r!==null){netR+=p.r;withR++;}
+  if(m.status==='ready'){ready++;if(rowState('ready',m.issues)==='warning')warnings++;if(m.issues.includes('no_stop'))noStop++;if(p.rEstimated)estimated++;if(p.notes)notes++;shots+=p.shots;netUsd+=p.pnl??0;if(p.r!==null){netR+=p.r;withR++;}
    if(p.date){if(!from||p.date<from)from=p.date;if(!to||p.date>to)to=p.date;}}
   else if(m.status==='duplicate')duplicates++;else needsFix++;
   out.push({job_id:id,row_index:r.row_index,user_id:userId,raw:r.raw,mapped:m.mapped,issues:m.issues,status:m.status,trade_id:null});
  }
  for(let i=0;i<out.length;i+=500)check((await db.from('import_rows').upsert(out.slice(i,i+500) as never,{onConflict:'job_id,row_index'})).error);
  check((await db.from('import_mappings').upsert({user_id:userId,source:job.source,header_signature:sha256(headerKey(headers)),mapping:cfg.mapping,updated_at:new Date().toISOString()},{onConflict:'user_id,source,header_signature'})).error);
- const {aliases:_a,...config}=cfg;void _a;
- const summary={ready,needsFix,duplicates,noStop,estimated,notes,shots,netUsd:Math.round(netUsd*100)/100,netR:withR?Math.round(netR*100)/100:null,from,to,...(cfg.groupFills?{groupedFills,groupedTrades}:{})};
- check((await db.from('import_jobs').update({status:'ready',account_id:cfg.accountId,timezone:cfg.fromZone,stats:{...(job.stats as object),config,summary}}).eq('id',id)).error);
- return {summary,...await importRows(userId,id,new URLSearchParams())};
+ const {aliases:_a,...rest}=cfg;void _a;
+ // The formats actually used are kept, so corrections later read the file the same way.
+ const config={...rest,dateOrder,numberFormats,directionMap};
+ const fields=describeFields({headers,rows:table.map(r=>({index:r.row_index,cells:r.raw.c})),mapping:cfg.mapping,date:dateChoice,numbers:numberChoices,directionMap,results});
+ const summary={ready,needsFix,duplicates,skipped,warnings,total:table.length,noStop,estimated,notes,shots,netUsd:Math.round(netUsd*100)/100,netR:withR?Math.round(netR*100)/100:null,from,to,...(cfg.groupFills?{groupedFills,groupedTrades}:{})};
+ check((await db.from('import_jobs').update({status:'ready',account_id:cfg.accountId,timezone:cfg.fromZone,stats:{...(job.stats as object),config,summary,fields} as unknown as Json}).eq('id',id)).error);
+ return {summary,fields,...await importRows(userId,id,new URLSearchParams())};
 }
 
-const ISSUE_FILTER:Record<string,string[]>={needs_fix:['needs_fix'],duplicate:['duplicate'],ready:['ready'],no_stop:['ready']};
-/** Preview rows for the review table, 25 per page. */
+const ISSUE_FILTER:Record<string,string[]>={needs_fix:['needs_fix'],duplicate:['duplicate'],ready:['ready'],no_stop:['ready'],warning:['ready'],skipped:['skipped']};
+/** Rows for the review tables, 25 per page. */
 export async function importRows(userId:string,id:string,params:URLSearchParams){
  const db=await supabaseServer();await ownedJob(db,userId,id);
  const filter=params.get('filter')||'all',page=Math.max(1,Number(params.get('page'))||1);
- let q=db.from('import_rows').select('row_index,mapped,issues,status',{count:'exact'}).eq('user_id',userId).eq('job_id',id).order('row_index').range((page-1)*25,page*25-1);
+ let q=db.from('import_rows').select('row_index,raw,mapped,issues,status',{count:'exact'}).eq('user_id',userId).eq('job_id',id).order('row_index').range((page-1)*25,page*25-1);
  if(ISSUE_FILTER[filter])q=q.in('status',ISSUE_FILTER[filter]);
  if(filter==='no_stop')q=q.contains('issues',['no_stop']);
+ if(filter==='warning')q=q.contains('issues',['pnl_mismatch']);
+ // "Filas con problemas": errors, plus warnings worth a look.
+ if(filter==='problems')q=q.in('status',['needs_fix','ready']).or('status.eq.needs_fix,issues.cs.["pnl_mismatch"]');
  if(filter==='all')q=q.neq('status','skipped');
  const {data,error,count}=await q;check(error);
- return {rows:(data||[]).map(r=>({row:r.row_index,status:r.status,issues:r.issues as string[],preview:(r.mapped as {preview?:unknown}|null)?.preview??null,error:(r.mapped as {error?:string}|null)?.error??null})),total:count??0,page};
+ return {rows:(data||[]).map(r=>{const mapped=r.mapped as {preview?:unknown;error?:string;problems?:Problem[]}|null,raw=r.raw as ImportRaw;
+  return {row:r.row_index,line:fileRow(r.row_index),status:r.status,state:rowState(r.status,r.issues as string[]),issues:r.issues as string[],preview:mapped?.preview??null,error:mapped?.error??null,problems:shownProblems(mapped?.problems??[]),fix:raw.fix??null};}),total:count??0,page};
 }
 
-/** Fix now: values typed in the review for one row, then that row is mapped again. */
+const FIX_FIELD:Record<string,Target>={date:'openTime',time:'openTime',symbol:'instrument',direction:'direction',netPnl:'netPnl',size:'size',stop:'stop',target:'target',entry:'entry',exit:'exit',commission:'commission',closeTime:'closeTime'};
+/**
+ * A correction typed in the review, mapped again. With `applyToSame`, the same correction goes to every
+ * row whose file value in that column is the same — nothing else changes. The file's cells are kept.
+ */
 export async function fixImportRow(userId:string,id:string,raw:unknown){
- const {row,fix}=z.object({row:z.number().int().min(0).max(19999),fix:z.object({date:z.iso.date().optional(),time:z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).optional(),symbol:z.string().trim().max(30).optional(),direction:z.enum(['long','short']).optional(),netPnl:z.string().max(30).optional(),skip:z.boolean().optional()})}).parse(raw);
+ const num=z.string().max(30).regex(/^(-?\d+(\.\d+)?)?$/);
+ const {row,fix,applyToSame}=z.object({row:z.number().int().min(0).max(19999),applyToSame:z.boolean().default(false),fix:z.object({date:z.iso.date().optional(),time:z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).optional(),symbol:z.string().trim().max(30).optional(),direction:z.enum(['long','short']).optional(),netPnl:num.optional(),size:num.optional(),stop:num.optional(),target:num.optional(),entry:num.optional(),exit:num.optional(),commission:num.optional(),closeTime:z.literal('').optional(),skip:z.boolean().optional()})}).parse(raw);
  const db=await supabaseServer(),job=await ownedJob(db,userId,id);
  if(job.status!=='ready')throw new HttpError(409,'Review the import first.');
  if((job.stats as {config?:ImportConfig}).config?.groupFills&&!fix.skip)throw new HttpError(409,'Trades built from fills can’t be edited here. Fix the file and import it again, or leave the row out.');
  const current=await db.from('import_rows').select('raw').eq('user_id',userId).eq('job_id',id).eq('row_index',row).maybeSingle();check(current.error);
  if(!current.data)throw new HttpError(404,'Row not found.');
- const rawRow=current.data.raw as {c:string[];fix?:Record<string,string>;skip?:boolean};
- if(fix.skip){check((await db.from('import_rows').update({status:'skipped',raw:{...rawRow,skip:true}}).eq('job_id',id).eq('row_index',row)).error);return {row,status:'skipped'};}
- const {skip:_s,...values}=fix;void _s;
- const merged={...(rawRow.fix||{}),...values},stats=job.stats as {headers:string[];config:ImportConfig};
- const accounts=await importAccountsFor(db,userId);
- const m=mapRow(stats.headers,rawRow.c,{...stats.config,accounts,resolveSymbol:await symbolResolver(db,userId),pointValue:await pointValues(db,userId)},merged);
- check((await db.from('import_rows').update({raw:{...rawRow,fix:merged},mapped:m.mapped as unknown as Json,issues:m.issues,status:m.status}).eq('job_id',id).eq('row_index',row)).error);
- return {row,status:m.status,issues:m.issues,preview:m.mapped.preview};
+ const stats=job.stats as {headers:string[];config:ImportConfig};
+ const {skip,...values}=fix;
+ // Which rows: this one, or every row with the same file value in the corrected column.
+ let targets:{row_index:number;raw:ImportRaw}[]=[{row_index:row,raw:current.data.raw as ImportRaw}];
+ const fields=Object.keys(values);
+ if(applyToSame&&fields.length){
+  const columns=[...new Set(fields.map(f=>FIX_FIELD[f]))].map(t=>stats.headers.findIndex(h=>stats.config.mapping[h]===t));
+  const base=current.data.raw as ImportRaw;
+  if(columns.every(i=>i>=0))targets=(await readImportTable(db,userId,job)).filter(r=>columns.every(i=>(r.raw.c[i]??'').trim()===(base.c[i]??'').trim()));
+ }
+ if(skip){
+  const updates=targets.map(t=>({job_id:id,row_index:t.row_index,user_id:userId,raw:{...t.raw,skip:true},status:'skipped'}));
+  for(let i=0;i<updates.length;i+=500)check((await db.from('import_rows').upsert(updates.slice(i,i+500) as never,{onConflict:'job_id,row_index'})).error);
+  return {row,status:'skipped',rows:updates.length};
+ }
+ const accounts=await importAccountsFor(db,userId),opts={...stats.config,accounts,resolveSymbol:await symbolResolver(db,userId),pointValue:await pointValues(db,userId)};
+ const updates=targets.map(t=>{const merged:RowFix={...(t.raw.fix||{}),...values};const m=mapRow(stats.headers,t.raw.c,opts,merged);
+  return {job_id:id,row_index:t.row_index,user_id:userId,raw:{...t.raw,fix:merged},mapped:m.mapped as unknown as Json,issues:m.issues,status:m.status};});
+ for(let i=0;i<updates.length;i+=500)check((await db.from('import_rows').upsert(updates.slice(i,i+500) as never,{onConflict:'job_id,row_index'})).error);
+ const mine=updates.find(u=>u.row_index===row)!;
+ return {row,status:mine.status,issues:mine.issues,rows:updates.length};
+}
+
+/** The report: every row of the file with its state, problems and corrections. */
+export async function importReport(userId:string,id:string,language:'en'|'es'){
+ const db=await supabaseServer(),job=await ownedJob(db,userId,id),headers=((job.stats as {headers?:string[]}).headers)||[];
+ const rows:{index:number;cells:string[];status:string;issues:string[];problems:Problem[];fix:Record<string,string>|null;imported:boolean}[]=[];
+ for(let from=0;;from+=1000){
+  const {data,error}=await db.from('import_rows').select('row_index,raw,mapped,issues,status,trade_id').eq('user_id',userId).eq('job_id',id).order('row_index').range(from,from+999);check(error);
+  for(const r of data||[]){const raw=r.raw as ImportRaw;rows.push({index:r.row_index,cells:raw.c,status:r.status,issues:r.issues as string[],problems:((r.mapped as {problems?:Problem[]}|null)?.problems)??[],fix:raw.fix??null,imported:Boolean(r.trade_id)});}
+  if(!data||data.length<1000)break;
+ }
+ const messages=importMessages[language] as Record<string,string>;
+ return {fileName:`${job.file_name.replace(/\.[^.]+$/,'')}-report.csv`,csv:reportCsv({headers,rows,label:k=>messages[`jimport.report.${k}`]??messages[`jimport.${k}`]??k})};
+}
+
+/** After importing: what happened to every row, so the counts always add up. */
+async function importOutcome(db:Db,userId:string,id:string){
+ const counts={imported:0,skipped:0,rejected:0,duplicates:0,warnings:0,grouped:0,total:0};
+ for(let from=0;;from+=1000){
+  const {data,error}=await db.from('import_rows').select('status,issues,trade_id').eq('user_id',userId).eq('job_id',id).range(from,from+999);check(error);
+  for(const r of data||[]){counts.total++;const issues=r.issues as string[];
+   if(r.trade_id){counts.imported++;if(rowState('ready',issues)==='warning')counts.warnings++;}
+   else if(r.status==='skipped')issues.includes('grouped')?counts.grouped++:counts.skipped++;
+   else if(r.status==='duplicate')counts.duplicates++;else counts.rejected++;}
+  if(!data||data.length<1000)break;
+ }
+ return counts;
 }
 
 /** Import: ready rows become trades through the journal's own save path, in batches. */
@@ -1216,7 +1290,8 @@ export async function commitImport(userId:string,id:string){
   if(!v.imported)break;
  }
  const pendingImages=await attachImportImages(db,userId,id,started+25000);
- return {imported,remaining:remaining+pendingImages};
+ const left=remaining+pendingImages;
+ return {imported,remaining:left,...(left===0?{outcome:await importOutcome(db,userId,id)}:{})};
 }
 /** Undo within 7 days: only the trades this import created and nobody edited since. */
 export async function undoImport(userId:string,id:string){

@@ -14,6 +14,8 @@ import {parseDateTime,parseDirection,parseNumber,fold,type DateOrder,type Mappin
 
 export const FILL_HEADERS=['Open date','Close date','Instrument','Direction','Entry price','Exit price','Size','Gross P&L','Net P&L','Commission','Notes','Account'] as const;
 export const FILL_MAPPING:Mapping={'Open date':'openTime','Close date':'closeTime',Instrument:'instrument',Direction:'direction','Entry price':'entry','Exit price':'exit',Size:'size','Gross P&L':'grossPnl','Net P&L':'netPnl',Commission:'commission',Notes:'notes',Account:'account'};
+/** Trades built from fills carry numbers the app computed itself (dot decimal, exact). */
+export const FILL_NUMBER_FORMATS=Object.fromEntries(FILL_HEADERS.map(h=>[h,'dot' as const]));
 
 interface Fill{row:number;at:number;when:string;symbol:string;account:string;sign:1|-1;qty:number;price:number;commission:number;pnl:number|null;notes:string}
 const round=(n:number,d=10)=>Number(n.toFixed(d));

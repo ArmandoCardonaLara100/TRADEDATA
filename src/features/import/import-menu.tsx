@@ -1,7 +1,7 @@
 'use client';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
-import {ChevronDown,FileSpreadsheet,History,Trash2,Undo2,Upload} from 'lucide-react';
+import {ChevronDown,FileSpreadsheet,History,Landmark,Trash2,Undo2,Upload} from 'lucide-react';
 import {Button,ErrorMessage} from '@/components/ui';
 import {api,message} from '@/lib/client';
 import {useLanguage,type MessageKey} from '@/lib/i18n';
@@ -10,15 +10,16 @@ import {fill} from '@/features/workspace/account-scope';
 import {ImportDialog} from '@/features/workspace/import-dialog';
 import {sourceByKey} from '@/lib/import/sources';
 
-/** Trading journal → Import: from another journal (wizard) or a TradeData workbook. */
-export function ImportMenu(){
+/** Import: from another journal, from a broker report, or a TradeData workbook. Used in Resumen, the journal and empty states. */
+export function ImportMenu({label,variant='secondary'}:{label?:string;variant?:'primary'|'secondary'}={}){
  const {t}=useLanguage(),[open,setOpen]=useState(false),[workbook,setWorkbook]=useState(false),ref=useRef<HTMLDivElement>(null);
  useEffect(()=>{if(!open)return;const close=(e:MouseEvent)=>{if(!ref.current?.contains(e.target as Node))setOpen(false);};const esc=(e:KeyboardEvent)=>{if(e.key==='Escape')setOpen(false);};
   document.addEventListener('mousedown',close);document.addEventListener('keydown',esc);return ()=>{document.removeEventListener('mousedown',close);document.removeEventListener('keydown',esc);};},[open]);
  return <div className="export-menu" ref={ref}>
-  <Button variant="secondary" aria-haspopup="menu" aria-expanded={open} onClick={()=>setOpen(v=>!v)}><Upload size={16}/>{t('jimport.menu')}<ChevronDown size={14}/></Button>
+  <Button variant={variant} aria-haspopup="menu" aria-expanded={open} onClick={()=>setOpen(v=>!v)}><Upload size={16}/>{label??t('jimport.menu')}<ChevronDown size={14}/></Button>
   {open&&<div className="export-menu-list" role="menu">
    <Link role="menuitem" href="/journal/import" onClick={()=>setOpen(false)}><History size={15}/>{t('jimport.fromJournal')}</Link>
+   <Link role="menuitem" href="/journal/import?source=metatrader" onClick={()=>setOpen(false)}><Landmark size={15}/>{t('jimport.fromBroker')}</Link>
    <button type="button" role="menuitem" onClick={()=>{setOpen(false);setWorkbook(true);}}><FileSpreadsheet size={15}/>{t('jimport.fromWorkbook')}</button>
   </div>}
   <ImportDialog open={workbook} onOpenChange={setWorkbook}/>

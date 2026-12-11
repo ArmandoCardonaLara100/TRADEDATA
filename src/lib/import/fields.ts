@@ -3,7 +3,7 @@
  * Matching uses source presets, then English and Spanish header synonyms,
  * then the values themselves (a "1:3" column is a planned R:R, never a result).
  */
-export const TARGETS=['openTime','openClock','closeTime','instrument','direction','entry','exit','stop','target','size','netPnl','grossPnl','commission','swap','rResult','plannedRR','setup','tags','emotions','notes','screenshots','account','session'] as const;
+export const TARGETS=['openTime','openClock','closeTime','instrument','direction','entry','exit','stop','target','size','netPnl','grossPnl','commission','swap','rResult','plannedRR','setup','tags','emotions','notes','screenshots','account','session','outcome'] as const;
 export type Target=typeof TARGETS[number];
 export type MappingValue=Target|'ignore';
 /** header -> target */
@@ -16,17 +16,17 @@ export const fold=(s:string)=>s.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerC
 
 /** Header synonyms (folded). Exact matches first, then "contains" matches. */
 const SYNONYMS:Record<Target,string[]>={
- openTime:['date','fecha','open date','open time','opened','opened at','entry date','entry time','fecha apertura','fecha de apertura','apertura','fecha entrada','open','datetime','date time','fecha y hora','time opened','trade date','dia'],
+ openTime:['date','date and time','fecha','open date','open time','opened','opened at','entry date','entry time','fecha apertura','fecha de apertura','apertura','fecha entrada','open','datetime','date time','fecha y hora','time opened','trade date','dia'],
  openClock:['time','hora','hora entrada','hora de entrada','entry hour'],
  closeTime:['close date','close time','closed','closed at','exit date','exit time','fecha cierre','fecha de cierre','cierre','hora cierre','time closed'],
  instrument:['symbol','pair','par','activo','instrument','instrumento','ticker','asset','market','mercado','simbolo','divisa','underlying'],
  direction:['direction','direccion','side','lado','type','tipo','long short','long/short','buy sell','buy/sell','compra venta','position','posicion','action','accion','l s'],
  entry:['entry','entrada','entry price','precio entrada','precio de entrada','open price','avg entry','average entry','price open','buy price','fill price'],
  exit:['exit','salida','exit price','precio salida','precio de salida','close price','avg exit','average exit','price close','sell price'],
- stop:['sl','stop','stop loss','stoploss','initial stop','initial stop loss','sl price','stop price'],
+ stop:['sl','stop inicial','stop','stop loss','stoploss','initial stop','initial stop loss','sl price','stop price'],
  target:['tp','take profit','takeprofit','target','objetivo','tp price','target price'],
- size:['lots','lotes','lot','lote','size','tamano','volume','volumen','qty','quantity','cantidad','contracts','contratos','shares','position size','units'],
- netPnl:['p&l','pnl','p l','net p&l','net pnl','net p l','net','neto','profit','beneficio','ganancia','resultado','result $','result','resultado $','profit $','net profit','realized p&l','gain','return $','$'],
+ size:['lots','tamano lotes','size lots','lotes','lot','lote','size','tamano','volume','volumen','qty','quantity','cantidad','contracts','contratos','shares','position size','units'],
+ netPnl:['p&l','p l neto $','net p l $','p l neto','net p l','pnl','p l','net p&l','net pnl','net p l','net','neto','profit','beneficio','ganancia','resultado','result $','result','resultado $','profit $','net profit','realized p&l','gain','return $','$'],
  grossPnl:['gross','gross p&l','gross pnl','gross p l','bruto','resultado bruto','gross profit'],
  commission:['commission','commissions','comision','comisiones','fees','fee','comm'],
  swap:['swap','swaps','rollover','financing'],
@@ -36,9 +36,10 @@ const SYNONYMS:Record<Target,string[]>={
  tags:['tags','tag','etiquetas','etiqueta','labels','mistakes','errores','errors'],
  emotions:['emotion','emotions','emocion','emociones','mood','feeling','feelings','mindset','psychology','psicologia','sentimiento'],
  notes:['notes','note','notas','nota','comment','comments','comentario','comentarios','description','descripcion','journal','review','analysis','analisis','page content','contenido'],
- screenshots:['screenshot','screenshots','captura','capturas','image','images','imagen','imagenes','chart','grafico','files & media','files media','link','url','tradingview'],
+ screenshots:['screenshot','capturas links','screenshots links','screenshots','captura','capturas','image','images','imagen','imagenes','chart','grafico','files & media','files media','link','url','tradingview'],
  account:['account','cuenta','account name','account number','numero de cuenta','broker account'],
  session:['session','sesion','trading session','market session'],
+ outcome:['outcome','win/loss','win loss','w/l','w l','won/lost','won lost','win or loss','ganada/perdida','ganada perdida','ganadora perdedora','ganado perdido','resultado del trade','trade outcome','trade result type','g/p','g p'],
 };
 
 /** Header signature: the same set of columns gets the same remembered mapping. */
