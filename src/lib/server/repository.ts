@@ -793,9 +793,13 @@ export async function removeScenario(userId:string,id:string){
 }
 export interface PreferencePatch {theme?:'light'|'dark'|'system';accountId?:string|null;scope?:string|null;countBy?:CountBy;units?:Units;timezone?:string;guide?:Partial<GuideState>}
 /** What the user guide remembers per account: welcome seen, tours finished or skipped, tips on/off. */
-export interface GuideState {welcomeSeen:boolean;tours:Record<string,'done'|'skipped'>;tips:boolean;checklistHidden:boolean}
-export const defaultGuide=():GuideState=>({welcomeSeen:false,tours:{},tips:true,checklistHidden:false});
-function guideDto(raw:unknown):GuideState{const g=(raw&&typeof raw==='object'?raw:{}) as Partial<GuideState>;const tours=g.tours&&typeof g.tours==='object'?Object.fromEntries(Object.entries(g.tours).filter(([k,v])=>/^[a-z_-]{1,30}$/.test(k)&&(v==='done'||v==='skipped'))):{};return {welcomeSeen:g.welcomeSeen===true,tours,tips:g.tips!==false,checklistHidden:g.checklistHidden===true};}
+/** `full`: the 12-step tour, finished or skipped (with the step reached and the tour version). */
+export interface FullTourState {status:'completed'|'skipped';lastStep:number;version:number}
+export interface GuideState {welcomeSeen:boolean;tours:Record<string,'done'|'skipped'>;tips:boolean;checklistHidden:boolean;full:FullTourState|null}
+export const defaultGuide=():GuideState=>({welcomeSeen:false,tours:{},tips:true,checklistHidden:false,full:null});
+function guideDto(raw:unknown):GuideState{const g=(raw&&typeof raw==='object'?raw:{}) as Partial<GuideState>;const tours=g.tours&&typeof g.tours==='object'?Object.fromEntries(Object.entries(g.tours).filter(([k,v])=>/^[a-z_-]{1,30}$/.test(k)&&(v==='done'||v==='skipped'))):{};const f=g.full as Partial<FullTourState>|null|undefined;
+ const full=f&&(f.status==='completed'||f.status==='skipped')&&Number.isInteger(f.lastStep)&&Number.isInteger(f.version)?{status:f.status,lastStep:Number(f.lastStep),version:Number(f.version)}:null;
+ return {welcomeSeen:g.welcomeSeen===true,tours,tips:g.tips!==false,checklistHidden:g.checklistHidden===true,full};}
 /** Facts for the "Getting started" checklist. */
 async function guideProgress(db:Db,userId:string){
  const [templates,closed]=await Promise.all([

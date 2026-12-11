@@ -1,42 +1,74 @@
 'use client';
-import {createContext,useCallback,useContext,useEffect,useLayoutEffect,useMemo,useState,type ReactNode} from 'react';
+import {createContext,useCallback,useContext,useEffect,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import Link from 'next/link';
-import {usePathname} from 'next/navigation';
-import {Check,ChevronDown,CircleHelp,Compass,X} from 'lucide-react';
+import {usePathname,useRouter} from 'next/navigation';
+import {ArrowRight,Check,ChevronDown,CircleHelp,Compass,X} from 'lucide-react';
 import {Button,Modal} from '@/components/ui';
 import {api} from '@/lib/client';
-import {useLanguage} from '@/lib/i18n';
-import {helpFor,moduleForPath,type HelpModule,type TourStep} from '@/lib/help-content';
+import {useLanguage,type MessageKey} from '@/lib/i18n';
+import {trackAnalytics} from '@/lib/analytics/client';
+import {FULL_TOUR,FULL_TOUR_KEY,FULL_TOUR_VERSION,stepBox} from '@/lib/full-tour';
+import {helpFor,moduleForPath,type HelpModule} from '@/lib/help-content';
 import {useWorkspace} from '@/features/workspace/context';
 import {fill} from '@/features/workspace/account-scope';
 
-export type GuideState={welcomeSeen:boolean;tours:Record<string,'done'|'skipped'>;tips:boolean;checklistHidden:boolean};
-type GuideContext={guide:GuideState;update:(patch:Partial<GuideState>)=>void;reset:()=>void;startTour:(module?:HelpModule|null)=>void;openHelp:()=>void;module:HelpModule|null};
+export type FullTourState={status:'completed'|'skipped';lastStep:number;version:number};
+export type GuideState={welcomeSeen:boolean;tours:Record<string,'done'|'skipped'>;tips:boolean;checklistHidden:boolean;full?:FullTourState|null};
+type GuideContext={guide:GuideState;update:(patch:Partial<GuideState>)=>void;reset:()=>void;startTour:(module?:HelpModule|null)=>void;startFullTour:()=>void;openHelp:()=>void;module:HelpModule|null;touring:boolean};
 const Ctx=createContext<GuideContext|null>(null);
 export const useGuide=()=>useContext(Ctx);
-const fallback:GuideState={welcomeSeen:true,tours:{},tips:false,checklistHidden:true};
+const fallback:GuideState={welcomeSeen:true,tours:{},tips:false,checklistHidden:true,full:null};
+
+/** One step as the overlay shows it. Targets are tried in order; `all` highlights them together. */
+type OverlayStep={targets:string[];all?:boolean;title:string;text:string;link?:{href:string;label:string}};
+type ActiveTour={key:string;module:HelpModule|null;steps:OverlayStep[];index:number};
+const track=(event:'tour_started'|'tour_step_viewed'|'tour_skipped'|'tour_completed'|'tour_import_clicked'|'tour_target_missing',tour:string,step?:number)=>
+ trackAnalytics('onboarding',event,{tour_key:tour,...(step!==undefined?{tour_step:step}:{})});
 
 /**
  * Optional, contextual help. A short welcome the first time; a tour per screen
  * that only starts when asked (or offered once, discreetly, if tips are on);
- * a help drawer with short answers; a getting-started checklist on the overview.
- * Everything is remembered per account, and can be restarted at any time.
+ * the 12-step tour of the whole app; a help drawer with short answers; a
+ * getting-started checklist on the overview. Remembered per account, and can
+ * be restarted at any time. A tour never ends silently: a step whose target is
+ * not on screen shows its card centered.
  */
 export function GuideProvider({children}:{children:ReactNode}){
- const ws=useWorkspace(),pathname=usePathname(),module=moduleForPath(pathname);
+ const ws=useWorkspace(),pathname=usePathname(),router=useRouter(),module=moduleForPath(pathname);
  const [guide,setGuide]=useState<GuideState>(()=>(ws as unknown as {guide?:GuideState}).guide??fallback);
- const [tour,setTour]=useState<{module:HelpModule;steps:TourStep[];index:number}|null>(null),[help,setHelp]=useState(false);
- const {language}=useLanguage(),lang=language==='es'?'es':'en';
+ const [tour,setTour]=useState<ActiveTour|null>(null),[help,setHelp]=useState(false),[finished,setFinished]=useState(false),pendingFull=useRef(false);
+ const {language,t}=useLanguage(),lang=language==='es'?'es':'en';
  const update=useCallback((patch:Partial<GuideState>)=>{setGuide(g=>({...g,...patch,tours:{...g.tours,...(patch.tours||{})}}));void api('/api/preferences',{method:'PATCH',body:JSON.stringify({guide:patch})}).catch(()=>{});},[]);
  const reset=useCallback(()=>{setGuide(g=>({...g,tours:{},tips:true,checklistHidden:false}));void api('/api/preferences',{method:'PATCH',body:JSON.stringify({guide:{tours:{},tips:true,checklistHidden:false,replaceTours:true}})}).catch(()=>{});},[]);
- const startTour=useCallback((m?:HelpModule|null)=>{const target=m??module;if(!target)return;const topic=helpFor(lang,target);if(!topic)return;
-  const steps=topic.tour.filter(s=>document.querySelector(`[data-tour="${s.target}"]`));setHelp(false);if(steps.length)setTour({module:target,steps,index:0});},[module,lang]);
- const finish=(how:'done'|'skipped')=>{if(tour)update({tours:{[tour.module]:how}});setTour(null);};
- const value=useMemo(()=>({guide,update,reset,startTour,openHelp:()=>setHelp(true),module}),[guide,update,reset,startTour,module]);
+ const startTour=useCallback((m?:HelpModule|null)=>{const target=m??module;if(!target)return;const topic=helpFor(lang,target);if(!topic?.tour.length)return;
+  setHelp(false);setFinished(false);setTour({key:target,module:target,index:0,steps:topic.tour.map(s=>({targets:[s.target],title:s.title,text:s.text}))});},[module,lang]);
+ const fullSteps=useCallback(():OverlayStep[]=>FULL_TOUR.map(s=>({targets:s.targets,all:s.all,title:t(`tour.s${s.n}.title` as MessageKey),text:t(`tour.s${s.n}.text` as MessageKey),
+  link:s.link?{href:s.link.href,label:t(`tour.s${s.n}.link` as MessageKey)}:undefined})),[t]);
+ // The full tour runs on Resumen; from any other screen it goes there first.
+ const startFullTour=useCallback(()=>{setHelp(false);setFinished(false);
+  const onOverview=pathname==='/dashboard'||Boolean(document.querySelector('[data-tour="start-import"],[data-tour="import-menu"]'));
+  if(!onOverview){pendingFull.current=true;router.push('/dashboard');return;}
+  track('tour_started',FULL_TOUR_KEY);setTour({key:FULL_TOUR_KEY,module:null,index:0,steps:fullSteps()});},[pathname,router,fullSteps]);
+ useEffect(()=>{if(pathname==='/dashboard'&&pendingFull.current){pendingFull.current=false;const timer=setTimeout(()=>{track('tour_started',FULL_TOUR_KEY);setTour({key:FULL_TOUR_KEY,module:null,index:0,steps:fullSteps()});},300);return ()=>clearTimeout(timer);}},[pathname,fullSteps]);
+ // A language change while touring shows the same step in the new language.
+ useEffect(()=>{setTour(x=>x&&x.key===FULL_TOUR_KEY?{...x,steps:fullSteps()}:x);},[fullSteps]);
+ const finish=(how:'done'|'skipped'|'import')=>{
+  if(!tour)return;const step=tour.index+1;
+  if(tour.key===FULL_TOUR_KEY){
+   const status=how==='done'?'completed':'skipped';
+   // Finishing the full tour also counts as having seen Resumen's own tour.
+   update({full:{status,lastStep:step,version:FULL_TOUR_VERSION},...(how==='done'?{tours:{overview:'done'}}:{})});
+   if(how==='done'){track('tour_completed',FULL_TOUR_KEY,step);setFinished(true);}else if(how==='skipped')track('tour_skipped',FULL_TOUR_KEY,step);else track('tour_import_clicked',FULL_TOUR_KEY,step);
+  }else if(tour.module)update({tours:{[tour.module]:how==='done'?'done':'skipped'}});
+  setTour(null);
+  if(how==='import')router.push('/journal/import');
+ };
+ const value=useMemo(()=>({guide,update,reset,startTour,startFullTour,openHelp:()=>setHelp(true),module,touring:Boolean(tour)}),[guide,update,reset,startTour,startFullTour,module,tour]);
  return <Ctx.Provider value={value}>{children}
-  {!guide.welcomeSeen&&<Welcome onExplore={()=>update({welcomeSeen:true})} onTour={()=>{update({welcomeSeen:true});setTimeout(()=>startTour('overview'),50);}}/>}
+  {!guide.welcomeSeen&&<Welcome onExplore={()=>update({welcomeSeen:true})} onTour={()=>{update({welcomeSeen:true});setTimeout(()=>startFullTour(),50);}}/>}
   {guide.welcomeSeen&&!tour&&<TipPrompt/>}
-  {tour&&<TourOverlay steps={tour.steps} index={tour.index} onIndex={i=>setTour(t=>t?{...t,index:i}:t)} onFinish={finish}/>}
+  {tour&&<TourOverlay key={tour.key} tourKey={tour.key} full={tour.key===FULL_TOUR_KEY} steps={tour.steps} index={tour.index} onIndex={i=>setTour(x=>x?{...x,index:i}:x)} onFinish={finish}/>}
+  {finished&&<TourFinished onClose={()=>setFinished(false)}/>}
   {help&&<HelpDrawer onClose={()=>setHelp(false)}/>}
  </Ctx.Provider>;
 }
@@ -59,25 +91,68 @@ function TipPrompt(){
   <button type="button" className="icon-button" aria-label={t('guide.notNow')} onClick={()=>{setDismissed(g.module);g.update({tours:{[g.module!]:'skipped'}});}}><X size={14}/></button></div>;
 }
 
-function TourOverlay({steps,index,onIndex,onFinish}:{steps:TourStep[];index:number;onIndex:(i:number)=>void;onFinish:(how:'done'|'skipped')=>void}){
- const {t}=useLanguage(),step=steps[index],[box,setBox]=useState<DOMRect|null>(null);
- useLayoutEffect(()=>{const el=document.querySelector<HTMLElement>(`[data-tour="${step.target}"]`);if(!el){setBox(null);return;}
-  el.scrollIntoView({block:'center',behavior:'smooth'});const measure=()=>setBox(el.getBoundingClientRect());const timer=setTimeout(measure,350);measure();
-  window.addEventListener('resize',measure);window.addEventListener('scroll',measure,true);return ()=>{clearTimeout(timer);window.removeEventListener('resize',measure);window.removeEventListener('scroll',measure,true);};},[step.target]);
- useEffect(()=>{const key=(e:KeyboardEvent)=>{if(e.key==='Escape')onFinish('skipped');if(e.key==='ArrowRight'&&index<steps.length-1)onIndex(index+1);if(e.key==='ArrowLeft'&&index>0)onIndex(index-1);};window.addEventListener('keydown',key);return ()=>window.removeEventListener('keydown',key);},[index,steps.length,onIndex,onFinish]);
- const pad=8,vw=typeof window==='undefined'?1200:window.innerWidth,vh=typeof window==='undefined'?800:window.innerHeight,width=Math.min(340,vw-32);
- const below=box?box.bottom+12+180<vh:true,left=box?Math.max(16,Math.min(vw-width-16,box.left+(box.right>vw-width?-(width-box.width):Math.min(box.width,340)+16))):16;
- const top=box?(box.right+width+28<vw?Math.max(16,box.top):below?box.bottom+12:Math.max(16,box.top-192)):vh/3;
- const sideLeft=box&&box.right+width+28<vw?box.right+16:left;
- return <div className="tour-layer" role="dialog" aria-modal="true" aria-label={step.title}>
+const reducedMotion=()=>typeof window!=='undefined'&&window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+/**
+ * The tour card. The rest of the screen is dimmed and the target gets a ring;
+ * without a target on screen the card is centered (and the miss is logged).
+ * Esc = skip. Focus stays in the card and goes back where it was afterwards.
+ */
+function TourOverlay({tourKey,full,steps,index,onIndex,onFinish}:{tourKey:string;full:boolean;steps:OverlayStep[];index:number;onIndex:(i:number)=>void;onFinish:(how:'done'|'skipped'|'import')=>void}){
+ const {t}=useLanguage(),step=steps[index],last=index===steps.length-1,card=useRef<HTMLDivElement>(null),missed=useRef(new Set<number>()),viewed=useRef(new Set<number>());
+ const [box,setBox]=useState<ReturnType<typeof stepBox>>(null),[vw,setVw]=useState(()=>typeof window==='undefined'?1200:window.innerWidth),[vh,setVh]=useState(()=>typeof window==='undefined'?800:window.innerHeight);
+ // Where focus was, to give it back when the tour closes.
+ useEffect(()=>{const before=document.activeElement as HTMLElement|null;return ()=>{if(before&&document.contains(before))before.focus();};},[]);
+ useLayoutEffect(()=>{
+  const first=stepBox(step.targets,Boolean(step.all));
+  if(first)first.first.scrollIntoView({block:'center',behavior:reducedMotion()?'auto':'smooth'});
+  else if(!missed.current.has(index)){missed.current.add(index);console.warn('tour_target_missing',{tour:tourKey,step:index+1,targets:step.targets});track('tour_target_missing',tourKey,index+1);}
+  // Re-measured on scroll, resize and while the page settles; a target that disappears falls back to the centered card.
+  const measure=()=>{setBox(stepBox(step.targets,Boolean(step.all)));setVw(window.innerWidth);setVh(window.innerHeight);};
+  measure();const timer=setTimeout(measure,reducedMotion()?0:380),poll=setInterval(measure,600);
+  window.addEventListener('resize',measure);window.addEventListener('scroll',measure,true);
+  return ()=>{clearTimeout(timer);clearInterval(poll);window.removeEventListener('resize',measure);window.removeEventListener('scroll',measure,true);};
+ },[step,index,tourKey]);
+ useEffect(()=>{if(full&&!viewed.current.has(index)){viewed.current.add(index);track('tour_step_viewed',tourKey,index+1);}},[full,index,tourKey]);
+ useEffect(()=>{card.current?.querySelector<HTMLElement>('.tour-card-actions .button.primary')?.focus({preventScroll:true});},[index]);
+ useEffect(()=>{const key=(e:KeyboardEvent)=>{
+  if(e.key==='Escape'){e.preventDefault();onFinish('skipped');return;}
+  if(e.key==='Tab'&&card.current){const items=[...card.current.querySelectorAll<HTMLElement>('button,a[href]')];if(!items.length)return;const firstEl=items[0],lastEl=items[items.length-1];
+   if(e.shiftKey&&document.activeElement===firstEl){e.preventDefault();lastEl.focus();}else if(!e.shiftKey&&document.activeElement===lastEl){e.preventDefault();firstEl.focus();}else if(!card.current.contains(document.activeElement)){e.preventDefault();firstEl.focus();}}
+ };window.addEventListener('keydown',key);return ()=>window.removeEventListener('keydown',key);},[onFinish]);
+ const pad=8,docked=vw<640,width=Math.min(380,vw-32);
+ // Beside the target when there is room, otherwise below or above it; centered without a target; docked at the bottom on phones.
+ let style:React.CSSProperties;
+ if(docked)style={};
+ else if(!box)style={top:Math.max(16,vh/2-120),left:Math.max(16,vw/2-width/2),width};
+ else if(box.right+width+28<vw)style={top:Math.min(Math.max(16,box.top),vh-260),left:box.right+16,width};
+ else{const below=box.bottom+12+220<vh;style={top:below?box.bottom+12:Math.max(16,box.top-232),left:Math.max(16,Math.min(vw-width-16,box.left)),width};}
+ return <div className={`tour-layer ${box?'':'dimmed'}`} role="dialog" aria-modal="true" aria-labelledby="tour-title" aria-describedby="tour-text">
   {box&&<div className="tour-spotlight" style={{top:box.top-pad,left:box.left-pad,width:box.width+pad*2,height:box.height+pad*2}}/>}
-  <div className="tour-card" style={{top,left:sideLeft,width}}>
-   <div className="tour-card-head"><span className="eyebrow">{fill(t('guide.step'),{n:index+1,total:steps.length})}</span></div>
-   <strong>{step.title}</strong><p>{step.text}</p>
-   <div className="tour-card-actions"><button type="button" className="text-link muted-link" onClick={()=>onFinish('skipped')}>{t('guide.skipTour')}</button>
-    <div>{index>0&&<Button variant="secondary" onClick={()=>onIndex(index-1)}>{t('guide.previous')}</Button>}{index<steps.length-1?<Button onClick={()=>onIndex(index+1)}>{t('guide.next')}</Button>:<Button onClick={()=>onFinish('done')}>{t('guide.finish')}</Button>}</div></div>
+  <div ref={card} className={`tour-card ${docked?'docked':''} ${box?'':'centered'}`} style={style}>
+   <span className="eyebrow">{fill(t('tour.step'),{n:index+1,total:steps.length})}</span>
+   <div className="tour-progress" role="progressbar" aria-label={t('tour.progress')} aria-valuemin={1} aria-valuemax={steps.length} aria-valuenow={index+1}><div style={{width:`${(index+1)/steps.length*100}%`}}/></div>
+   <strong id="tour-title">{step.title}</strong><p id="tour-text">{step.text}</p>
+   {step.link&&<button type="button" className="text-link tour-link" onClick={()=>onFinish('import')}>{step.link.label} <ArrowRight size={13}/></button>}
+   <div className="tour-card-actions"><button type="button" className="text-link muted-link" onClick={()=>onFinish('skipped')}>{t('tour.skip')}</button>
+    <div>{index>0&&<Button variant="secondary" onClick={()=>onIndex(index-1)}>{t('tour.previous')}</Button>}{!last?<Button onClick={()=>onIndex(index+1)}>{t('tour.next')}</Button>:<Button onClick={()=>onFinish('done')}>{t('tour.finish')}</Button>}</div></div>
   </div>
  </div>;
+}
+
+/** Shown once the full tour is finished. */
+function TourFinished({onClose}:{onClose:()=>void}){
+ const {t}=useLanguage();
+ useEffect(()=>{const timer=setTimeout(onClose,9000);return ()=>clearTimeout(timer);},[onClose]);
+ return <div className="tip-prompt tour-finished" role="status"><Check size={16}/><span><strong>{t('tour.done.title')}</strong> {t('tour.done.text')}</span>
+  <button type="button" className="icon-button" aria-label={t('common.closeDialog')} onClick={onClose}><X size={14}/></button></div>;
+}
+
+/** On Resumen, for new traders: until the full tour is finished or skipped, or the first trade exists. */
+export function FullTourBanner(){
+ const g=useGuide(),{t}=useLanguage(),ws=useWorkspace() as unknown as {recent?:unknown[]};
+ if(!g||g.guide.full||g.touring||(ws.recent?.length??0)>0)return null;
+ return <section className="tour-banner" aria-label={t('tour.banner.title')}><Compass size={20}/><div><strong>{t('tour.banner.title')}</strong><p>{t('tour.banner.text')}</p></div>
+  <div className="tour-banner-actions"><Button variant="ghost" onClick={()=>g.update({full:{status:'skipped',lastStep:0,version:FULL_TOUR_VERSION}})}>{t('tour.banner.later')}</Button><Button onClick={()=>g.startFullTour()}><Compass size={15}/>{t('tour.banner.start')}</Button></div></section>;
 }
 
 function HelpDrawer({onClose}:{onClose:()=>void}){
@@ -90,13 +165,14 @@ function HelpDrawer({onClose}:{onClose:()=>void}){
   <Link className="text-link" href="/help" onClick={onClose}>{t('guide.helpCenter')}</Link>
   <div className="help-drawer-foot">
    {topic&&<Button variant="secondary" className="full-width" onClick={()=>g.startTour()}>{fill(t('guide.replay'),{count:topic.tour.length})}</Button>}
+   <Button className="full-width" onClick={()=>g.startFullTour()}><Compass size={15}/>{t('tour.full')}</Button>
    <label className="switch-row"><span>{t('guide.tipsToggle')}</span><input type="checkbox" checked={g.guide.tips} onChange={e=>g.update({tips:e.target.checked})}/></label>
   </div>
  </aside></>;
 }
 
 /** Topbar "?" button. */
-export function HelpButton(){const g=useGuide(),{t}=useLanguage();if(!g)return null;return <button type="button" className="icon-button help-button" aria-label={t('guide.help')} title={t('guide.help')} onClick={g.openHelp}><CircleHelp size={18}/></button>;}
+export function HelpButton(){const g=useGuide(),{t}=useLanguage();if(!g)return null;return <button type="button" data-tour="help-button" className="icon-button help-button" aria-label={t('guide.help')} title={t('guide.help')} onClick={g.openHelp}><CircleHelp size={18}/></button>;}
 
 /** First steps, on the overview, until finished or hidden. */
 export function GettingStarted(){
