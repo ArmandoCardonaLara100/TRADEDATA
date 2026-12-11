@@ -8,7 +8,8 @@ import {unzipSync,strFromU8} from 'fflate';
 import {XMLParser} from 'fast-xml-parser';
 import {ImportFileError,MAX_COLUMNS,MAX_ROWS} from './csv';
 
-export interface Sheet{name:string;headers:string[];rows:string[][]}
+/** `typed[i]`: every filled cell of column i was a number cell in Excel (so its value is exact, with a dot decimal). */
+export interface Sheet{name:string;headers:string[];rows:string[][];typed:boolean[]}
 type Node=Record<string,unknown>;
 const object=(x:unknown)=>(x&&typeof x==='object'?x:{}) as Node;
 const array=(x:unknown):unknown[]=>x===undefined?[]:Array.isArray(x)?x:[x];
@@ -34,7 +35,7 @@ const isDateFormat=(code:string)=>{const c=code.replace(/"[^"]*"|\[[^\]]*\]|\\./
 const numberText=(v:string)=>{const n=Number(v);return Number.isFinite(n)?String(Number(n.toPrecision(15))):v;};
 
 /** Every visible sheet as raw rows (empty rows dropped), before any header is chosen. */
-export function readXlsxGrids(bytes:Uint8Array):{name:string;rows:string[][]}[]{
+export function readXlsxGrids(bytes:Uint8Array):{name:string;rows:string[][];numeric:boolean[][]}[]{
  if(!(bytes[0]===0x50&&bytes[1]===0x4b))throw new ImportFileError('binary','This is not an .xlsx workbook.');
  let entries=0,expanded=0;
  let files:Record<string,Uint8Array>;
@@ -57,19 +58,19 @@ export function readXlsxGrids(bytes:Uint8Array):{name:string;rows:string[][]}[]{
  const workbook=object(xml('xl/workbook.xml').workbook);
  const date1904=['1','true'].includes(text(object(workbook.workbookPr)['@_date1904']).toLowerCase());
  const rels=new Map(array(object(xml('xl/_rels/workbook.xml.rels').Relationships).Relationship).map(r=>{const n=object(r);return [text(n['@_Id']),text(n['@_Target'])];}));
- const out:{name:string;rows:string[][]}[]=[];let cells=0;
+ const out:{name:string;rows:string[][];numeric:boolean[][]}[]=[];let cells=0;
  for(const raw of array(object(workbook.sheets).sheet)){
   const s=object(raw),name=text(s['@_name']).slice(0,100),state=text(s['@_state']);
   if(state==='hidden'||state==='veryHidden')continue;
   const target=rels.get(text(s['@_r:id']??s['@_id']))||'';
   const path=target.startsWith('/')?target.slice(1):target.startsWith('xl/')?target:`xl/${target}`;
   if(!/^xl\/worksheets\/[^/]+\.xml$/.test(path)||!files[path])continue;
-  const grid:string[][]=[];let lastRow=-1;
+  const grid:string[][]=[],kinds:boolean[][]=[];let lastRow=-1;
   for(const row of array(object(object(xml(path).worksheet).sheetData).row)){
    // Positions are optional in the format: without them, rows and cells follow in order.
    const r=object(row),given=Number(text(r['@_r'])),rowIndex=Number.isFinite(given)&&given>0?given-1:lastRow+1;lastRow=rowIndex;
    if(!(rowIndex>=0)||rowIndex>MAX_ROWS+50)continue;
-   const values:string[]=[];
+   const values:string[]=[],numeric:boolean[]=[];
    for(const cell of array(r.c)){
     const c=object(cell),ref=text(c['@_r']),col=ref?columnIndex(ref):values.length;
     if(col<0||col>=MAX_COLUMNS*2)continue;
@@ -81,13 +82,14 @@ export function readXlsxGrids(bytes:Uint8Array):{name:string;rows:string[][]}[]{
     else if(type==='b')value=v==='1'?'TRUE':'FALSE';
     else if(type==='e')value='';
     else if(type==='str'||type==='d')value=v;
-    else if(v!=='')value=dateStyle[style]?serialToText(Number(v),date1904):numberText(v);
+    else if(v!=='')value=dateStyle[style]?serialToText(Number(v),date1904):(numeric[col]=true,numberText(v));
     values[col]=value.trim();
    }
-   grid[rowIndex]=values;
+   grid[rowIndex]=values;kinds[rowIndex]=numeric;
   }
-  const rows=grid.filter(r=>r&&r.some(v=>v)).map(r=>Array.from({length:r.length},(_,i)=>r[i]??''));
-  if(rows.length)out.push({name,rows});
+  const keep=grid.map((r,i)=>r&&r.some(v=>v)?i:-1).filter(i=>i>=0);
+  const rows=keep.map(i=>Array.from({length:grid[i].length},(_,k)=>grid[i][k]??''));
+  if(rows.length)out.push({name,rows,numeric:keep.map(i=>kinds[i]??[])});
  }
  if(!out.length)throw new ImportFileError('empty','The workbook has no sheets with data.');
  return out;
@@ -96,23 +98,25 @@ export function readXlsxGrids(bytes:Uint8Array):{name:string;rows:string[][]}[]{
 /** Each sheet as a header row and data rows. */
 export function readXlsx(bytes:Uint8Array):Sheet[]{
  const out:Sheet[]=[];
- for(const {name,rows} of readXlsxGrids(bytes)){
-  const [head,...data]=rows;
+ for(const {name,rows,numeric} of readXlsxGrids(bytes)){
+  const [head,...data]=rows,dataNumeric=numeric.slice(1);
   if(data.length>MAX_ROWS)throw new ImportFileError('too_many_rows',`Sheets can have up to ${MAX_ROWS.toLocaleString('en-US')} rows.`);
   const width=Math.min(MAX_COLUMNS,Math.max(head.length,...data.map(r=>r.length)));
   const seen=new Map<string,number>();
   const headers=Array.from({length:width},(_,i)=>{let h=(head[i]??'').replace(/\s+/g,' ').trim()||`Column ${i+1}`;const n=seen.get(h)??0;seen.set(h,n+1);if(n)h=`${h} (${n+1})`;return h.slice(0,120);});
-  out.push({name,headers,rows:data.map(r=>headers.map((_,i)=>r[i]??''))});
+  const typed=headers.map((_,i)=>{let any=false;for(let k=0;k<data.length;k++){if(!(data[k][i]??''))continue;if(!dataNumeric[k]?.[i])return false;any=true;}return any;});
+  out.push({name,headers,rows:data.map(r=>headers.map((_,i)=>r[i]??'')),typed});
  }
  if(!out.length)throw new ImportFileError('empty','The workbook has no sheets with data.');
  return out;
 }
 
 /** Several sheets as one table: columns follow the first sheet; others match by column name. */
-export function combineSheets(sheets:Sheet[]):{headers:string[];rows:string[][]}{
+export function combineSheets(sheets:Sheet[]):{headers:string[];rows:string[][];typed:boolean[]}{
  const headers=[...sheets[0].headers];
  for(const s of sheets.slice(1))for(const h of s.headers)if(!headers.includes(h)&&headers.length<MAX_COLUMNS)headers.push(h);
  const rows=sheets.flatMap(s=>s.rows.map(r=>headers.map(h=>{const i=s.headers.indexOf(h);return i>=0?r[i]:'';})));
  if(rows.length>MAX_ROWS)throw new ImportFileError('too_many_rows',`Imports can have up to ${MAX_ROWS.toLocaleString('en-US')} rows.`);
- return {headers,rows};
+ const typed=headers.map(h=>sheets.every(s=>{const i=s.headers.indexOf(h);return i<0||s.typed[i]||s.rows.every(r=>!r[i]);})&&sheets.some(s=>{const i=s.headers.indexOf(h);return i>=0&&s.typed[i];}));
+ return {headers,rows,typed};
 }

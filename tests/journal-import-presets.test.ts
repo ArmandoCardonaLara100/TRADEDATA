@@ -4,14 +4,14 @@ import {readCsv} from '@/lib/import/csv';
 import {readXlsx} from '@/lib/import/xlsx';
 import {suggestMapping,type Mapping} from '@/lib/import/fields';
 import {mapRow,type MapOptions} from '@/lib/import/map-rows';
-import {groupFills,looksLikeFills,FILL_HEADERS,FILL_MAPPING} from '@/lib/import/fills';
+import {groupFills,looksLikeFills,FILL_HEADERS,FILL_MAPPING,FILL_NUMBER_FORMATS} from '@/lib/import/fills';
 import {PRESETS} from '@/lib/import/presets';
 import {SOURCES,sourceByKey,type SourceKey} from '@/lib/import/sources';
 import {instrumentForSymbol} from '@/lib/instruments';
 import {defaultPointValue} from '@/lib/analytics/session';
 
 const account={id:'11111111-1111-4111-8111-111111111111',name:'Main',initialBalance:'10000',defaultRiskPercent:'0.01',currency:'USD'};
-const opts=(mapping:Mapping):MapOptions=>({mapping,accountId:account.id,accounts:[account],fromZone:'UTC',toZone:'UTC',dateOrder:'auto',resolveSymbol:s=>{const i=instrumentForSymbol(s);return i?{instrumentId:i.id,symbol:i.symbol}:null;}});
+const opts=(mapping:Mapping):MapOptions=>({mapping,accountId:account.id,accounts:[account],fromZone:'UTC',toZone:'UTC',dateOrder:'auto',...(mapping===FILL_MAPPING?{numberFormats:FILL_NUMBER_FORMATS}:{}),resolveSymbol:s=>{const i=instrumentForSymbol(s);return i?{instrumentId:i.id,symbol:i.symbol}:null;}});
 const table=(csv:string)=>readCsv(new TextEncoder().encode(csv));
 const matched=(source:SourceKey,t:{headers:string[];rows:string[][]})=>Object.fromEntries(suggestMapping(t.headers,t.rows,null,PRESETS[source]).map(c=>[c.header,c.target])) as Mapping;
 
