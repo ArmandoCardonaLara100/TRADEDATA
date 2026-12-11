@@ -17,7 +17,7 @@ import {scopedAnalytics,summarizeScope} from '@/lib/analytics/multi-account';
 import type {Trade,TradingAccount} from '@/types/trading';
 
 const dir=process.env.REHEARSAL_DIR||'',migration=process.env.REHEARSAL_MIGRATION||'20261203120000';
-const TABLES=['profiles','trading_accounts','account_rules','trade_ideas','trades','trade_shares','preferences','saved_instruments','strategies','scenarios','account_groups','account_group_members','account_stages','withdrawals','trading_plans','trading_sessions','session_instruments','session_accounts','instrument_specs','notification_preferences','friendships','friend_permissions'];
+const TABLES=['profiles','trading_accounts','account_rules','trade_ideas','trades','trade_shares','preferences','saved_instruments','strategies','scenarios','account_groups','account_group_members','account_stages','withdrawals','trading_plans','session_templates','session_drafts','trading_sessions','session_instruments','session_accounts','instrument_specs','notification_preferences','friendships','friend_permissions'];
 let h:Awaited<ReturnType<typeof createSupabaseHarness>>;
 type Rows=Record<string,unknown>[];
 let before:{trades:Rows;balances:Rows;accounts:Rows;preferences:Rows;shares:Rows};
