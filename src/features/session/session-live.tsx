@@ -17,6 +17,8 @@ import type {Trade,TradingAccount,TradingSession} from '@/types/trading';
 import {OPEN_SESSION_MODAL,localTime,marketLabel,useSessionData,type SessionData} from './session-data';
 import {InstrumentIcon} from '@/components/instrument-icon';
 import {InstrumentBrowser} from '@/features/instruments/instrument-picker';
+import {useTemplateText} from './use-template-text';
+import {itemsToConfirm,type LossHit} from '@/lib/session-plan';
 
 type Translate=(key:MessageKey)=>string;
 const signed=(value:number,currency='USD')=>`${value>0?'+':''}${money(value,currency)}`;
@@ -47,6 +49,7 @@ export function SessionLive(){
    <div className="heading-actions">{!data.trades.length&&<Button variant="ghost" onClick={()=>setDiscarding(true)}>{t('session.discard')}</Button>}<Button variant="secondary" className={closing?'':'danger-outline'} onClick={()=>setClosing(c=>!c)}>{closing?t('session.keepTrading'):t('session.close')}</Button></div></div>
   <ErrorMessage error={actionError||error}/>
   {status.violations.length>0&&<div className="session-warnings" role="alert"><TriangleAlert size={16}/><ul>{[...new Map(status.violations.map(v=>[`${v.rule}:${v.detail}`,v])).values()].map(v=><li key={`${v.rule}-${v.detail}`}>{fill(t(`session.ruleWarning.${v.rule}` as MessageKey),{value:v.detail})}</li>)}</ul></div>}
+  <LossAlert sessionId={session.id} hits={data.lossAlerts||[]} onClose={()=>setClosing(true)} t={t}/>
   {!status.violations.length&&status.shouldStop&&<div className="session-warnings neutral" role="status"><TriangleAlert size={16}/><span>{t('session.ruleWarning.maxTrades')}</span></div>}
   <div className="session-layout">
    <div className="session-main">
@@ -75,9 +78,29 @@ function NextNews({data,buffer,t}:{data:SessionData;buffer:number;t:Translate}){
   <div className="metric-detail">{next.time} {fill(t('session.newsCountdown'),{event:next.event,currency:next.currency})} · {fill(t('agenda.window'),{from:shift(-buffer),to:shift(buffer)})}</div></div>;
 }
 
+const ALERT_KEY='tradedata:loss-alerts';
+/**
+ * Today's daily loss limit reached: says which limit and offers to close the
+ * session. It never closes it and never touches the trades. Each limit alerts
+ * once per session (remembered on this device).
+ */
+function LossAlert({sessionId,hits,onClose,t}:{sessionId:string;hits:LossHit[];onClose:()=>void;t:Translate}){
+ const tx=useTemplateText(),[seen,setSeen]=useState<string[]|null>(null);
+ useEffect(()=>{try{const all=JSON.parse(localStorage.getItem(ALERT_KEY)||'{}') as Record<string,string[]>;setSeen(all[sessionId]||[]);}catch{setSeen([]);}},[sessionId]);
+ const open=seen?hits.filter(h=>!seen.includes(h.key)):[];
+ if(!open.length)return null;
+ const dismiss=()=>{const next=[...(seen||[]),...open.map(h=>h.key)];setSeen(next);
+  try{const all=JSON.parse(localStorage.getItem(ALERT_KEY)||'{}') as Record<string,string[]>;localStorage.setItem(ALERT_KEY,JSON.stringify({[sessionId]:next,...Object.fromEntries(Object.entries(all).filter(([k])=>k!==sessionId).slice(-20))}));}catch{/* Private mode: the alert shows again next time. */}};
+ return <div className="session-warnings loss-alert" role="alert"><TriangleAlert size={16}/><div><strong>{t('session.lossAlert.title')}</strong>
+  <ul>{open.map(h=><li key={h.key}>{fill(t('session.lossAlert.text'),{label:tx(h.label),loss:money(h.loss,h.currency),account:h.accountName,limit:money(h.limit,h.currency)})}</li>)}</ul>
+  <div className="loss-alert-actions"><Button variant="danger" onClick={()=>{dismiss();onClose();}}>{t('session.lossAlert.close')}</Button><Button variant="secondary" onClick={dismiss}>{t('session.lossAlert.keep')}</Button></div></div></div>;
+}
+
 function PlanCard({session,rules,t}:{session:TradingSession;rules:SessionRules;t:Translate}){
  const lines=(['maxTrades','riskPct','newsBufferMin','stopAfterLosses'] as const).filter(k=>rules[k].enabled).map(k=>fill(t(`session.rule.${k}` as MessageKey),{value:rules[k].value}));
  if(rules.allowedSetups.enabled&&rules.allowedSetups.value.length)lines.push(fill(t('session.rule.allowedSetups'),{value:rules.allowedSetups.value.join(', ')}));
+ // Today's own rules from the plan checklist (checked by the trader at close).
+ if(session.template?.plan)lines.push(...itemsToConfirm(session.template.plan,session.planAnswers||{}));
  return <Panel title={t('session.plan')}><div className="panel-body plan-card">
   {session.instruments.length>0&&<div className="bias-chips">{session.instruments.map(i=><span key={i.symbol} className={`bias-chip with-icon ${i.bias}`} title={i.levels}><InstrumentIcon instrumentId={i.instrumentId} symbol={i.symbol} size={16}/>{i.symbol} · {t(`session.bias.${i.bias}` as MessageKey)}</span>)}</div>}
   <p className="plan-line">{session.intention&&<>“{session.intention}”</>}{(session.rest||session.focus||session.emotional)&&<> · {fill(t('session.states'),{rest:session.rest??'–',focus:session.focus??'–',emotional:session.emotional??'–'})}</>}</p>

@@ -26,8 +26,8 @@ afterAll(()=>h.db.close());
 describe('existing data',()=>{
  test('sessions keep every value and have no template; trades are untouched',async()=>{
   const now=await q<Record<string,unknown>>('select * from public.trading_sessions order by id');
-  expect(now.map(r=>{const {template:_t,pre_answers:_p,post_answers:_o,lesson:_l,execution_rating:_e,post_completed_at:_c,...rest}=r;return rest;})).toEqual(before);
-  expect(now[0]).toMatchObject({template:null,pre_answers:{},post_answers:{},lesson:'',execution_rating:null,post_completed_at:null});
+  expect(now.map(r=>{const {template:_t,pre_answers:_p,post_answers:_o,lesson:_l,execution_rating:_e,post_completed_at:_c,plan_answers:_pa,...rest}=r;return rest;})).toEqual(before);
+  expect(now[0]).toMatchObject({template:null,pre_answers:{},post_answers:{},plan_answers:{},lesson:'',execution_rating:null,post_completed_at:null});
   expect(await q('select * from public.trades order by id')).toEqual(tradesBefore);
  });
 });

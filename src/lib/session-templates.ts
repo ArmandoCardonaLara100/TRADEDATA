@@ -9,15 +9,28 @@
  * of the template they used, so editing a template never changes history.
  */
 /** `media` = an uploaded image or a link; `markets` = Asia / London / New York (answered in the template, not the session column). */
-export type FieldType='short_text'|'long_text'|'number'|'select'|'multi'|'checklist'|'rating'|'datetime'|'yes_no'|'instruments'|'image'|'link'|'media'|'markets';
+export type FieldType='short_text'|'long_text'|'number'|'select'|'multi'|'checklist'|'rating'|'datetime'|'time'|'yes_no'|'instruments'|'image'|'link'|'media'|'markets';
 export type PreBuiltin='markets'|'state'|'instruments'|'notes'|'scenarios'|'screenshot';
 export type PostBuiltin='summary'|'rules_broken'|'bias_review'|'followed_plan'|'execution'|'went_well'|'to_improve'|'lesson';
 export type BlockKind='section'|'field'|PreBuiltin|PostBuiltin;
-export interface Block{id:string;kind:BlockKind;label:string;help?:string;type?:FieldType;required?:boolean;options?:readonly string[]}
-export interface TemplateBody{name:string;pre:Block[];post:Block[]}
-export type Stage='pre'|'post';
+/** Unit of a number block. */
+export type NumberUnit='usd'|'pct'|'trades';
+/** What a number answer means to the app, set by the trader (never guessed from the title). */
+export type SemanticKey='daily_max_loss'|'daily_target'|'max_trades';
+/** A checklist item the app can check against the journal. `accountId` ties an account limit to its account. */
+export type RuleKey='maxTrades'|'riskPct'|'newsBufferMin'|'stopAfterLosses'|'allowedSetups'|'dailyLossPct'|'maxLossPct';
+export interface PlanRule{key:RuleKey;value:number|string[];accountId?:string}
+/**
+ * `rules` sits beside `options` (same length) on checklist blocks of the plan:
+ * an item with a rule is evaluated automatically, any other item is asked at close.
+ */
+export interface Block{id:string;kind:BlockKind;label:string;help?:string;type?:FieldType;required?:boolean;options?:readonly string[];
+ unit?:NumberUnit;semanticKey?:SemanticKey;rules?:readonly (PlanRule|null)[]}
+/** `plan` is missing on formats saved before the plan became editable: the default plan is used. */
+export interface TemplateBody{name:string;pre:Block[];plan?:Block[]|null;post:Block[]}
+export type Stage='pre'|'plan'|'post';
 
-export const FIELD_TYPES:FieldType[]=['short_text','long_text','number','select','multi','checklist','rating','datetime','yes_no','instruments','image','link','media','markets'];
+export const FIELD_TYPES:FieldType[]=['short_text','long_text','number','select','multi','checklist','rating','datetime','time','yes_no','instruments','image','link','media','markets'];
 export const PRE_BUILTINS:PreBuiltin[]=['markets','state','instruments','notes','scenarios','screenshot'];
 export const POST_BUILTINS:PostBuiltin[]=['summary','rules_broken','bias_review','followed_plan','execution','went_well','to_improve','lesson'];
 /** Built-ins filled automatically from trades and rules. */
@@ -56,7 +69,9 @@ export const TEMPLATE_TEXTS={
   performance:'Performance',summary:'Session summary',biasReview:'Was your bias right?',psychReview:'Psychological review',emotion:'Dominant emotion',emotions:['Calm','Confidence','Anxiety','Fear','Euphoria','Frustration'],
   psychMistakes:'Psychological mistakes',lessons:'Lessons learned',wentWell:'What did you do well?',toImprove:'What will you improve?',lesson:'Lesson for tomorrow',revenge:'Did you trade for revenge?',
   respectedStop:'Did you respect your stop?',weekReview:'How was the week?',
-  notTradeToday:'What would make you not trade today?',htfBias:'Higher-timeframe bias (H4 / D1)',scenarioPlayed:'Did your scenario play out?',revengeTrade:'Did you revenge trade?'},
+  notTradeToday:'What would make you not trade today?',htfBias:'Higher-timeframe bias (H4 / D1)',scenarioPlayed:'Did your scenario play out?',revengeTrade:'Did you revenge trade?',
+  planToday:'My plan for today',dayRules:'Today’s rules',dayRulesHelp:'Checked automatically when you close the session.',intentionToday:'Today’s intention',intentionHelp:'One sentence. E.g.: execute my plan, don’t chase the result.',
+  dailyTarget:'Daily target ($)',invalidates:'What invalidates your idea?',cutoff:'Trading cutoff time',expectedScenario:'What scenario do you expect today?'},
  es:{markets:'¿Qué sesión vas a operar?',state:'¿Cómo llegas hoy?',instruments:'Instrumentos que vas a vigilar y tu bias',notes:'Notas del premarket',scenarios:'Escenarios',screenshot:'Captura del gráfico',
   marketOverview:'Panorama del mercado',bias:'Bias del día',keyLevels:'Niveles clave',plan:'Plan de trading',risk:'Gestión del riesgo',personal:'Notas personales',calendar:'Agenda económica',
   htf:'Análisis de temporalidad mayor',structure:'Estructura del mercado',sr:'Soportes y resistencias',liquidity:'¿Dónde está la liquidez?',entries:'Escenarios de entrada',invalidation:'Niveles de invalidación',
@@ -67,7 +82,9 @@ export const TEMPLATE_TEXTS={
   performance:'Rendimiento',summary:'Resumen de la sesión',biasReview:'¿Acertó tu bias?',psychReview:'Revisión psicológica',emotion:'Emoción dominante',emotions:['Calma','Confianza','Ansiedad','Miedo','Euforia','Frustración'],
   psychMistakes:'Errores psicológicos',lessons:'Lecciones aprendidas',wentWell:'¿Qué hiciste bien?',toImprove:'¿Qué vas a mejorar?',lesson:'Lección para mañana',revenge:'¿Operaste por revancha?',
   respectedStop:'¿Respetaste tu stop?',weekReview:'¿Cómo fue la semana?',
-  notTradeToday:'¿Qué haría que no operes hoy?',htfBias:'Bias de temporalidad mayor (H4 / D1)',scenarioPlayed:'¿Se dio tu escenario?',revengeTrade:'¿Hiciste trading de revancha?'},
+  notTradeToday:'¿Qué haría que no operes hoy?',htfBias:'Bias de temporalidad mayor (H4 / D1)',scenarioPlayed:'¿Se dio tu escenario?',revengeTrade:'¿Hiciste trading de revancha?',
+  planToday:'Mi plan de hoy',dayRules:'Reglas del día',dayRulesHelp:'Se revisan solas al cerrar la sesión.',intentionToday:'Intención de hoy',intentionHelp:'Una frase. Ej.: ejecutar mi plan, no perseguir el resultado.',
+  dailyTarget:'Objetivo del día ($)',invalidates:'¿Qué invalida tu idea?',cutoff:'Hora límite para operar',expectedScenario:'¿Qué escenario esperas hoy?'},
 } as const;
 const T=TEMPLATE_TEXTS;
 
@@ -140,17 +157,20 @@ export function legacyTemplate(lang:Lang):TemplateBody{
 /** Five suggested questions per part, added with one click in the builder. */
 export function suggestions(stage:Stage,lang:Lang):Block[]{
  const L=T[lang];
+ if(stage==='plan')return [f('number',L.maxTrades,{unit:'trades',semanticKey:'max_trades'}),f('number',L.dailyTarget,{unit:'usd',semanticKey:'daily_target'}),f('long_text',L.invalidates),f('time',L.cutoff),f('long_text',L.expectedScenario)];
  return stage==='pre'?[f('long_text',L.whatMustHappen),f('long_text',L.notTradeToday),f('short_text',L.htfBias),f('rating',L.sleep),f('short_text',L.newsToAvoid)]
   :[f('yes_no',L.scenarioPlayed),f('yes_no',L.revengeTrade),f('yes_no',L.respectedStop),b('went_well',L.wentWell),b('to_improve',L.toImprove)];
 }
 
 export type InstrumentAnswer={instrumentId:string;symbol:string;bias:string|null;levels:string;note?:string;imagePath?:string|null};
-export type AnswerValue=string|number|boolean|string[]|InstrumentAnswer[]|Record<string,string>|null;
+/** One item of today's plan checklist: ticked items are today's rules. */
+export type PlanItem={text:string;rule:PlanRule|null;on:boolean};
+export type AnswerValue=string|number|boolean|string[]|InstrumentAnswer[]|PlanItem[]|Record<string,string>|null;
 export type Answers=Record<string,AnswerValue>;
 
 /** Required blocks still unanswered (auto blocks never block). */
 export function missingRequired(blocks:Block[],answers:Answers,columns:Record<string,unknown>):Block[]{
- const empty=(v:unknown)=>v===null||v===undefined||v===''||(Array.isArray(v)&&v.length===0)||(typeof v==='object'&&!Array.isArray(v)&&v!==null&&Object.keys(v).length===0);
+ const empty=(v:unknown)=>v===null||v===undefined||v===''||(Array.isArray(v)&&(v.length===0||(typeof v[0]==='object'&&v[0]!==null&&'on' in v[0]&&!v.some(i=>(i as {on?:boolean}).on))))||(typeof v==='object'&&!Array.isArray(v)&&v!==null&&Object.keys(v).length===0);
  return blocks.filter(x=>x.required&&x.kind!=='section'&&!AUTO_BLOCKS.includes(x.kind)).filter(x=>{
   // Instruments count only once at least one of them has a bias.
   if(x.kind==='instruments'||x.type==='instruments'){const list=(x.kind==='instruments'?columns.instruments:answers[x.id]) as {bias?:string|null}[]|undefined;return !Array.isArray(list)||!list.some(i=>i.bias);}

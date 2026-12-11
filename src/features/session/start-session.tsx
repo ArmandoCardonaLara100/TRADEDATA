@@ -5,7 +5,7 @@ import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 import {Check,ImagePlus,PlayCircle,X} from 'lucide-react';
 import * as Dialog from '@radix-ui/react-dialog';
-import {Button,ErrorMessage,Field} from '@/components/ui';
+import {Button,ErrorMessage} from '@/components/ui';
 import {api,message} from '@/lib/client';
 import {money} from '@/lib/format';
 import {useLanguage,type MessageKey} from '@/lib/i18n';
@@ -20,6 +20,7 @@ import {OPEN_SESSION_MODAL,useSessionData} from './session-data';
 import {BlockForm,type Columns,type StateValue} from './blocks';
 import type {SessionTemplate} from './templates';
 import {legacyTemplate,missingRequired,type Answers,type TemplateBody} from '@/lib/session-templates';
+import {PLAN_IDS,initialPlanAnswers,planIntention,planOf,rulesFromPlan} from '@/lib/session-plan';
 
 const MARKETS:Market[]=['asia','london','new_york'];
 
@@ -40,53 +41,63 @@ export function SessionButton(){
  * The Start trading session window. With `preview`, it shows that unsaved format and saves nothing:
  * no draft autosave, no uploads, no session.
  */
-export function StartSessionModal({onClose,preview}:{onClose:()=>void;preview?:TemplateBody}){
+export function StartSessionModal({onClose,preview,initialStep=1}:{onClose:()=>void;preview?:TemplateBody;initialStep?:number}){
  const tx=useTemplateText();
- const {accounts,scope,strategies,refresh,notify}=useWorkspace(),{t,language}=useLanguage(),router=useRouter();
+ const {accounts,scope,refresh,notify}=useWorkspace(),{t,language}=useLanguage(),router=useRouter();
  const {data,error:loadError}=useSessionData();
- const [step,setStep]=useState(1),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [step,setStep]=useState(initialStep),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [markets,setMarkets]=useState<Market[]>([]),[states,setStates]=useState<{rest:number|null;focus:number|null;emotional:number|null}>({rest:null,focus:null,emotional:null});
  const [instruments,setInstruments]=useState<DraftInstrument[]>([]),[scenarios,setScenarios]=useState('');
  const [notes,setNotes]=useState(''),[screenshot,setScreenshot]=useState<File|null>(null),[shared,setShared]=useState(false);
- const [rules,setRules]=useState<SessionRules|null>(null),[intention,setIntention]=useState(''),[savePlan,setSavePlan]=useState(false);
+ const [planAnswers,setPlanAnswers]=useState<Answers|null>(null),planFromDraft=useRef<{templateId:string;answers:Answers}|null>(null);
  const [chosen,setChosen]=useState<string[]>([]);
  const [templates,setTemplates]=useState<SessionTemplate[]|null>(null),[templateId,setTemplateId]=useState<string|null>(null),[answers,setAnswers]=useState<Answers>({}),[picking,setPicking]=useState(false);
  const [saveState,setSaveState]=useState<'idle'|'saving'|'saved'|'error'>('idle'),hydrated=useRef(false);
  const lang=language==='es'?'es':'en';
  // Templates and the saved draft. Without any template, the first visit goes to the setup page.
- useEffect(()=>{if(!preview)return;setTemplates([{id:'preview',name:preview.name,pre:preview.pre,post:preview.post,preset:null,isDefault:true,usedCount:0,updatedAt:''}]);setTemplateId('preview');},[preview]);
+ useEffect(()=>{if(!preview)return;setTemplates([{id:'preview',name:preview.name,pre:preview.pre,plan:preview.plan??null,post:preview.post,preset:null,isDefault:true,usedCount:0,updatedAt:''}]);setTemplateId('preview');},[preview]);
  useEffect(()=>{if(preview)return;let live=true;Promise.all([api<{templates:SessionTemplate[]}>('/api/session-templates'),api<{draft:{templateId:string|null;data:Record<string,unknown>}|null}>('/api/sessions/draft')]).then(([list,draft])=>{
   if(!live)return;
   if(!list.templates.length){onClose();router.push('/sessions/templates?first=1');return;}
   setTemplates(list.templates);const d=draft.draft;
   setTemplateId(d?.templateId&&list.templates.some(x=>x.id===d.templateId)?d.templateId:(list.templates.find(x=>x.isDefault)??list.templates[0]).id);
-  if(d){const x=d.data as {markets?:Market[];states?:StateValue;instruments?:DraftInstrument[];notes?:string;scenarios?:string;preAnswers?:Answers;intention?:string};
+  if(d){const x=d.data as {markets?:Market[];states?:StateValue;instruments?:DraftInstrument[];notes?:string;scenarios?:string;preAnswers?:Answers;planAnswers?:Answers;intention?:string};
+   if(x.planAnswers&&d.templateId)planFromDraft.current={templateId:d.templateId,answers:x.planAnswers};
    if(x.markets)setMarkets(x.markets);if(x.states)setStates(x.states);if(x.instruments)setInstruments(x.instruments);if(x.notes)setNotes(x.notes);if(x.scenarios)setScenarios(x.scenarios);if(x.preAnswers)setAnswers(x.preAnswers);}
   hydrated.current=true;
  }).catch(e=>setError(message(e)));return ()=>{live=false;};},[]);// eslint-disable-line react-hooks/exhaustive-deps
  // Auto-save the pre-market while typing (the chart image is uploaded when the session starts).
  useEffect(()=>{if(preview||!hydrated.current||!templateId)return;setSaveState('saving');const timer=setTimeout(()=>{
-  api('/api/sessions/draft',{method:'PUT',body:JSON.stringify({templateId,data:{markets,states,instruments,notes,scenarios,preAnswers:answers}})}).then(()=>setSaveState('saved')).catch(()=>setSaveState('error'));},800);
-  return ()=>clearTimeout(timer);},[templateId,markets,states,instruments,notes,scenarios,answers]);
+  api('/api/sessions/draft',{method:'PUT',body:JSON.stringify({templateId,data:{markets,states,instruments,notes,scenarios,preAnswers:answers,...(planAnswers?{planAnswers}:{})}})}).then(()=>setSaveState('saved')).catch(()=>setSaveState('error'));},800);
+  return ()=>clearTimeout(timer);},[templateId,markets,states,instruments,notes,scenarios,answers,planAnswers]);
  const template=templates?.find(x=>x.id===templateId)??null;
  const preBlocks=template?.pre??legacyTemplate(lang).pre;
+ // Step 2: the format's plan (or the default plan with the saved rules). Today's answers start from it.
+ const planBlocks=useMemo(()=>data?planOf(template,data.plan.rules,lang):null,[template,data,lang]);
+ useEffect(()=>{if(!planBlocks||!templateId)return;
+  const draft=planFromDraft.current;planFromDraft.current=null;
+  if(draft&&draft.templateId===templateId){setPlanAnswers(draft.answers);return;}
+  const start=initialPlanAnswers(planBlocks);
+  if(data?.plan.intention&&planBlocks.some(b=>b.id===PLAN_IDS.intention))start[PLAN_IDS.intention]=data.plan.intention;
+  setPlanAnswers(start);},[planBlocks,templateId]);// eslint-disable-line react-hooks/exhaustive-deps
+ const rules:SessionRules|null=useMemo(()=>planBlocks&&planAnswers?rulesFromPlan(planBlocks,planAnswers):null,[planBlocks,planAnswers]);
+ const planMissing=planBlocks&&planAnswers?missingRequired(planBlocks,planAnswers,{}):[];
  const columns:Columns={markets,state:states,instruments,notes,scenarios,screenshot};
  const onColumn=<K extends keyof Columns>(k:K,v:Columns[K])=>{if(k==='markets')setMarkets(v as Market[]);else if(k==='state')setStates(v as StateValue);else if(k==='instruments')setInstruments(v as DraftInstrument[]);else if(k==='notes')setNotes(v as string);else if(k==='scenarios')setScenarios(v as string);else if(k==='screenshot')setScreenshot(v as File|null);};
  const missing=missingRequired(preBlocks,answers,{markets,state:states,instruments,notes,scenarios,screenshot:screenshot?'1':''});
- useEffect(()=>{if(!data)return;setRules(data.plan.rules);setIntention(data.plan.intention);
+ useEffect(()=>{if(!data)return;
   const usable=accounts.filter(a=>!data.accountInfo.find(i=>i.accountId===a.id)?.breached).map(a=>a.id);
   setChosen(scope.accountIds.filter(id=>usable.includes(id)));},[data,accounts,scope.accountIds]);
  const info=useMemo(()=>new Map((data?.accountInfo||[]).map(i=>[i.accountId,i])),[data]);
  const today=new Intl.DateTimeFormat(language==='es'?'es-MX':'en-US',{weekday:'long',day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'}).format(new Date());
- const setRule=<K extends keyof SessionRules>(key:K,patch:Partial<SessionRules[K]>)=>setRules(r=>r?{...r,[key]:{...r[key],...patch}}:r);
  const riskPct=rules?.riskPct.enabled?rules.riskPct.value:null;
 
  async function begin(){
-  if(preview||!rules)return;if(!chosen.length){setError(t('session.chooseAccount'));return;}
+  if(preview||!rules||!planBlocks||!planAnswers)return;if(!chosen.length){setError(t('session.chooseAccount'));return;}
   setBusy(true);setError('');
   try{
-   const {sessionId}=await api<{sessionId:string}>('/api/sessions',{method:'POST',body:JSON.stringify({localDate:localTradeDate(),markets,...states,intention,rules,notes,scenarios,shared,savePlan,
-    template:template?{id:template.id,name:template.name,pre:template.pre,post:template.post}:null,preAnswers:answers,
+   const {sessionId}=await api<{sessionId:string}>('/api/sessions',{method:'POST',body:JSON.stringify({localDate:localTradeDate(),markets,...states,intention:planIntention(planAnswers),rules,notes,scenarios,shared,savePlan:false,
+    template:{...(template?{id:template.id,name:template.name,pre:template.pre,post:template.post}:{name:legacyTemplate(lang).name,pre:legacyTemplate(lang).pre,post:legacyTemplate(lang).post}),plan:planBlocks},preAnswers:answers,planAnswers,
     instruments,accounts:chosen.map(accountId=>({accountId,riskPct:riskPct===null?'':String(riskPct)}))})});
    if(screenshot){const form=new FormData();form.set('image',screenshot);await api(`/api/sessions/${sessionId}/screenshot`,{method:'POST',body:form}).catch(()=>{});}
    await refresh();notify(t('session.started'));onClose();router.push('/session');
@@ -112,19 +123,10 @@ export function StartSessionModal({onClose,preview}:{onClose:()=>void;preview?:T
        return <ul className="session-news-list">{events.map(e=><li key={e.id}><span className="mono">{e.time}</span><strong>{e.currency}</strong><span>{e.event}</span><em className={e.impact}>{t(`agenda.impact.${e.impact}` as MessageKey)}</em></li>)}</ul>;})()}
      </div>
     </div>}
-    {step===2&&rules&&<div className="form-stack">
-     <div><strong className="rules-title">{t('session.rulesTitle')}</strong> <span className="muted rules-hint">· {t('session.rulesHint')}</span></div>
-     <div className="rule-list">
-      {([['maxTrades',1,50,1],['riskPct',0.01,10,0.01],['newsBufferMin',1,240,1],['stopAfterLosses',1,20,1]] as const).map(([key,min,max,stepValue])=><label className="rule-row" key={key}>
-       <input type="checkbox" checked={rules[key].enabled} onChange={e=>setRule(key,{enabled:e.target.checked})}/>
-       <span>{t(`session.rule.${key}` as MessageKey).split('{value}')[0]}<input type="number" className="rule-value" aria-label={t(`session.rule.${key}` as MessageKey)} min={min} max={max} step={stepValue} value={rules[key].value} onChange={e=>setRule(key,{value:Number(e.target.value)})}/>{t(`session.rule.${key}` as MessageKey).split('{value}')[1]}</span>
-      </label>)}
-      <label className="rule-row"><input type="checkbox" checked={rules.allowedSetups.enabled} onChange={e=>setRule('allowedSetups',{enabled:e.target.checked})}/>
-       <span>{rules.allowedSetups.value.length?fill(t('session.rule.allowedSetups'),{value:rules.allowedSetups.value.join(', ')}):t('session.rule.allowedSetupsEmpty')}</span></label>
-      {rules.allowedSetups.enabled&&<Field label={t('session.setupsField')}><input list="session-setups" defaultValue={rules.allowedSetups.value.join(', ')} onBlur={e=>setRule('allowedSetups',{value:e.target.value.split(',').map(s=>s.trim()).filter(Boolean).slice(0,20)})}/><datalist id="session-setups">{strategies.map(s=><option key={s.id} value={s.name}/>)}</datalist></Field>}
-     </div>
-     <Field label={t('session.intention')}><input maxLength={300} placeholder={t('session.intentionPlaceholder')} value={intention} onChange={e=>setIntention(e.target.value)}/></Field>
-     <label className="switch-row"><span>{t('session.savePlan')}</span><input type="checkbox" checked={savePlan} onChange={e=>setSavePlan(e.target.checked)}/></label>
+    {step===2&&<div className="form-stack">
+     {!planBlocks||!planAnswers?<p className="table-status" role="status">{t('common.loading')}</p>
+      :<BlockForm blocks={planBlocks} answers={planAnswers} columns={{}} mode="fill" previewOnly={Boolean(preview)} accountNames={Object.fromEntries(accounts.map(a=>[a.id,a.name]))}
+        onAnswer={(id,v)=>setPlanAnswers(a=>({...(a??{}),[id]:v}))}/>}
     </div>}
     {step===3&&<div className="form-stack">
      <strong className="rules-title">{t('session.whichAccounts')}</strong>
@@ -140,7 +142,7 @@ export function StartSessionModal({onClose,preview}:{onClose:()=>void;preview?:T
     <label className="share-toggle"><input type="checkbox" checked={shared} onChange={e=>setShared(e.target.checked)}/><span>{t('session.share')}<small>{t('session.shareLater')}</small></span></label>
     <div className="dialog-actions">{step>1&&<Button type="button" variant="secondary" onClick={()=>setStep(s=>s-1)}>{t('session.back')}</Button>}
      {step===1&&!preview&&<span className={`autosave ${saveState}`} role="status">{saveState==='saving'?t('templates.saving'):saveState==='saved'?t('templates.saved2'):saveState==='error'?t('templates.saveError'):''}</span>}
-     {step<3?<Button type="button" disabled={!data||(step===1&&missing.length>0)} title={step===1&&missing.length?fill(t('templates.requiredMissing'),{fields:missing.map(b=>tx(b.label)).join(', ')}):undefined} onClick={()=>setStep(s=>s+1)}>{t('session.next')}</Button>:preview?<Button type="button" onClick={onClose}>{t('builder.previewDone')}</Button>:<Button type="button" className="begin-session" loading={busy} onClick={()=>void begin()}>{t('session.begin')}</Button>}</div>
+     {step<3?<Button type="button" disabled={!data||(step===1&&missing.length>0)||(step===2&&(!planAnswers||planMissing.length>0))} title={step===1&&missing.length?fill(t('templates.requiredMissing'),{fields:missing.map(b=>tx(b.label)).join(', ')}):step===2&&planMissing.length?fill(t('templates.requiredMissing'),{fields:planMissing.map(b=>tx(b.label)).join(', ')}):undefined} onClick={()=>setStep(s=>s+1)}>{t('session.next')}</Button>:preview?<Button type="button" onClick={onClose}>{t('builder.previewDone')}</Button>:<Button type="button" className="begin-session" loading={busy} onClick={()=>void begin()}>{t('session.begin')}</Button>}</div>
    </div>
   </Dialog.Content></Dialog.Portal></Dialog.Root>;
 }
