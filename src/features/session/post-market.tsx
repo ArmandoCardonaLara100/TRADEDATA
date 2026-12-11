@@ -14,7 +14,7 @@ import {fill} from '@/features/workspace/account-scope';
 import {BlockForm,type Columns} from './blocks';
 import {useDayLabel} from './session-history';
 
-export type SessionDetailData={session:TradingSession;trades:Trade[];performance:{trades:number;executions:number;open:number;wins:number;losses:number;netUsd:number;totalR:number|null};violations:{rule:string;detail:string}[]};
+export type SessionDetailData={session:TradingSession;trades:Trade[];performance:{trades:number;executions:number;open:number;wins:number;losses:number;netUsd:number;totalR:number|null};violations:{rule:string;detail:string}[];confirm?:string[]};
 
 /**
  * Post-market: what happened, filled from the journal where possible, then the
@@ -47,7 +47,7 @@ export function PostMarket({id}:{id:string}){
   {s.postCompletedAt&&<p className="info-note"><Check size={14}/> {t('templates.postDoneNote')}</p>}
   <ErrorMessage error={error}/>
   <BlockForm blocks={blocks} answers={answers} columns={columns} mode="fill" onAnswer={(bid,v:AnswerValue)=>setAnswers(a=>({...a,[bid]:v}))} onColumn={(k,v)=>setColumns(c=>({...c,[k]:v}))}
-   auto={{performance:detail.performance,violations:detail.violations,trades:detail.trades,currency:scopedAccounts[0]?.currency||'USD',startedAt:s.startedAt,endedAt:s.endedAt}} biasInstruments={s.instruments}/>
+   auto={{performance:detail.performance,violations:detail.violations,confirm:detail.confirm,trades:detail.trades,currency:scopedAccounts[0]?.currency||'USD',startedAt:s.startedAt,endedAt:s.endedAt}} biasInstruments={s.instruments}/>
   <div className="post-market-foot">{missing.length>0&&<span className="muted">{fill(t('templates.requiredMissing'),{fields:missing.map(b=>tx(b.label)).join(', ')})}</span>}<Button loading={busy} disabled={missing.length>0} onClick={()=>void complete()}>{t(s.postCompletedAt?'templates.updatePost':'templates.completePost')}</Button></div>
  </div>;
 }

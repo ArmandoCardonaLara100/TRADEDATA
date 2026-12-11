@@ -15,9 +15,9 @@ export type Database = {
   public: {
     Tables: {
       session_templates: {
-        Row: { created_at: string; id: string; is_default: boolean; name: string; post_blocks: Json; pre_blocks: Json; preset: string | null; updated_at: string; used_count: number; user_id: string }
-        Insert: { id?: string; is_default?: boolean; name: string; post_blocks?: Json; pre_blocks?: Json; preset?: string | null; updated_at?: string; user_id: string }
-        Update: { is_default?: boolean; name?: string; post_blocks?: Json; pre_blocks?: Json; preset?: string | null; updated_at?: string }
+        Row: { created_at: string; id: string; is_default: boolean; name: string; post_blocks: Json; pre_blocks: Json; plan_blocks: Json | null; preset: string | null; updated_at: string; used_count: number; user_id: string }
+        Insert: { id?: string; is_default?: boolean; name: string; post_blocks?: Json; pre_blocks?: Json; plan_blocks?: Json | null; preset?: string | null; updated_at?: string; user_id: string }
+        Update: { is_default?: boolean; name?: string; post_blocks?: Json; pre_blocks?: Json; plan_blocks?: Json | null; preset?: string | null; updated_at?: string }
         Relationships: []
       }
       user_symbol_aliases: {
@@ -678,7 +678,7 @@ export type Database = {
     }
     Views: {
       trading_session_records: {
-        Row: { emotional: number | null; ended_at: string | null; focus: number | null; followed_plan: string | null; has_screenshot: boolean | null; id: string | null; intention: string | null; local_date: string | null; markets: string[] | null; notes: string | null; rest: number | null; rules: Json | null; scenarios: string | null; template: Json | null; pre_answers: Json | null; post_answers: Json | null; lesson: string | null; execution_rating: number | null; post_completed_at: string | null; shared: boolean | null; started_at: string | null; to_improve: string | null; user_id: string | null; went_well: string | null }
+        Row: { emotional: number | null; ended_at: string | null; focus: number | null; followed_plan: string | null; has_screenshot: boolean | null; id: string | null; intention: string | null; local_date: string | null; markets: string[] | null; notes: string | null; rest: number | null; rules: Json | null; scenarios: string | null; template: Json | null; pre_answers: Json | null; post_answers: Json | null; plan_answers: Json | null; lesson: string | null; execution_rating: number | null; post_completed_at: string | null; shared: boolean | null; started_at: string | null; to_improve: string | null; user_id: string | null; went_well: string | null }
         Relationships: []
       }
       session_account_records: {

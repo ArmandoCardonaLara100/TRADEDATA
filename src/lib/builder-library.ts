@@ -5,9 +5,12 @@
  */
 import {AUTO_BLOCKS,type Block,type BlockKind,type Stage} from './session-templates';
 
-export type TileKey='text'|'title'|'media'|'checklist'|'instruments'|'scale'|'choice'|'datetime'|'markets'|'notes';
+export type TileKey='text'|'title'|'media'|'checklist'|'instruments'|'scale'|'choice'|'datetime'|'markets'|'notes'|'number';
 export const BASIC_TILES:TileKey[]=['text','title','media','checklist'];
 export const TRADING_TILES:TileKey[]=['instruments','scale','choice','datetime','markets','notes'];
+/** "Plan y reglas": blocks for your plan and your limits. */
+export const PLAN_TRADING_TILES:TileKey[]=['number','choice','scale','datetime','instruments','markets'];
+export const tradingTiles=(stage:Stage)=>stage==='plan'?PLAN_TRADING_TILES:TRADING_TILES;
 
 /** Built-ins whose answer lives in a session column: one each, and only before trading. */
 const COLUMN_TILE:Partial<Record<TileKey,BlockKind>>={instruments:'instruments',markets:'markets',notes:'notes'};
@@ -27,6 +30,7 @@ export function blockForTile(tile:TileKey,stage:Stage,existing:Block[],label:str
   case 'datetime':return {kind:'field',type:'datetime',label};
   case 'markets':return {kind:'field',type:'markets',label};
   case 'notes':return {kind:'field',type:'long_text',label};
+  case 'number':return {kind:'field',type:'number',label};
  }
 }
 
@@ -44,7 +48,7 @@ export function tileOf(b:Block):TileKey|null{
  if(b.kind==='markets')return 'markets';
  if(b.kind==='notes')return 'notes';
  if(b.kind!=='field')return null;
- return ({long_text:'text',media:'media',checklist:'checklist',instruments:'instruments',rating:'scale',select:'choice',multi:'choice',datetime:'datetime',markets:'markets'} as Partial<Record<string,TileKey>>)[b.type||'']??null;
+ return ({long_text:'text',media:'media',checklist:'checklist',instruments:'instruments',rating:'scale',select:'choice',multi:'choice',datetime:'datetime',markets:'markets',number:'number'} as Partial<Record<string,TileKey>>)[b.type||'']??null;
 }
 
 /** About half a minute per question; titles and automatic blocks take no time. */

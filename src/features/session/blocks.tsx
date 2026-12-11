@@ -7,7 +7,8 @@ import {message} from '@/lib/client';
 import {MAX_EVIDENCE_BYTES} from '@/lib/evidence';
 import {signedMoney} from '@/lib/format';
 import {useLanguage,type MessageKey} from '@/lib/i18n';
-import type {AnswerValue,Answers,Block,InstrumentAnswer} from '@/lib/session-templates';
+import type {AnswerValue,Answers,Block,InstrumentAnswer,PlanItem} from '@/lib/session-templates';
+import {RULE_BOUNDS,ruleOption,ruleParts,ruleText} from '@/lib/session-plan';
 import {SESSION_IMAGE_ACCEPT,sessionImageSrc} from '@/lib/session-images';
 import type {DraftInstrument,Market,SessionInstrument,Trade} from '@/types/trading';
 import {fill} from '@/features/workspace/account-scope';
@@ -18,7 +19,7 @@ export type StateValue={rest:number|null;focus:number|null;emotional:number|null
 /** Answers of built-in blocks, which live in session columns. */
 export interface Columns{markets?:Market[];state?:StateValue;instruments?:DraftInstrument[];notes?:string;scenarios?:string;screenshot?:File|null;hasScreenshot?:boolean;
  followed_plan?:'yes'|'partially'|'no'|null;execution?:number|null;went_well?:string;to_improve?:string;lesson?:string}
-export interface AutoData{performance?:{trades:number;wins:number;losses:number;netUsd:number;totalR:number|null;open:number}|null;violations?:{rule:string;detail:string}[];trades?:Trade[];currency?:string;
+export interface AutoData{confirm?:string[];performance?:{trades:number;wins:number;losses:number;netUsd:number;totalR:number|null;open:number}|null;violations?:{rule:string;detail:string}[];trades?:Trade[];currency?:string;
  startedAt?:string;endedAt?:string|null}
 type Mode='fill'|'read'|'preview';
 const MARKETS:Market[]=['asia','london','new_york'];
@@ -27,19 +28,19 @@ const MARKETS:Market[]=['asia','london','new_york'];
 function sections(blocks:Block[]){const out:{section:Block|null;items:Block[]}[]=[];for(const b of blocks){if(b.kind==='section')out.push({section:b,items:[]});else{if(!out.length)out.push({section:null,items:[]});out.at(-1)!.items.push(b);}}return out;}
 
 /** `previewOnly`: a real form that never uploads (format preview). */
-export function BlockForm({blocks,answers,columns,mode,onAnswer,onColumn,auto,biasInstruments,screenshotSrc,previewOnly=false}:{blocks:Block[];answers:Answers;columns:Columns;mode:Mode;previewOnly?:boolean;
- onAnswer?:(id:string,v:AnswerValue)=>void;onColumn?:<K extends keyof Columns>(k:K,v:Columns[K])=>void;auto?:AutoData;biasInstruments?:SessionInstrument[];screenshotSrc?:string}){
+export function BlockForm({blocks,answers,columns,mode,onAnswer,onColumn,auto,biasInstruments,screenshotSrc,previewOnly=false,accountNames={}}:{blocks:Block[];answers:Answers;columns:Columns;mode:Mode;previewOnly?:boolean;
+ onAnswer?:(id:string,v:AnswerValue)=>void;onColumn?:<K extends keyof Columns>(k:K,v:Columns[K])=>void;auto?:AutoData;biasInstruments?:SessionInstrument[];screenshotSrc?:string;accountNames?:Record<string,string>}){
  const groups=sections(blocks),tx=useTemplateText();
  return <div className={`block-form ${mode}`}>{groups.map((g,i)=><section key={g.section?.id??`s${i}`} className={g.section?'block-section':'block-section bare'}>
   {g.section&&<h3 className="block-section-title"><span>{tx(g.section.label)}</span></h3>}
-  {g.items.map(b=><BlockView key={b.id} block={b} value={answers[b.id]??null} columns={columns} mode={mode} onAnswer={v=>onAnswer?.(b.id,v)} onColumn={onColumn} auto={auto} biasInstruments={biasInstruments} screenshotSrc={screenshotSrc} previewOnly={previewOnly}/>)}
+  {g.items.map(b=><BlockView key={b.id} block={b} value={answers[b.id]??null} columns={columns} mode={mode} onAnswer={v=>onAnswer?.(b.id,v)} onColumn={onColumn} auto={auto} biasInstruments={biasInstruments} screenshotSrc={screenshotSrc} previewOnly={previewOnly} accountNames={accountNames}/>)}
  </section>)}</div>;
 }
 
 function Label({block}:{block:Block}){const tx=useTemplateText(),{t}=useLanguage();return <div className="block-label"><span>{tx(block.label)}{block.required&&<b aria-label={t('templates.required')}> *</b>}</span>{block.help&&<small>{tx(block.help)}</small>}</div>;}
 
-function BlockView({block,value,columns,mode,onAnswer,onColumn,auto,biasInstruments,screenshotSrc,previewOnly}:{block:Block;value:AnswerValue;columns:Columns;mode:Mode;onAnswer:(v:AnswerValue)=>void;previewOnly:boolean;
- onColumn?:<K extends keyof Columns>(k:K,v:Columns[K])=>void;auto?:AutoData;biasInstruments?:SessionInstrument[];screenshotSrc?:string}){
+function BlockView({block,value,columns,mode,onAnswer,onColumn,auto,biasInstruments,screenshotSrc,previewOnly,accountNames}:{block:Block;value:AnswerValue;columns:Columns;mode:Mode;onAnswer:(v:AnswerValue)=>void;previewOnly:boolean;
+ onColumn?:<K extends keyof Columns>(k:K,v:Columns[K])=>void;auto?:AutoData;biasInstruments?:SessionInstrument[];screenshotSrc?:string;accountNames:Record<string,string>}){
  const {t}=useLanguage(),tx=useTemplateText(),read=mode==='read',dis=mode==='preview';
  const col=<K extends keyof Columns>(k:K,v:Columns[K])=>onColumn?.(k,v);
  const choice=(options:readonly string[],selected:string[],toggle:(o:string)=>void,labels?:(o:string)=>string)=><div className="choice-row">{options.map(o=><button type="button" key={o} disabled={dis} aria-pressed={selected.includes(o)} className={`choice ${selected.includes(o)?'selected':''}`} onClick={()=>!read&&toggle(o)}>{labels?labels(o):o}</button>)}</div>;
@@ -62,11 +63,16 @@ function BlockView({block,value,columns,mode,onAnswer,onColumn,auto,biasInstrume
   case 'to_improve':return wrap(text(columns.to_improve,v=>col('to_improve',v),true,3000));
   case 'lesson':return wrap(<>{text(columns.lesson,v=>col('lesson',v),true,1000)}{!read&&<small className="block-hint">{t('templates.lessonHint')}</small>}</>,'lesson-block');
   case 'summary':return wrap(<SessionSummaryCard auto={auto} preview={dis}/>,'auto');
-  case 'rules_broken':{const list=auto?.violations;return wrap(dis||!list?<div className="block-placeholder">{t('templates.autoFilled')}</div>:list.length?<ul className="rules-broken">{list.map((v,i)=><li key={i}>{fill(t(`session.ruleWarning.${v.rule}` as MessageKey),{value:v.detail})}</li>)}</ul>:<p className="block-answer ok"><Check size={14}/>{t('templates.noRulesBroken')}</p>,'auto');}
+  case 'rules_broken':{const list=auto?.violations,confirm=auto?.confirm||[],v=(value&&typeof value==='object'&&!Array.isArray(value)?value:{}) as Record<string,string>;
+   // Rules the journal can't check are asked; the answers are kept with the block.
+   const asked=confirm.length>0&&<div className="rules-confirm">{confirm.map((text,i)=><div key={i} className="rules-confirm-row"><span>{fill(t('templates.respected'),{rule:text})}</span>
+    {read?<strong>{v[`r${i}`]==='yes'?t('templates.yes'):v[`r${i}`]==='no'?t('templates.no'):'—'}</strong>:<div className="choice-row">{(['yes','no'] as const).map(o=><button type="button" key={o} disabled={dis} aria-pressed={v[`r${i}`]===o} className={`choice ${v[`r${i}`]===o?'selected':''}`} onClick={()=>onAnswer({...v,[`r${i}`]:o})}>{t(o==='yes'?'templates.yes':'templates.no')}</button>)}</div>}</div>)}</div>;
+   return wrap(dis||!list?<div className="block-placeholder">{t('templates.autoFilled')}</div>:<>{list.length?<ul className="rules-broken">{list.map((x,i)=><li key={i}>{fill(t(`session.ruleWarning.${x.rule}` as MessageKey),{value:x.detail})}</li>)}</ul>:<p className="block-answer ok"><Check size={14}/>{t('templates.noRulesBroken')}</p>}{asked}</>,'auto');}
   case 'bias_review':{const list=biasInstruments||[],v=(value&&typeof value==='object'&&!Array.isArray(value)?value:{}) as Record<string,string>;
    return wrap(!list.length?<p className="block-answer muted">{dis?t('templates.autoFilled'):t('templates.noBias')}</p>:<div className="bias-review">{list.map(i=><div key={i.symbol} className="bias-review-row"><InstrumentLabel instrumentId={i.instrumentId} symbol={i.symbol} size={22}/><span className={`bias-chip ${i.bias}`}>{t(`session.bias.${i.bias}` as MessageKey)}</span>
     <div className="choice-row">{(['yes','no','not_traded'] as const).map(o=><button type="button" key={o} disabled={dis} aria-pressed={v[i.symbol]===o} className={`choice ${v[i.symbol]===o?'selected':''}`} onClick={()=>!read&&onAnswer({...v,[i.symbol]:o})}>{t(`templates.bias.${o}` as MessageKey)}</button>)}</div></div>)}</div>);}
-  case 'field':return block.type==='instruments'&&mode==='fill'?<div className="block"><FieldInput block={block} value={value} mode={mode} onChange={onAnswer} previewOnly={previewOnly}/></div>:wrap(<FieldInput block={block} value={value} mode={mode} onChange={onAnswer} previewOnly={previewOnly}/>);
+  case 'field':if(block.type==='checklist'&&isPlanItems(value))return wrap(<PlanChecklist items={value} mode={mode} onChange={onAnswer} accountNames={accountNames}/>);
+   return block.type==='instruments'&&mode==='fill'?<div className="block"><FieldInput block={block} value={value} mode={mode} onChange={onAnswer} previewOnly={previewOnly}/></div>:wrap(<FieldInput block={block} value={value} mode={mode} onChange={onAnswer} previewOnly={previewOnly}/>);
   default:return null;
  }
 }
@@ -97,6 +103,7 @@ function FieldInput({block,value,mode,onChange,previewOnly=false}:{block:Block;v
   case 'long_text':return <textarea rows={3} maxLength={5000} disabled={dis} value={str} onChange={e=>onChange(e.target.value)}/>;
   case 'number':return <input type="number" inputMode="decimal" step="any" disabled={dis} value={str} onChange={e=>onChange(e.target.value===''?null:Number(e.target.value))}/>;
   case 'datetime':return <input type="datetime-local" disabled={dis} value={str} onChange={e=>onChange(e.target.value)}/>;
+  case 'time':return <input type="time" disabled={dis} value={str} onChange={e=>onChange(e.target.value)}/>;
   case 'link':return <input type="url" maxLength={2000} placeholder="https://" disabled={dis} value={str} onChange={e=>onChange(e.target.value)}/>;
   case 'select':return <div className="choice-row">{opts.map(o=><button type="button" key={o} disabled={dis} aria-pressed={str===o} className={`choice ${str===o?'selected':''}`} onClick={()=>toggle(o,true)}>{tx(o)}</button>)}</div>;
   case 'multi':return <div className="choice-row">{opts.map(o=><button type="button" key={o} disabled={dis} aria-pressed={list.includes(o)} className={`choice ${list.includes(o)?'selected':''}`} onClick={()=>toggle(o)}>{tx(o)}</button>)}</div>;
@@ -122,6 +129,27 @@ function FieldInput({block,value,mode,onChange,previewOnly=false}:{block:Block;v
    {error&&<p className="evidence-slot-error" role="alert">{error}</p>}</div>;}
   default:return null;
  }
+}
+
+const isPlanItems=(v:AnswerValue):v is PlanItem[]=>Array.isArray(v)&&v.length>0&&v.every(i=>typeof i==='object'&&i!==null&&'on' in i);
+
+/**
+ * Today's rules: loaded from the plan, ticked by default. Unticking or changing
+ * a value only changes this session's answer, never the saved format.
+ */
+function PlanChecklist({items,mode,onChange,accountNames}:{items:PlanItem[];mode:Mode;onChange:(v:AnswerValue)=>void;accountNames:Record<string,string>}){
+ const {t,language}=useLanguage(),tx=useTemplateText(),lang=language==='es'?'es':'en',read=mode==='read',dis=mode==='preview';
+ const name=(i:PlanItem)=>i.rule?.accountId?accountNames[i.rule.accountId]??'':'';
+ const set=(k:number,next:PlanItem)=>onChange(items.map((x,n)=>n===k?next:x));
+ if(read)return <ul className="plan-checklist read">{items.map((i,k)=><li key={k} className={i.on?'on':'off'}>{i.on?<Check size={13}/>:<X size={13}/>}<span>{i.rule?ruleText(i.rule,lang,name(i))||i.text:tx(i.text)}</span></li>)}</ul>;
+ return <div className="plan-checklist">{items.map((i,k)=>{const r=i.rule;
+  let label:React.ReactNode=tx(i.text);
+  if(r&&r.key!=='allowedSetups'){const [before,after]=ruleParts(r.key,lang,name(i)),b=RULE_BOUNDS[r.key];
+   label=<>{before}<input type="number" className="rule-value" aria-label={ruleText(r,lang,name(i))} disabled={dis||!i.on} min={b.min} max={b.max} step={b.step} value={Number(r.value)}
+    onChange={e=>{const n=Number(e.target.value);if(Number.isFinite(n)&&n>=b.min&&n<=b.max){const rule={...r,value:n};set(k,{...i,rule,text:ruleOption(rule,lang,name(i))});}}}/>{after}</>;}
+  else if(r)label=ruleText(r,lang,name(i));
+  return <label key={k} className={`rule-row ${i.on?'':'off'}`}><input type="checkbox" disabled={dis} checked={i.on} onChange={e=>set(k,{...i,on:e.target.checked})}/><span>{label}</span></label>;})}
+  <small className="block-hint">{t('session.planHint')}</small></div>;
 }
 
 /** Filled from the journal: time, trades, result and rules. */

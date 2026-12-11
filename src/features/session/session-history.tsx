@@ -145,9 +145,12 @@ export function SessionStatusBadge({session}:{session:TradingSession}){
 
 /** Read-only answers of one stage, in the template the session used. */
 export function SessionAnswers({detail,stage,screenshotSrc}:{detail:SessionDetailData;stage:'pre'|'post';screenshotSrc?:string}){
- const {language}=useLanguage(),{scopedAccounts}=useWorkspace(),s=detail.session,blocks=(s.template??legacyTemplate(language==='es'?'es':'en'))[stage];
- return <BlockForm blocks={blocks} mode="read" answers={(stage==='pre'?s.preAnswers:s.postAnswers)||{}} screenshotSrc={screenshotSrc??`/api/sessions/${s.id}/screenshot`}
+ const {language,t}=useLanguage(),{scopedAccounts,accounts}=useWorkspace(),s=detail.session,blocks=(s.template??legacyTemplate(language==='es'?'es':'en'))[stage];
+ // Sessions started with an editable plan also show it, as it was that day.
+ const plan=stage==='pre'&&s.template?.plan?.length?<section className="session-plan-read"><h3 className="block-section-title"><span>{t('session.stepPlan')}</span></h3>
+  <BlockForm blocks={s.template.plan} mode="read" answers={s.planAnswers||{}} columns={{}} accountNames={Object.fromEntries(accounts.map(a=>[a.id,a.name]))}/></section>:null;
+ return <>{plan}<BlockForm blocks={blocks} mode="read" answers={(stage==='pre'?s.preAnswers:s.postAnswers)||{}} screenshotSrc={screenshotSrc??`/api/sessions/${s.id}/screenshot`}
   columns={{markets:s.markets,state:{rest:s.rest,focus:s.focus,emotional:s.emotional},instruments:s.instruments,notes:s.notes,scenarios:s.scenarios,hasScreenshot:s.hasScreenshot,
    followed_plan:s.followedPlan,execution:s.executionRating??null,went_well:s.wentWell,to_improve:s.toImprove,lesson:s.lesson}}
-  auto={{performance:detail.performance,violations:detail.violations,trades:detail.trades,currency:scopedAccounts[0]?.currency||'USD',startedAt:s.startedAt,endedAt:s.endedAt}} biasInstruments={s.instruments}/>;
+  auto={{performance:detail.performance,violations:detail.violations,confirm:detail.confirm,trades:detail.trades,currency:scopedAccounts[0]?.currency||'USD',startedAt:s.startedAt,endedAt:s.endedAt}} biasInstruments={s.instruments}/></>;
 }

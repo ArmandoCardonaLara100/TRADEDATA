@@ -80,6 +80,8 @@ export interface TradingSession {
  /** Snapshot of the template used (null: saved before templates, shown with the original format). */
  template?:import('@/lib/session-templates').TemplateBody&{id?:string}|null;
  preAnswers?:import('@/lib/session-templates').Answers;postAnswers?:import('@/lib/session-templates').Answers;
+ /** Today's plan answers (checklist as adjusted that day); empty on sessions saved before the plan became editable. */
+ planAnswers?:import('@/lib/session-templates').Answers;
  lesson?:string;executionRating?:number|null;postCompletedAt?:string|null;
  status?:SessionState;
 }
