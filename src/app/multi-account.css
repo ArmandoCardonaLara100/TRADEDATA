@@ -1270,3 +1270,21 @@ button.text-link{background:none;border:0;padding:0;cursor:pointer;font:inherit;
 .block-form .plan-checklist .rule-row>span{display:inline;line-height:2.1}
 .block-form .plan-checklist input.rule-value{display:inline-block;width:70px;min-height:0;height:28px;padding:3px 6px;margin:0 6px;vertical-align:baseline}
 .block-form .plan-checklist .rule-row>input[type=checkbox]{width:17px;height:17px;min-height:0;flex:none}
+
+/* December 9, change 3: the "Guíame" tour. */
+.tour-target{display:inline-flex;min-width:0}
+.tour-layer.dimmed{background:#050810b3}
+.tour-card{width:380px;z-index:1}
+.tour-card.centered{box-shadow:0 24px 80px #0008}
+.tour-card.docked{left:12px!important;right:12px;bottom:12px;top:auto!important;width:auto!important;border-radius:16px;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+.tour-progress{height:3px;border-radius:3px;background:var(--border);overflow:hidden}
+.tour-progress>div{height:100%;background:var(--accent);transition:width .25s ease}
+.tour-link{align-self:flex-start;font-size:12px}
+.tour-banner{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:18px;padding:14px 18px;border:1px solid color-mix(in srgb,var(--accent) 40%,var(--border));border-radius:14px;background:var(--accent-soft)}
+.tour-banner>svg{color:var(--accent)}
+.tour-banner>div:first-of-type{flex:1;min-width:200px}
+.tour-banner strong{font-size:14px}.tour-banner p{font-size:12px;margin-top:2px}
+.tour-banner-actions{display:flex;gap:8px}
+.tour-finished{max-width:min(560px,calc(100vw - 24px))}
+.tour-finished span{font-size:12px;line-height:1.5}
+@media (prefers-reduced-motion:reduce){.tour-card,.tour-spotlight,.tour-progress>div{transition:none!important}}

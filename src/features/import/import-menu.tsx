@@ -11,11 +11,11 @@ import {ImportDialog} from '@/features/workspace/import-dialog';
 import {sourceByKey} from '@/lib/import/sources';
 
 /** Import: from another journal, from a broker report, or a TradeData workbook. Used in Resumen, the journal and empty states. */
-export function ImportMenu({label,variant='secondary'}:{label?:string;variant?:'primary'|'secondary'}={}){
+export function ImportMenu({label,variant='secondary',tour}:{label?:string;variant?:'primary'|'secondary';tour?:string}={}){
  const {t}=useLanguage(),[open,setOpen]=useState(false),[workbook,setWorkbook]=useState(false),ref=useRef<HTMLDivElement>(null);
  useEffect(()=>{if(!open)return;const close=(e:MouseEvent)=>{if(!ref.current?.contains(e.target as Node))setOpen(false);};const esc=(e:KeyboardEvent)=>{if(e.key==='Escape')setOpen(false);};
   document.addEventListener('mousedown',close);document.addEventListener('keydown',esc);return ()=>{document.removeEventListener('mousedown',close);document.removeEventListener('keydown',esc);};},[open]);
- return <div className="export-menu" ref={ref}>
+ return <div className="export-menu" ref={ref} data-tour={tour}>
   <Button variant={variant} aria-haspopup="menu" aria-expanded={open} onClick={()=>setOpen(v=>!v)}><Upload size={16}/>{label??t('jimport.menu')}<ChevronDown size={14}/></Button>
   {open&&<div className="export-menu-list" role="menu">
    <Link role="menuitem" href="/journal/import" onClick={()=>setOpen(false)}><History size={15}/>{t('jimport.fromJournal')}</Link>
