@@ -77,9 +77,11 @@ export function linkTarget(href:string):{internal:boolean;href:string}|null{
  return null;
 }
 
-function LinkTo({href,children}:{href:string;children:ReactNode}){
+function LinkTo({href,children,origin}:{href:string;children:ReactNode;origin?:string}){
  const target=linkTarget(href);
  if(!target)return <>{children}</>;
+ // With an origin, links to this site are full addresses (the registration notice).
+ if(target.internal&&origin)return <a href={`${origin}${target.href==='/'?'':target.href}`}>{children}</a>;
  if(target.internal)return <Link href={target.href}>{children}</Link>;
  if(target.href.startsWith('mailto:'))return <a href={target.href}>{children}</a>;
  return <a href={target.href} target="_blank" rel="noopener noreferrer">{children}</a>;
@@ -87,14 +89,14 @@ function LinkTo({href,children}:{href:string;children:ReactNode}){
 
 // Bare addresses: e-mail, http(s) URLs and tradingdata.tech paths. Trailing punctuation stays outside the link.
 const AUTOLINK=/([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})|(https?:\/\/[^\s<>()]+|(?:www\.)?tradingdata\.tech(?:\/[^\s<>()]*)?)/g;
-function autolink(text:string,key:string):ReactNode[]{
+function autolink(text:string,key:string,origin?:string):ReactNode[]{
  const out:ReactNode[]=[];let last=0,n=0;
  for(const m of text.matchAll(AUTOLINK)){
   let value=m[0];const trail=/[.,;:!?'"»)\]]+$/.exec(value)?.[0]??'';
   if(trail)value=value.slice(0,-trail.length);
   if(!value)continue;
   if(m.index>last)out.push(text.slice(last,m.index));
-  out.push(<LinkTo key={`${key}a${n++}`} href={value}>{value}</LinkTo>);
+  out.push(<LinkTo key={`${key}a${n++}`} href={value} origin={origin}>{value}</LinkTo>);
   last=m.index+value.length;
  }
  if(last<text.length)out.push(text.slice(last));
@@ -102,26 +104,26 @@ function autolink(text:string,key:string):ReactNode[]{
 }
 
 /** Inline Markdown: escapes, code, links, bold, italics and bare links. */
-export function renderInline(text:string,key='i'):ReactNode[]{
+export function renderInline(text:string,key='i',origin?:string):ReactNode[]{
  const out:ReactNode[]=[];let buffer='',i=0,n=0;
- const flush=()=>{if(buffer){out.push(...autolink(buffer,`${key}t${n++}`));buffer='';}};
+ const flush=()=>{if(buffer){out.push(...autolink(buffer,`${key}t${n++}`,origin));buffer='';}};
  while(i<text.length){
   const ch=text[i],rest=text.slice(i);
   if(ch==='\\'&&i+1<text.length&&/[\\`*_{}[\]()#+\-.!|<>~]/.test(text[i+1])){buffer+=text[i+1];i+=2;continue;}
   if(ch==='`'){const end=text.indexOf('`',i+1);if(end>i){flush();out.push(<code key={`${key}c${n++}`}>{text.slice(i+1,end)}</code>);i=end+1;continue;}}
   if(ch==='['){
    const m=/^\[((?:\\.|[^\]\\])+)\]\(\s*<?([^\s)>]+)>?(?:\s+"[^"]*")?\s*\)/.exec(rest);
-   if(m){flush();out.push(<LinkTo key={`${key}l${n++}`} href={m[2]}>{renderInline(m[1],`${key}l${n}`)}</LinkTo>);i+=m[0].length;continue;}
+   if(m){flush();out.push(<LinkTo key={`${key}l${n++}`} href={m[2]} origin={origin}>{renderInline(m[1],`${key}l${n}`,origin)}</LinkTo>);i+=m[0].length;continue;}
   }
-  if(ch==='<'){const m=/^<((?:https?:\/\/|mailto:)[^\s>]+|[^\s@>]+@[^\s>]+)>/.exec(rest);if(m){flush();out.push(<LinkTo key={`${key}u${n++}`} href={m[1]}>{m[1].replace(/^mailto:/,'')}</LinkTo>);i+=m[0].length;continue;}}
+  if(ch==='<'){const m=/^<((?:https?:\/\/|mailto:)[^\s>]+|[^\s@>]+@[^\s>]+)>/.exec(rest);if(m){flush();out.push(<LinkTo key={`${key}u${n++}`} href={m[1]} origin={origin}>{m[1].replace(/^mailto:/,'')}</LinkTo>);i+=m[0].length;continue;}}
   if((ch==='*'||ch==='_')&&text[i+1]===ch){
    const end=text.indexOf(ch+ch,i+2);
-   if(end>i+2&&!/\s/.test(text[i+2])){flush();out.push(<strong key={`${key}b${n++}`}>{renderInline(text.slice(i+2,end),`${key}b${n}`)}</strong>);i=end+2;continue;}
+   if(end>i+2&&!/\s/.test(text[i+2])){flush();out.push(<strong key={`${key}b${n++}`}>{renderInline(text.slice(i+2,end),`${key}b${n}`,origin)}</strong>);i=end+2;continue;}
   }
   if(ch==='*'||(ch==='_'&&!/\w/.test(text[i-1]??''))){
    let end=i+1;
    while(end<text.length&&!(text[end]===ch&&text[end+1]!==ch&&text[end-1]!=='\\'&&(ch==='*'||!/\w/.test(text[end+1]??''))))end++;
-   if(end<text.length&&end>i+1&&!/\s/.test(text[i+1])){flush();out.push(<em key={`${key}e${n++}`}>{renderInline(text.slice(i+1,end),`${key}e${n}`)}</em>);i=end+1;continue;}
+   if(end<text.length&&end>i+1&&!/\s/.test(text[i+1])){flush();out.push(<em key={`${key}e${n++}`}>{renderInline(text.slice(i+1,end),`${key}e${n}`,origin)}</em>);i=end+1;continue;}
   }
   buffer+=ch;i++;
  }
@@ -129,11 +131,11 @@ export function renderInline(text:string,key='i'):ReactNode[]{
  return out;
 }
 
-function renderLines(lines:string[],key:string){
+function renderLines(lines:string[],key:string,origin?:string){
  // A line ending in two spaces or a backslash is a hard break; other lines join with a space.
  return lines.map((line,index)=>{
   const hard=/( {2,}|\\)$/.test(line),text=line.replace(/( {2,}|\\)$/,'').trim();
-  return <Fragment key={`${key}-${index}`}>{renderInline(text,`${key}-${index}`)}{index<lines.length-1?(hard?<br/>:' '):null}</Fragment>;
+  return <Fragment key={`${key}-${index}`}>{renderInline(text,`${key}-${index}`,origin)}{index<lines.length-1?(hard?<br/>:' '):null}</Fragment>;
  });
 }
 
@@ -167,10 +169,10 @@ export function Markdown({source,promoteHeadings=false}:{source:string;promoteHe
 }
 
 /** The first quoted paragraph of a document, rendered without the document's heading. */
-export function QuotedParagraph({source}:{source:string}){
+export function QuotedParagraph({source,origin}:{source:string;origin?:string}){
  const blocks=parseMarkdown(source),quote=blocks.find(b=>b.type==='quote');
  // The quoted paragraph; a document without a quote uses its first paragraph (never its heading).
  const para=(quote&&quote.type==='quote'?quote.blocks:blocks).find(b=>b.type==='paragraph');
  if(!para||para.type!=='paragraph')throw new Error('The simplified notice has no quoted paragraph.');
- return <>{renderLines(para.lines,'notice')}</>;
+ return <>{renderLines(para.lines,'notice',origin)}</>;
 }

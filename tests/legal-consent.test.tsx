@@ -116,9 +116,16 @@ describe('the legal documents in /legal',()=>{
  });
  test('the simplified notice: only its paragraph, with a link to the privacy page',()=>{
   const out=renderToStaticMarkup(<QuotedParagraph source={readFileSync('legal/aviso-simplificado.md','utf8')}/>);
-  expect(out.startsWith('Fernando Cardona Lara (TradeData)')).toBe(true);
+  expect(out.startsWith('TradeData, usará tus datos')).toBe(true);
   expect(out).not.toContain('simplificado');
   expect(out).toContain('<a href="/aviso-de-privacidad">tradingdata.tech/aviso-de-privacidad</a>.');
   expect(out).toContain('<a href="mailto:tradedata.contact1@gmail.com">');
+ });
+ test('the registration notice has the exact approved text and full-address links',()=>{
+  const out=renderToStaticMarkup(<QuotedParagraph origin="https://www.tradingdata.tech" source={readFileSync('legal/aviso-simplificado.md','utf8')}/>);
+  const text=out.replace(/<[^>]+>/g,'');
+  expect(text).toBe('TradeData, usará tus datos para crear tu cuenta, guardar tu diario de trading y prestarte el servicio. De forma adicional, y solo si no te opones, los usaremos para medir y mostrar anuncios mediante Meta y para enviarte novedades. Puedes oponerte o limitar su uso escribiendo a tradedata.contact1@gmail.com. Consulta el aviso completo en tradingdata.tech/aviso-de-privacidad.');
+  expect(out).toContain('<a href="mailto:tradedata.contact1@gmail.com">tradedata.contact1@gmail.com</a>');
+  expect(out).toContain('<a href="https://www.tradingdata.tech/aviso-de-privacidad">tradingdata.tech/aviso-de-privacidad</a>.');
  });
 });
