@@ -1,6 +1,7 @@
 'use client';
 
 import Image from 'next/image';
+import {LegalLinks} from '@/components/legal-links';
 import Link from 'next/link';
 import {ArrowRight, BarChart3, BookOpen, ChevronRight, Landmark, MessageSquareQuote, ShieldCheck, Shuffle} from 'lucide-react';
 
@@ -48,6 +49,6 @@ export function LandingPage({reviews}:{reviews:ReviewSubmission[]}){
    <section className="landing-future"><ShieldCheck size={25}/><div><span className="eyebrow">TRADEDATA / NEXT</span><h2>{t('landing.future')}</h2><p>{t('landing.futureText')}</p></div><Link className="button primary" href="/register">{t('landing.cta')}<ArrowRight size={16}/></Link></section>
    <section className="landing-faq" id="faq"><div className="section-intro"><span className="eyebrow">08 / FAQ</span><h2>{t('landing.faqTitle')}</h2></div><div>{faqs.map(([question,answer],index)=><details key={question} open={index===0}><summary>{t(question)}<span>+</span></summary><p>{t(answer)}</p></details>)}</div></section>
   </main>
-  <footer className="landing-footer"><div><Brand/><p>{t('landing.footerText')}</p></div><div><strong>{t('nav.product')}</strong><a href="#how">{t('nav.how')}</a><a href="#analytics">{t('nav.analytics')}</a><a href="#simulation">{t('nav.simulation')}</a></div><div><strong>{t('landing.legal')}</strong><span>{t('landing.privacy')}</span><span>{t('landing.terms')}</span></div><div><a className="landing-contact" href="mailto:tradedata.contact1@gmail.com">{t('landing.contact')}</a><a href="mailto:tradedata.contact1@gmail.com">tradedata.contact1@gmail.com</a></div><small>{t('landing.copyright')}</small></footer>
+  <footer className="landing-footer"><div><Brand/><p>{t('landing.footerText')}</p></div><div><strong>{t('nav.product')}</strong><a href="#how">{t('nav.how')}</a><a href="#analytics">{t('nav.analytics')}</a><a href="#simulation">{t('nav.simulation')}</a></div><div><strong>{t('landing.legal')}</strong><LegalLinks className="landing-legal-links"/></div><div><a className="landing-contact" href="mailto:tradedata.contact1@gmail.com">{t('landing.contact')}</a><a href="mailto:tradedata.contact1@gmail.com">tradedata.contact1@gmail.com</a></div><small>{t('landing.copyright')}</small></footer>
  </div>;
 }

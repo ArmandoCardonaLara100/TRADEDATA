@@ -1,3 +1,4 @@
+import {hasAccepted} from './legal-consent';
 import {supabaseServer} from '../supabase/server';
 import {cache} from 'react';
 import {appUrl} from './app-url';
@@ -9,6 +10,8 @@ export const currentUser=cache(async()=>{
  if(error){if(error.name==='AuthSessionMissingError'||error.status===401||error.status===403)return null;throw new Error('Authentication service unavailable.');}
  if(!data.user)return null;
  const user=data.user;
+ // Accounts created after consent became required are not let in until their acceptance is recorded.
+ if(!(await hasAccepted(client,user)))return null;
  return {id:user.id,email:user.email||'',name:String(user.user_metadata?.name||user.email?.split('@')[0]||'Trader')};
 });
 export async function requireUser(){const user=await currentUser();if(!user)throw new HttpError(401,'Sign in to continue.');return user;}
