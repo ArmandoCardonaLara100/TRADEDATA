@@ -1134,8 +1134,8 @@ button.text-link{background:none;border:0;padding:0;cursor:pointer;font:inherit;
 .consent-check input{width:17px;height:17px;margin:2px 0 0;flex:0 0 auto;accent-color:var(--accent);cursor:pointer}
 .consent-check label{cursor:pointer}
 .consent-check a{color:var(--accent);font-weight:600;text-decoration:underline;text-underline-offset:2px}
-.auth-privacy-notice{font-size:11px;line-height:1.55;color:var(--text-faint);margin-top:-6px}
-.auth-privacy-notice a{color:var(--accent);font-weight:600;text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
+.auth-privacy-notice,.auth-form>p.auth-privacy-notice{font-size:13px;line-height:1.65;color:var(--text);margin-top:-6px}
+.auth-privacy-notice a{color:var(--accent);font-weight:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;overflow-wrap:anywhere}
 .auth-form .button:disabled,.auth-form button:disabled{opacity:.45;cursor:not-allowed}
 .legal-page{min-height:100vh;display:flex;flex-direction:column;background:var(--canvas);color:var(--text)}
 .legal-header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px clamp(18px,4vw,40px);border-bottom:1px solid var(--border)}
