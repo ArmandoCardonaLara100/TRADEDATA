@@ -10,12 +10,12 @@ import {groupFills,FILL_HEADERS,FILL_MAPPING,FILL_NUMBER_FORMATS} from '../impor
 import sharp from 'sharp';
 import {randomUUID} from 'node:crypto';
 import {TARGETS,REQUIRED,headerKey,suggestMapping,fold,type Mapping,type DateOrder,type Target} from '../import/fields';
-import {detectDateFormat,type NumberFormat} from '../import/normalize';
-import {dateFormatFor,describeFields,numberFormatsFor,fileRow,reportCsv,rowState,shownProblems,NUMERIC_TARGETS} from '../import/review';
-import {mapRow,duplicateKey,isDuplicate,type MappedRow,type RowFix,type Problem} from '../import/map-rows';
+import {detectDateFormat,readNumber,type NumberFormat} from '../import/normalize';
+import {dateFormatFor,describeFields,numberFormatsFor,fileRow,needsRowFix,reportCsv,rowState,shownProblems,suggestFromFile,NUMERIC_TARGETS} from '../import/review';
+import {mapRow,duplicateKey,isDuplicate,type AutoFix,type MappedRow,type RowFix,type Problem} from '../import/map-rows';
 import {importMessages} from '../import-messages';
 import {sourceByKey,MAX_UPLOAD_BYTES} from '../import/sources';
-import {instrumentById,instrumentForSymbol} from '../instruments';
+import {instrumentById,instrumentForSymbol,symbolKey} from '../instruments';
 import {defaultPointValue} from '../analytics/session';
 import {supabaseServer} from '../supabase/server';
 import {HttpError} from './http';
@@ -1015,16 +1015,36 @@ export async function attachImportImages(db:Db,userId:string,id:string,deadline:
  return pending;
 }
 export const IMPORT_BUCKET='journal-imports';
-type ImportConfig={mapping:Mapping;accountId:string;fromZone:string;toZone:string;dateOrder:DateOrder;groupFills?:boolean;numberFormats?:Record<string,NumberFormat>;directionMap?:Record<string,'long'|'short'>};
+type ImportConfig={mapping:Mapping;accountId:string;fromZone:string;toZone:string;dateOrder:DateOrder;groupFills?:boolean;numberFormats?:Record<string,NumberFormat>;directionMap?:Record<string,'long'|'short'>;noAuto?:string[];resultHasNegatives?:boolean;language?:'es'|'en'};
 const importConfigSchema=z.object({
  mapping:z.record(z.string().max(120),z.enum([...TARGETS,'ignore'])).refine(m=>Object.keys(m).length<=MAX_COLUMNS,'Too many columns.'),
- accountId:z.uuid(),fromZone:z.string().max(64).refine(validTimeZone,'Choose a valid time zone.'),toZone:z.string().max(64).refine(validTimeZone,'Choose a valid time zone.'),
+ accountId:z.uuid({message:'account'}),fromZone:z.string().max(64).refine(validTimeZone,'Choose a valid time zone.'),toZone:z.string().max(64).refine(validTimeZone,'Choose a valid time zone.'),
  dateOrder:z.enum(['auto','mdy','dmy']),groupFills:z.boolean().default(false),pdfChecked:z.boolean().default(false),aliases:z.record(z.string().max(30),z.string().regex(/^[a-z0-9]{1,12}$/)).default({}),
  /** Decimal separator the trader chose for a column (header). */
  numberFormats:z.record(z.string().max(120),z.enum(['dot','comma'])).refine(m=>Object.keys(m).length<=MAX_COLUMNS).default({}),
  /** The trader's mapping of direction values the app doesn't know (folded value). */
  directionMap:z.record(z.string().max(60),z.enum(['long','short'])).refine(m=>Object.keys(m).length<=200).default({}),
+ /** Automatic corrections the trader undid ("alias:ORO", "sign:12", "dir:4"). */
+ noAuto:z.array(z.string().regex(/^(alias|sign|dir):[A-Za-z0-9_-]{1,30}$/)).max(2000).default([]),
+ /** The app language: one of the clues for a date order the file doesn't settle. */
+ language:z.enum(['es','en']).default('en'),
 });
+/** Import settings, with understandable errors: the account is the usual one (no account chosen yet). */
+function importConfig(raw:unknown){
+ const r=importConfigSchema.safeParse(raw);
+ if(r.success)return r.data;
+ // Logged without values (they may hold trade data): which settings failed.
+ console.warn('Import settings rejected',r.error.issues.map(i=>i.path.join('.')).join(', '));
+ if(r.error.issues.some(i=>i.path[0]==='accountId'))throw new HttpError(422,'Choose the account where your trades are saved.','import_account');
+ throw new HttpError(422,'Some import settings are not valid. Go back a step and try again.','import_settings');
+}
+/** Row markers for the review lists (not problems): needs a fix of its own · was corrected automatically. */
+const rowMarkers=(m:MappedRow,status:string)=>[...(status==='needs_fix'&&needsRowFix(status,m.mapped.problems)?['row_problem']:[]),...(m.mapped.auto.length&&status!=='skipped'?['auto_fixed']:[])];
+/** Does the result column write losses with a minus sign somewhere (so a bare number is a gain)? */
+function resultHasNegatives(headers:string[],rows:string[][],mapping:Mapping,formats:Record<string,NumberFormat>){
+ const i=headers.findIndex(h=>mapping[h]==='netPnl');if(i<0)return false;
+ return rows.some(r=>{const v=readNumber(r[i]??'',formats[headers[i]]??null);return v.status==='ok'&&v.explicitSign&&v.value<0;});
+}
 const sha256=(s:string)=>createHash('sha256').update(s).digest('hex');
 
 async function ownedJob(db:Db,userId:string,id:string){
@@ -1036,13 +1056,17 @@ async function importAccountsFor(db:Db,userId:string){
  return accounts.map(a=>({id:a.id,name:a.name,initialBalance:a.initialBalance,defaultRiskPercent:a.defaultRiskPercent,currency:a.currency}));
 }
 /** Raw symbol -> catalog instrument: the trader's own aliases first, then the catalog and its aliases. */
-async function symbolResolver(db:Db,userId:string,extra:Record<string,string>={}){
+async function symbolResolver(db:Db,userId:string,extra:Record<string,string>={},noAuto:readonly string[]=[]){
  const {data,error}=await db.from('user_symbol_aliases').select('alias,instrument_id').eq('user_id',userId);check(error);
  const aliases=new Map<string,string>([...(data||[]).map(r=>[r.alias,r.instrument_id] as [string,string]),...Object.entries(extra).map(([k,v])=>[normalizeAlias(k),v] as [string,string])]);
+ const undoneAliases=new Set(noAuto.filter(k=>k.startsWith('alias:')).map(k=>k.slice(6)));
  return (raw:string)=>{
-  const own=aliases.get(normalizeAlias(raw));if(own){const item=instrumentById(own);if(item)return {instrumentId:item.id,symbol:item.symbol};}
+  const own=aliases.get(normalizeAlias(raw));if(own){const item=instrumentById(own);if(item)return {instrumentId:item.id,symbol:item.symbol,source:'user' as const};}
+  // A built-in alias ("ORO" → XAUUSD) the trader undid is asked instead.
+  const useAliases=!undoneAliases.has(symbolKey(raw));
   // Broker suffixes ("EURUSDm", "XAUUSD.raw") are tried without the suffix.
-  for(const c of symbolCandidates(raw)){const item=instrumentForSymbol(c);if(item)return {instrumentId:item.id,symbol:item.symbol};}
+  for(const c of symbolCandidates(raw)){const exact=instrumentForSymbol(c,{aliases:false});if(exact)return {instrumentId:exact.id,symbol:exact.symbol,source:'catalog' as const};
+   const item=useAliases?instrumentForSymbol(c):null;if(item)return {instrumentId:item.id,symbol:item.symbol,source:'alias' as const};}
   return null;
  };
 }
@@ -1154,25 +1178,30 @@ export async function parseImportJob(userId:string,id:string,raw:unknown={}){
  const notionStats=notion?{pagesWithNotes:notion.pagesWithNotes,images:images.reduce((n,l)=>n+l.filter(Boolean).length,0),imageRows:images.filter(l=>l.some(Boolean)).length,skippedImages:notion.skippedImages,pagesFound:notion.pagesFound}:null;
  const stats={rows:table.rows.length,columns:table.headers.length,headers:table.headers,sheets:sheetList,selectedSheets:selected,notion:notionStats,metatrader,pdf,remembered:Boolean(saved.data),dateOrder:order,typed};
  check((await db.from('import_jobs').update({status:'mapping',stats}).eq('id',id)).error);
- return {job:{id,source:job.source,fileName:job.file_name,rows:table.rows.length,columns:table.headers.length},notion:notionStats,metatrader,pdf,preview:pdf?table.rows.slice(0,5):null,sheets:sheetList,selectedSheets:selected,columns,samples,remembered:Boolean(saved.data),dateOrder:order,accounts:await importAccountsFor(db,userId)};
+ return {job:{id,source:job.source,fileName:job.file_name,rows:table.rows.length,columns:table.headers.length},notion:notionStats,metatrader,pdf,preview:pdf?table.rows.slice(0,5):null,sheets:sheetList,selectedSheets:selected,columns,samples,remembered:Boolean(saved.data),dateOrder:order,accounts:await importAccountsFor(db,userId),lastAccountId:await lastImportAccount(db,userId,id)};
+}
+/** The account the trader's previous import went to (never a guess when there was none). */
+async function lastImportAccount(db:Db,userId:string,currentJob:string){
+ const {data,error}=await db.from('import_jobs').select('account_id').eq('user_id',userId).neq('id',currentJob).not('account_id','is',null).order('created_at',{ascending:false}).limit(1).maybeSingle();check(error);
+ return (data?.account_id as string|null)??null;
 }
 
 /** Step 2b: each distinct instrument in the chosen column, and how it is read. */
 export async function importSymbols(userId:string,id:string,raw:unknown){
- const {column,aliases}=z.object({column:z.string().max(120),aliases:z.record(z.string().max(30),z.string().regex(/^[a-z0-9]{1,12}$/)).default({})}).parse(raw);
+ const {column,aliases,noAuto}=z.object({column:z.string().max(120),aliases:z.record(z.string().max(30),z.string().regex(/^[a-z0-9]{1,12}$/)).default({}),noAuto:z.array(z.string().regex(/^(alias|sign|dir):[A-Za-z0-9_-]{1,30}$/)).max(2000).default([])}).parse(raw);
  const db=await supabaseServer(),job=await ownedJob(db,userId,id),headers=((job.stats as {headers?:string[]}).headers)||[],index=headers.indexOf(column);
  if(index<0)return {symbols:[]};
- const resolve=await symbolResolver(db,userId,aliases),counts=new Map<string,number>();
+ const resolve=await symbolResolver(db,userId,aliases,noAuto),counts=new Map<string,number>();
  for(const r of await readImportTable(db,userId,job)){const v=(r.raw.fix?.symbol??r.raw.c[index]??'').trim();if(v)counts.set(v,(counts.get(v)??0)+1);}
  return {symbols:[...counts.entries()].sort((a,b)=>b[1]-a[1]).slice(0,500).map(([rawSymbol,rows])=>{const m=resolve(rawSymbol);return {raw:rawSymbol,rows,instrumentId:m?.instrumentId??null,symbol:m?.symbol??null};})};
 }
 
 /** Step 3: map every row with the chosen columns, find duplicates and problems. Nothing is saved as a trade. */
 export async function reviewImportJob(userId:string,id:string,raw:unknown){
- const cfg=importConfigSchema.parse(raw),db=await supabaseServer(),job=await ownedJob(db,userId,id);
+ const cfg=importConfig(raw),db=await supabaseServer(),job=await ownedJob(db,userId,id);
  if(!['mapping','ready'].includes(job.status))throw new HttpError(409,'This import cannot be reviewed now.');
  const accounts=await importAccountsFor(db,userId);
- if(!accounts.some(a=>a.id===cfg.accountId))throw new HttpError(404,'Trading account not found.');
+ if(!accounts.some(a=>a.id===cfg.accountId))throw new HttpError(404,'Choose the account where your trades are saved.','import_account');
  // Rows read from a PDF are never imported without the trader confirming them.
  if((job.stats as {pdf?:unknown}).pdf&&!cfg.pdfChecked)throw new HttpError(422,'Confirm that you checked the rows read from the PDF.');
  const missing=REQUIRED.filter(t=>!Object.values(cfg.mapping).includes(t));
@@ -1185,15 +1214,20 @@ export async function reviewImportJob(userId:string,id:string,raw:unknown){
  const headers=((job.stats as {headers?:string[]}).headers)||[],typed=new Set(((job.stats as {typed?:string[]}).typed)||[]);
  const table=await readImportTable(db,userId,job),cellsOf=table.map(r=>r.raw.c);
  // How dates and numbers are read: established by the file, or chosen by the trader — never guessed.
- const dateChoice=dateFormatFor(headers,cellsOf,cfg.mapping,cfg.dateOrder);
  const numberChoices=numberFormatsFor(headers,cellsOf,cfg.mapping,cfg.numberFormats,typed);
+ // A date order the file doesn't settle is suggested: the trader's previous choice, comma decimals, the app language, the dates' sequence.
+ const signature=sha256(headerKey(headers));
+ const remembered=await db.from('import_mappings').select('header_signature,options,updated_at').eq('user_id',userId).eq('source',job.source).order('updated_at',{ascending:false}).limit(20);check(remembered.error);
+ const previousOrder=((remembered.data||[]).find(r=>r.header_signature===signature&&(r.options as {dateOrder?:string}|null)?.dateOrder)??(remembered.data||[]).find(r=>(r.options as {dateOrder?:string}|null)?.dateOrder))?.options as {dateOrder?:'mdy'|'dmy'}|undefined;
+ const dateChoice=dateFormatFor(headers,cellsOf,cfg.mapping,cfg.dateOrder,{previous:previousOrder?.dateOrder??null,commaNumbers:numberChoices.some(n=>n.format==='comma'&&n.source!=='excel'),language:cfg.language});
  const numberFormats=Object.fromEntries(numberChoices.filter(n=>n.format).map(n=>[n.header,n.format!]));
  const directionMap=Object.fromEntries(Object.entries(cfg.directionMap).map(([k,v])=>[fold(k),v]));
  const dateOrder:DateOrder=dateChoice.order??'auto';
- const options={mapping:cfg.mapping,accountId:cfg.accountId,accounts,fromZone:cfg.fromZone,toZone:cfg.toZone,dateOrder,numberFormats,directionMap,resolveSymbol:await symbolResolver(db,userId),pointValue:await pointValues(db,userId)};
+ const negatives=resultHasNegatives(headers,cellsOf,cfg.mapping,numberFormats),noAuto=new Set(cfg.noAuto);
+ const options={mapping:cfg.mapping,accountId:cfg.accountId,accounts,fromZone:cfg.fromZone,toZone:cfg.toZone,dateOrder,numberFormats,directionMap,resolveSymbol:await symbolResolver(db,userId,{},cfg.noAuto),pointValue:await pointValues(db,userId),noAuto,resultHasNegatives:negatives};
  const existing=(await loadTrades(db,userId,accounts.map(a=>a.id))).flatMap(t=>{const k=duplicateKey({accountId:t.accountId,symbol:t.symbol,date:t.date,time:t.tradeTime,size:t.lots??null});return k?[k]:[];});
  const seen:NonNullable<ReturnType<typeof duplicateKey>>[]=[];
- const out=[];let ready=0,needsFix=0,duplicates=0,skipped=0,warnings=0,noStop=0,estimated=0,notes=0,shots=0,netUsd=0,netR=0,withR=0,from:string|null=null,to:string|null=null;
+ const out=[];let autoFixed=0,rowFix=0;let ready=0,needsFix=0,duplicates=0,skipped=0,warnings=0,noStop=0,estimated=0,notes=0,shots=0,netUsd=0,netR=0,withR=0,from:string|null=null,to:string|null=null;
  const results:MappedRow[]=[];
  // Fills (executions): one trade per group of rows, stored on the row of its first fill.
  const grouped=new Map<number,{cells:string[];rows:number[]}>(),member=new Set<number>();
@@ -1206,7 +1240,7 @@ export async function reviewImportJob(userId:string,id:string,raw:unknown){
   if(member.has(r.row_index)){out.push({job_id:id,row_index:r.row_index,user_id:userId,raw:r.raw,mapped:null,issues:['grouped'],status:'skipped',trade_id:null});continue;}
   const group=grouped.get(r.row_index);
   // Fills are grouped into trades by the app itself: their numbers are already exact.
-  const m=group?mapRow([...FILL_HEADERS],group.cells,{...options,mapping:FILL_MAPPING,numberFormats:FILL_NUMBER_FORMATS}):mapRow(headers,r.raw.c,options,r.raw.fix??{});
+  const m=group?mapRow([...FILL_HEADERS],group.cells,{...options,mapping:FILL_MAPPING,numberFormats:FILL_NUMBER_FORMATS,rowKey:String(r.row_index)}):mapRow(headers,r.raw.c,{...options,rowKey:String(r.row_index)},r.raw.fix??{});
   results.push(m);
   m.mapped.preview.shots+=Math.min(r.raw.images?.length??0,4-Math.min(4,m.mapped.preview.shots));
   if((job.stats as {pdf?:unknown}).pdf)m.issues.push('from_pdf');
@@ -1221,15 +1255,21 @@ export async function reviewImportJob(userId:string,id:string,raw:unknown){
   if(m.status==='ready'){ready++;if(rowState('ready',m.issues)==='warning')warnings++;if(m.issues.includes('no_stop'))noStop++;if(p.rEstimated)estimated++;if(p.notes)notes++;shots+=p.shots;netUsd+=p.pnl??0;if(p.r!==null){netR+=p.r;withR++;}
    if(p.date){if(!from||p.date<from)from=p.date;if(!to||p.date>to)to=p.date;}}
   else if(m.status==='duplicate')duplicates++;else needsFix++;
-  out.push({job_id:id,row_index:r.row_index,user_id:userId,raw:r.raw,mapped:m.mapped,issues:m.issues,status:m.status,trade_id:null});
+  out.push({job_id:id,row_index:r.row_index,user_id:userId,raw:r.raw,mapped:m.mapped,issues:m.issues,status:m.status,trade_id:null,result:m});
  }
+ // Suggestions that need the other rows (a date between two rows of the same day, an instrument by its price).
+ suggestFromFile(results);
+ for(const o of out){const m=(o as {result?:MappedRow}).result;delete (o as {result?:MappedRow}).result;if(!m)continue;
+  const markers=rowMarkers(m,o.status);o.issues=[...o.issues,...markers];
+  if(markers.includes('row_problem'))rowFix++;if(markers.includes('auto_fixed')&&o.status==='ready')autoFixed++;}
  for(let i=0;i<out.length;i+=500)check((await db.from('import_rows').upsert(out.slice(i,i+500) as never,{onConflict:'job_id,row_index'})).error);
- check((await db.from('import_mappings').upsert({user_id:userId,source:job.source,header_signature:sha256(headerKey(headers)),mapping:cfg.mapping,updated_at:new Date().toISOString()},{onConflict:'user_id,source,header_signature'})).error);
+ // The mapping, and a date order the trader chose, are remembered for this kind of file.
+ check((await db.from('import_mappings').upsert({user_id:userId,source:job.source,header_signature:signature,mapping:cfg.mapping,...(dateChoice.source==='chosen'&&dateChoice.order?{options:{dateOrder:dateChoice.order}}:{}),updated_at:new Date().toISOString()},{onConflict:'user_id,source,header_signature'})).error);
  const {aliases:_a,...rest}=cfg;void _a;
  // The formats actually used are kept, so corrections later read the file the same way.
- const config={...rest,dateOrder,numberFormats,directionMap};
+ const config={...rest,dateOrder,numberFormats,directionMap,resultHasNegatives:negatives};
  const fields=describeFields({headers,rows:table.map(r=>({index:r.row_index,cells:r.raw.c})),mapping:cfg.mapping,date:dateChoice,numbers:numberChoices,directionMap,results});
- const summary={ready,needsFix,duplicates,skipped,warnings,total:table.length,noStop,estimated,notes,shots,netUsd:Math.round(netUsd*100)/100,netR:withR?Math.round(netR*100)/100:null,from,to,...(cfg.groupFills?{groupedFills,groupedTrades}:{})};
+ const summary={ready,needsFix,rowFix,decisions:needsFix-rowFix,autoFixed,duplicates,skipped,warnings,total:table.length,noStop,estimated,notes,shots,netUsd:Math.round(netUsd*100)/100,netR:withR?Math.round(netR*100)/100:null,from,to,...(cfg.groupFills?{groupedFills,groupedTrades}:{})};
  check((await db.from('import_jobs').update({status:'ready',account_id:cfg.accountId,timezone:cfg.fromZone,stats:{...(job.stats as object),config,summary,fields} as unknown as Json}).eq('id',id)).error);
  return {summary,fields,...await importRows(userId,id,new URLSearchParams())};
 }
@@ -1244,11 +1284,13 @@ export async function importRows(userId:string,id:string,params:URLSearchParams)
  if(filter==='no_stop')q=q.contains('issues',['no_stop']);
  if(filter==='warning')q=q.contains('issues',['pnl_mismatch']);
  // "Filas con problemas": errors, plus warnings worth a look.
- if(filter==='problems')q=q.in('status',['needs_fix','ready']).or('status.eq.needs_fix,issues.cs.["pnl_mismatch"]');
+ if(filter==='problems')q=q.eq('status','needs_fix').contains('issues',['row_problem']);
+ // "Corregidas automáticamente": rows the app corrected by itself (each correction can be undone).
+ if(filter==='auto')q=q.contains('issues',['auto_fixed']);
  if(filter==='all')q=q.neq('status','skipped');
  const {data,error,count}=await q;check(error);
  return {rows:(data||[]).map(r=>{const mapped=r.mapped as {preview?:unknown;error?:string;problems?:Problem[]}|null,raw=r.raw as ImportRaw;
-  return {row:r.row_index,line:fileRow(r.row_index),status:r.status,state:rowState(r.status,r.issues as string[]),issues:r.issues as string[],preview:mapped?.preview??null,error:mapped?.error??null,problems:shownProblems(mapped?.problems??[]),fix:raw.fix??null};}),total:count??0,page};
+  return {row:r.row_index,line:fileRow(r.row_index),status:r.status,state:rowState(r.status,r.issues as string[]),issues:(r.issues as string[]).filter(i=>i!=='row_problem'&&i!=='auto_fixed'),preview:mapped?.preview??null,error:mapped?.error??null,problems:shownProblems(mapped?.problems??[]),auto:(mapped as {auto?:AutoFix[]}|null)?.auto??[],fix:raw.fix??null};}),total:count??0,page};
 }
 
 const FIX_FIELD:Record<string,Target>={date:'openTime',time:'openTime',symbol:'instrument',direction:'direction',netPnl:'netPnl',size:'size',stop:'stop',target:'target',entry:'entry',exit:'exit',commission:'commission',closeTime:'closeTime'};
@@ -1258,7 +1300,7 @@ const FIX_FIELD:Record<string,Target>={date:'openTime',time:'openTime',symbol:'i
  */
 export async function fixImportRow(userId:string,id:string,raw:unknown){
  const num=z.string().max(30).regex(/^(-?\d+(\.\d+)?)?$/);
- const {row,fix,applyToSame}=z.object({row:z.number().int().min(0).max(19999),applyToSame:z.boolean().default(false),fix:z.object({date:z.iso.date().optional(),time:z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).optional(),symbol:z.string().trim().max(30).optional(),direction:z.enum(['long','short']).optional(),netPnl:num.optional(),size:num.optional(),stop:num.optional(),target:num.optional(),entry:num.optional(),exit:num.optional(),commission:num.optional(),closeTime:z.literal('').optional(),skip:z.boolean().optional()})}).parse(raw);
+ const {row,fix,applyToSame}=z.object({row:z.number().int().min(0).max(19999),applyToSame:z.boolean().default(false),fix:z.object({date:z.iso.date().optional(),time:z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).optional(),symbol:z.string().trim().max(30).optional(),direction:z.enum(['long','short']).optional(),keep:z.string().regex(/^(pnl|sign)(,(pnl|sign))?$/).optional(),netPnl:num.optional(),size:num.optional(),stop:num.optional(),target:num.optional(),entry:num.optional(),exit:num.optional(),commission:num.optional(),closeTime:z.literal('').optional(),skip:z.boolean().optional()})}).parse(raw);
  const db=await supabaseServer(),job=await ownedJob(db,userId,id);
  if(job.status!=='ready')throw new HttpError(409,'Review the import first.');
  if((job.stats as {config?:ImportConfig}).config?.groupFills&&!fix.skip)throw new HttpError(409,'Trades built from fills can’t be edited here. Fix the file and import it again, or leave the row out.');
@@ -1279,9 +1321,10 @@ export async function fixImportRow(userId:string,id:string,raw:unknown){
   for(let i=0;i<updates.length;i+=500)check((await db.from('import_rows').upsert(updates.slice(i,i+500) as never,{onConflict:'job_id,row_index'})).error);
   return {row,status:'skipped',rows:updates.length};
  }
- const accounts=await importAccountsFor(db,userId),opts={...stats.config,accounts,resolveSymbol:await symbolResolver(db,userId),pointValue:await pointValues(db,userId)};
- const updates=targets.map(t=>{const merged:RowFix={...(t.raw.fix||{}),...values};const m=mapRow(stats.headers,t.raw.c,opts,merged);
-  return {job_id:id,row_index:t.row_index,user_id:userId,raw:{...t.raw,fix:merged},mapped:m.mapped as unknown as Json,issues:m.issues,status:m.status};});
+ const accounts=await importAccountsFor(db,userId),noAuto=stats.config.noAuto??[];
+ const opts={...stats.config,accounts,resolveSymbol:await symbolResolver(db,userId,{},noAuto),pointValue:await pointValues(db,userId),noAuto:new Set(noAuto)};
+ const updates=targets.map(t=>{const merged:RowFix={...(t.raw.fix||{}),...values};const m=mapRow(stats.headers,t.raw.c,{...opts,rowKey:String(t.row_index)},merged);
+  return {job_id:id,row_index:t.row_index,user_id:userId,raw:{...t.raw,fix:merged},mapped:m.mapped as unknown as Json,issues:[...m.issues,...rowMarkers(m,m.status)],status:m.status};});
  for(let i=0;i<updates.length;i+=500)check((await db.from('import_rows').upsert(updates.slice(i,i+500) as never,{onConflict:'job_id,row_index'})).error);
  const mine=updates.find(u=>u.row_index===row)!;
  return {row,status:mine.status,issues:mine.issues,rows:updates.length};

@@ -48,7 +48,8 @@ export function readXlsxGrids(bytes:Uint8Array):{name:string;rows:string[][];num
  const types=files['[Content_Types].xml']?strFromU8(files['[Content_Types].xml']):'';
  if(!types||!files['xl/workbook.xml'])throw new ImportFileError('binary','This is not an .xlsx workbook.');
  if(files['xl/vbaProject.bin']||/macroEnabled|vbaProject/i.test(types))throw new ImportFileError('binary','Workbooks with macros (.xlsm) are not accepted. Save it as .xlsx without macros.');
- const parser=new XMLParser({ignoreAttributes:false,parseTagValue:false,processEntities:true,trimValues:false,removeNSPrefix:true});
+ // Character references (&#243;, &#xF3;) are decoded once, like named ones; entity declarations stay refused below.
+ const parser=new XMLParser({ignoreAttributes:false,parseTagValue:false,processEntities:true,htmlEntities:true,trimValues:false,removeNSPrefix:true});
  const xml=(name:string)=>{if(!files[name])return {};const content=strFromU8(files[name]);if(/<!DOCTYPE|<!ENTITY/i.test(content))throw new ImportFileError('binary','XML entity declarations are not accepted.');return object(parser.parse(content));};
  const shared=array(object(xml('xl/sharedStrings.xml').sst).si).map(s=>{const n=object(s);return n.t!==undefined?text(n.t):array(n.r).map(r=>text(object(r).t)).join('');});
  // Which cell styles are dates.

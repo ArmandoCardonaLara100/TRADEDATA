@@ -63,9 +63,11 @@ export function GuideProvider({children}:{children:ReactNode}){
   setTour(null);
   if(how==='import')router.push('/journal/import');
  };
+ // A new trader sees one welcome only: the Resumen banner (it applies until the full tour is finished or skipped, or the first trade exists).
+ const bannerApplies=!guide.full&&(((ws as unknown as {recent?:unknown[]}).recent?.length)??0)===0;
  const value=useMemo(()=>({guide,update,reset,startTour,startFullTour,openHelp:()=>setHelp(true),module,touring:Boolean(tour)}),[guide,update,reset,startTour,startFullTour,module,tour]);
  return <Ctx.Provider value={value}>{children}
-  {!guide.welcomeSeen&&<Welcome onExplore={()=>update({welcomeSeen:true})} onTour={()=>{update({welcomeSeen:true});setTimeout(()=>startFullTour(),50);}}/>}
+  {!guide.welcomeSeen&&!bannerApplies&&<Welcome onExplore={()=>update({welcomeSeen:true})} onTour={()=>{update({welcomeSeen:true});setTimeout(()=>startFullTour(),50);}}/>}
   {guide.welcomeSeen&&!tour&&<TipPrompt/>}
   {tour&&<TourOverlay key={tour.key} tourKey={tour.key} full={tour.key===FULL_TOUR_KEY} steps={tour.steps} index={tour.index} onIndex={i=>setTour(x=>x?{...x,index:i}:x)} onFinish={finish}/>}
   {finished&&<TourFinished onClose={()=>setFinished(false)}/>}
@@ -152,7 +154,7 @@ export function FullTourBanner(){
  const g=useGuide(),{t}=useLanguage(),ws=useWorkspace() as unknown as {recent?:unknown[]};
  if(!g||g.guide.full||g.touring||(ws.recent?.length??0)>0)return null;
  return <section className="tour-banner" aria-label={t('tour.banner.title')}><Compass size={20}/><div><strong>{t('tour.banner.title')}</strong><p>{t('tour.banner.text')}</p></div>
-  <div className="tour-banner-actions"><Button variant="ghost" onClick={()=>g.update({full:{status:'skipped',lastStep:0,version:FULL_TOUR_VERSION}})}>{t('tour.banner.later')}</Button><Button onClick={()=>g.startFullTour()}><Compass size={15}/>{t('tour.banner.start')}</Button></div></section>;
+  <div className="tour-banner-actions"><Button variant="ghost" onClick={()=>g.update({welcomeSeen:true,full:{status:'skipped',lastStep:0,version:FULL_TOUR_VERSION}})}>{t('tour.banner.later')}</Button><Button onClick={()=>{g.update({welcomeSeen:true});g.startFullTour();}}><Compass size={15}/>{t('tour.banner.start')}</Button></div></section>;
 }
 
 function HelpDrawer({onClose}:{onClose:()=>void}){

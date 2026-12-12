@@ -153,12 +153,12 @@ describe('fixtures: every row as documented',()=>{
   expect(r.date.order).toBe('dmy');
   expect(r.rows.map(m=>[rowState(m.status,m.issues),m.mapped.problems.filter(p=>p.issue!=='no_stop').map(p=>`${p.issue}:${p.original??''}${p.suggestion?`→${p.suggestion}`:''}`)])).toEqual([
    ['error',['missing_instrument:']],
-   ['error',['bad_size:0']],
+   ['error',['bad_size:0→1']],
    ['error',['bad_date:31/02/2026 09:30']],
    ['error',['stop_wrong_side:1.0860→1.086']],
-   ['error',['bad_size:-1']],
-   ['error',['bad_number:abc']],
-   ['warning',['pnl_mismatch:-190→190']],
+   ['error',['bad_size:-1→1']],
+   ['error',['bad_number:abc→190']],
+   ['error',['pnl_mismatch:-190→190']],
    ['error',['close_before_open:17/12/2026 09:30']],
    ['error',['unknown_direction:Hold']],
    ['valid',[]],
@@ -217,7 +217,7 @@ describe('nothing unresolved reaches the journal',()=>{
  let h:Awaited<ReturnType<typeof createSupabaseHarness>>;
  beforeAll(async()=>{h=await createSupabaseHarness([a]);await h.migrate(()=>true);},120_000);
  afterAll(async()=>{await h?.db.close();});
- test('fixture 5: only the valid row and the accepted warning become trades',async()=>{
+ test('fixture 5: only the valid row becomes a trade; a P&L that doesn’t match waits for the trader',async()=>{
   await h.asUser(a,async()=>{
    const accountId=(await h.db.query<{save_trading_account:string}>('select save_trading_account($1::jsonb)',[JSON.stringify({name:'Demo',currency:'USD',initialBalance:'10000',breakEvenBand:'5',accountType:'demo',currentPhase:null,rules:[]})])).rows[0].save_trading_account;
    const job=(await h.db.query<{id:string}>("insert into public.import_jobs(source,file_name,status) values('csv','5-invalid-rows.csv','ready') returning id")).rows[0].id;
@@ -227,9 +227,12 @@ describe('nothing unresolved reaches the journal',()=>{
     await h.db.query('insert into public.import_rows(job_id,row_index,raw,mapped,issues,status) values($1,$2,$3,$4,$5,$6)',[job,i,JSON.stringify({c:cells}),JSON.stringify(m.mapped),JSON.stringify(m.issues),m.status]);
    }
    const r=(await h.db.query<{commit_import_batch:{imported:number;remaining:number}}>('select public.commit_import_batch($1,50)',[job])).rows[0].commit_import_batch;
-   expect(r).toEqual({imported:2,remaining:0});
+   expect(r).toEqual({imported:1,remaining:0});
    const saved=(await h.db.query<{row_index:number;pnl:string}>('select r.row_index,t.pnl::text pnl from public.import_rows r join public.trades t on t.id=r.trade_id where r.job_id=$1 order by 1',[job])).rows;
-   expect(saved).toEqual([{row_index:6,pnl:'-190.00000000'},{row_index:9,pnl:'190.00000000'}]);
+   expect(saved).toEqual([{row_index:9,pnl:'190.00000000'}]);
+   // Keeping the file's value is an explicit decision: only then does the row become a trade, with the file's -190.
+   const kept=mapRow(t.headers,t.rows[6],{mapping,accountId,accounts:[{...ACCOUNT,id:accountId}],fromZone:'UTC',toZone:'UTC',dateOrder:'dmy',resolveSymbol},{keep:'pnl'});
+   expect(kept.status).toBe('ready');expect(kept.mapped.preview.pnl).toBe(-190);
    // Blocked rows carry no trade payload at all.
    const blocked=(await h.db.query<{n:number}>("select count(*)::int n from public.import_rows where job_id=$1 and status='needs_fix' and (mapped ? 'shared')",[job])).rows[0].n;
    expect(blocked).toBe(0);
