@@ -130,7 +130,10 @@ export function TemplateEditor({id}:{id:string}){
  async function save(){
   if(missingTitles.length){setShowMissing(true);setError(t('builder.titlesMissing'));return;}
   setBusy(true);setError('');
-  try{const payload={name:body!.name,pre:body!.pre,plan:body!.plan??[],post:body!.post,preset:body!.preset??null,isDefault};
+  // A rule row added but left empty is not saved.
+  const tidy=(list:Block[])=>list.map(b=>{if(!b.options?.some(o=>!o.trim()))return b;const keep=b.options.map(o=>Boolean(o.trim()));
+   return {...b,options:b.options.filter((_,i)=>keep[i]),...(b.rules?{rules:b.rules.filter((_,i)=>keep[i])}:{})};});
+  try{const payload={name:body!.name,pre:tidy(body!.pre),plan:tidy(body!.plan??[]),post:tidy(body!.post),preset:body!.preset??null,isDefault};
    const saved=await api<SessionTemplate>(id==='new'?'/api/session-templates':`/api/session-templates/${id}`,{method:id==='new'?'POST':'PATCH',body:JSON.stringify(payload)});
    sessionStorage.removeItem(DRAFT_TEMPLATE_KEY);notify(t('templates.savedNotice'));await refresh();if(id==='new')router.replace(`/sessions/templates/${saved.id}`);
   }catch(e){setError(message(e));}finally{setBusy(false);}
@@ -186,7 +189,7 @@ function BlockCard({block:b,first,last,flash,dragOver,showMissing,cardRef,dragga
  const chip=tile?t(`builder.tile.${tile}` as MessageKey):b.kind==='field'?t(`templates.tag.${b.type}` as MessageKey):AUTO_BLOCKS.includes(b.kind)?t('templates.tag.auto'):t('templates.tag.builtin');
  const section=b.kind==='section',canRequire=!section&&!AUTO_BLOCKS.includes(b.kind),noTitle=!b.label.trim(),opts=b.options||[];
  // Checklist items may carry a rule (plan): the rule list stays the same length as the items.
- const rules=b.rules?opts.map((_,k)=>b.rules?.[k]??null):null;
+ const rules=b.rules?opts.map((_,k)=>b.rules?.[k]??null):null,[focusRow,setFocusRow]=useState<number|null>(null);
  const accountName=(r:PlanRule)=>accounts.find(a=>a.id===r.accountId)?.name??'';
  const setOption=(k:number,v:string)=>onPatch({options:opts.map((x,n)=>n===k?v:x)});
  const setRule=(k:number,r:PlanRule)=>onPatch({rules:rules!.map((x,n)=>n===k?r:x),options:opts.map((x,n)=>n===k?ruleOption(r,lang,accountName(r)):x)});
@@ -197,9 +200,9 @@ function BlockCard({block:b,first,last,flash,dragOver,showMissing,cardRef,dragga
   const bounds=RULE_BOUNDS[r.key];
   return <span className="builder-rule">{before}<input type="number" className="rule-value" aria-label={t('builder.ruleValue')} min={bounds.min} max={bounds.max} step={bounds.step} value={Number(r.value)} onChange={e=>{const n=Number(e.target.value);if(Number.isFinite(n)&&n>=bounds.min&&n<=bounds.max)setRule(k,{...r,value:n});}}/>{after}<small className="rule-auto">{t('builder.ruleAuto')}</small></span>;};
  const optionRows=(checkbox:boolean,max:number,min:number,addKey:MessageKey)=><div className={`builder-options ${checkbox?"is-list":""}`}>
-  {opts.map((o,k)=>{const r=rules?.[k]??null;return <span key={k} className={`builder-option ${r?'is-rule':''}`}><i className={checkbox?'box':'dot'} aria-hidden="true"/>{r?ruleRow(r,k):<LocalizedInput maxLength={LIMITS.optionLength} value={o} onChange={v=>setOption(k,v)} aria-label={`${t('templates.option')} ${k+1}`}/>}
+  {opts.map((o,k)=>{const r=rules?.[k]??null;return <span key={k} className={`builder-option ${r?'is-rule':''}`}><i className={checkbox?'box':'dot'} aria-hidden="true"/>{r?ruleRow(r,k):<LocalizedInput maxLength={LIMITS.optionLength} value={o} autoFocus={focusRow===k} placeholder={stage==='plan'&&checkbox?t('builder.rulePlaceholder'):undefined} onBlur={()=>setFocusRow(null)} onChange={v=>setOption(k,v)} aria-label={`${t('templates.option')} ${k+1}`}/>}
    <button type="button" className="icon-button" aria-label={fill(t('builder.removeItem'),{name:(r?ruleText(r,lang,accountName(r)):tx(o))||String(k+1)})} disabled={opts.length<=min} onClick={()=>removeOption(k)}><X size={12}/></button></span>;})}
-  <div className="builder-option-actions">{opts.length<max&&<button type="button" className="text-link builder-add-option" onClick={()=>addOption(`${t('templates.option')} ${opts.length+1}`)}>+ {t(addKey)}</button>}
+  <div className="builder-option-actions">{opts.length<max&&<button type="button" className="text-link builder-add-option" onClick={()=>{if(stage==='plan'&&checkbox){setFocusRow(opts.length);addOption('');}else addOption(`${t('templates.option')} ${opts.length+1}`);}}>+ {t(addKey)}</button>}
    {stage==='plan'&&checkbox&&opts.length<max&&<button type="button" className="text-link builder-add-option" onClick={onLoadAccount}><Landmark size={13}/> {t('builder.loadAccountRules')}</button>}</div></div>;
  const chips=(items:string[],note?:string)=><div className="builder-chips">{items.map(x=><span key={x} className="soft-chip">{x}</span>)}{note&&<small className="muted">{note}</small>}</div>;
  const scale=<div className="builder-chips">{[1,2,3,4,5].map(n=><span key={n} className="soft-chip square">{n}</span>)}</div>;

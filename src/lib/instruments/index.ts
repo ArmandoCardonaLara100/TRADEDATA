@@ -6,14 +6,21 @@ export {CATALOG};
 export const CATEGORIES:InstrumentCategory[]=['forex','indices','crypto','metals','currency_futures','energy','agriculture','rates'];
 const byId=new Map(CATALOG.map(i=>[i.id,i]));
 const bySymbol=new Map(CATALOG.map(i=>[i.symbol,i]));
-/** Same aliases as public.catalog_instrument_id in SQL. */
-const ALIASES:Record<string,string>={NAS100:'US100',USTEC:'US100',SPX500:'US500',SPX:'US500',DE40:'GER40',GER30:'GER40',DJ30:'US30',GOLD:'XAUUSD',SILVER:'XAGUSD',WTI:'USOIL',BRENT:'UKOIL'};
+/**
+ * Common names for catalog instruments (same list as public.catalog_instrument_id in SQL).
+ * Futures that are catalog instruments of their own (GC, MGC, NQ, MNQ, ES, MES, YM, MYM) keep
+ * their own contract and are never folded into the CFD symbol.
+ */
+export const ALIASES:Record<string,string>={NAS100:'US100',USTEC:'US100',NAS:'US100',SPX500:'US500',SPX:'US500',SP500:'US500',DE40:'GER40',GER30:'GER40',DJ30:'US30',DOW:'US30',
+ GOLD:'XAUUSD',ORO:'XAUUSD',XAU:'XAUUSD',SILVER:'XAGUSD',PLATA:'XAGUSD',XAG:'XAGUSD',WTI:'USOIL',BRENT:'UKOIL'};
+/** "eur/usd", "EUR-USD", " xauusd.r " → "EURUSD", "XAUUSD" (broker suffix after a dot dropped). */
+export const symbolKey=(symbol?:string|null)=>(symbol||'').split('.')[0].replace(/[^A-Za-z0-9]/g,'').toUpperCase();
 
 export function instrumentById(id?:string|null){return id?byId.get(id)??null:null;}
 /** Catalog match for a free-text symbol (historical trades), or null. */
-export function instrumentForSymbol(symbol?:string|null){
- const v=(symbol||'').split('.')[0].replace(/[^A-Za-z0-9]/g,'').toUpperCase();
- return v?bySymbol.get(ALIASES[v]??v)??null:null;
+export function instrumentForSymbol(symbol?:string|null,{aliases=true}:{aliases?:boolean}={}){
+ const v=symbolKey(symbol);
+ return v?bySymbol.get(v)??(aliases&&ALIASES[v]?bySymbol.get(ALIASES[v])??null:null):null;
 }
 export function resolveInstrument(id?:string|null,symbol?:string|null):CatalogInstrument|null{return instrumentById(id)??instrumentForSymbol(symbol);}
 

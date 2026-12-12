@@ -27,9 +27,9 @@ export type Database = {
         Relationships: []
       }
       import_mappings: {
-        Row: { user_id: string; source: string; header_signature: string; mapping: Json; updated_at: string }
-        Insert: { source: string; header_signature: string; mapping: Json; user_id?: string; updated_at?: string }
-        Update: { mapping?: Json; updated_at?: string }
+        Row: { user_id: string; source: string; header_signature: string; mapping: Json; options: Json | null; updated_at: string }
+        Insert: { source: string; header_signature: string; mapping: Json; options?: Json | null; user_id?: string; updated_at?: string }
+        Update: { mapping?: Json; options?: Json | null; updated_at?: string }
         Relationships: []
       }
       import_jobs: {

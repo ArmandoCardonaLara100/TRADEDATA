@@ -12,6 +12,8 @@ export const REQUIRED:Target[]=['openTime','instrument','direction'];
 /** Columns that only one header may feed. */
 const SINGLE:Target[]=TARGETS.filter(t=>!['tags','notes','screenshots'].includes(t));
 
+import {readDirection,readOutcome} from './normalize';
+
 export const fold=(s:string)=>s.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9%$:]+/g,' ').trim();
 
 /** Header synonyms (folded). Exact matches first, then "contains" matches. */
@@ -20,7 +22,7 @@ const SYNONYMS:Record<Target,string[]>={
  openClock:['time','hora','hora entrada','hora de entrada','entry hour'],
  closeTime:['close date','close time','closed','closed at','exit date','exit time','fecha cierre','fecha de cierre','cierre','hora cierre','time closed'],
  instrument:['symbol','pair','par','activo','instrument','instrumento','ticker','asset','market','mercado','simbolo','divisa','underlying'],
- direction:['direction','direccion','side','lado','type','tipo','long short','long/short','buy sell','buy/sell','compra venta','position','posicion','action','accion','l s'],
+ direction:['direction','direccion','side','lado','type','tipo','long short','long/short','buy sell','buy/sell','compra venta','compra/venta','position','posicion','action','accion','l s','operacion','tipo de operacion','tipo operacion','orden','order type','trade type','sentido'],
  entry:['entry','entrada','entry price','precio entrada','precio de entrada','open price','avg entry','average entry','price open','buy price','fill price'],
  exit:['exit','salida','exit price','precio salida','precio de salida','close price','avg exit','average exit','price close','sell price'],
  stop:['sl','stop inicial','stop','stop loss','stoploss','initial stop','initial stop loss','sl price','stop price'],
@@ -39,7 +41,7 @@ const SYNONYMS:Record<Target,string[]>={
  screenshots:['screenshot','capturas links','screenshots links','screenshots','captura','capturas','image','images','imagen','imagenes','chart','grafico','files & media','files media','link','url','tradingview'],
  account:['account','cuenta','account name','account number','numero de cuenta','broker account'],
  session:['session','sesion','trading session','market session'],
- outcome:['outcome','win/loss','win loss','w/l','w l','won/lost','won lost','win or loss','ganada/perdida','ganada perdida','ganadora perdedora','ganado perdido','resultado del trade','trade outcome','trade result type','g/p','g p'],
+ outcome:['outcome','win/loss','win loss','w/l','w l','won/lost','won lost','win or loss','ganada/perdida','ganada perdida','ganadora perdedora','ganado perdido','gano perdio','gano o perdio','ganada o perdida','resultado del trade','trade outcome','trade result type','g/p','g p','win/lose','win lose','won or lost','ganadora o perdedora'],
 };
 
 /** Header signature: the same set of columns gets the same remembered mapping. */
@@ -89,6 +91,18 @@ export function suggestMapping(headers:string[],rows:string[][],saved?:Mapping|n
    out[i]={header:m.header,target:'openClock',status:'matched'};used.add('openClock');
   }
   else if(m.target==='openTime'&&ratio(values,v=>parseDateTime(v,'auto')!==null)<.6){out[i]={...m,status:'check',reason:'not_dates'};}
+ });
+ // Columns whose header isn't recognised (or a "Resultado" column of Won/Lost words): read their values.
+ out.forEach((m,i)=>{
+  if(m.target!=='ignore'&&m.target!=='netPnl')return;
+  if(saved?.[m.header]||preset?.[m.header]||preset?.[fold(m.header)])return;
+  const values=sample(i);if(!values.some(v=>v.trim()))return;
+  const numeric=ratio(values,v=>parseNumber(v)!==null);
+  if(!used.has('outcome')&&numeric<.2&&ratio(values,v=>readOutcome(v).status==='ok')>=.8){
+   if(m.target==='netPnl')used.delete('netPnl');
+   out[i]={header:m.header,target:'outcome',status:'matched'};used.add('outcome');return;
+  }
+  if(m.target==='ignore'&&!used.has('direction')&&numeric<.2&&ratio(values,v=>readDirection(v).status==='ok')>=.8){out[i]={header:m.header,target:'direction',status:'matched'};used.add('direction');}
  });
  return out;
 }
