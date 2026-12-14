@@ -22,7 +22,9 @@ type Context=WorkspaceData&{
  toggleFavorite:(instrumentId:string)=>Promise<void>;
  /** Query string for scoped API calls: scope=…&countBy=… */
  scopeQuery:string;
- loading:boolean;error:string;notify:(text:string)=>void;notice:string;
+ loading:boolean;error:string;
+ /** A notice at the top of the page, optionally with one action ("Deshacer"). */
+ notify:(text:string,action?:NoticeAction)=>void;notice:string;noticeAction:NoticeAction|null;
  lastSimulation:SimulationResult|null;setLastSimulation:(result:SimulationResult)=>void;
 };
 const WorkspaceContext=createContext<Context|null>(null);
@@ -39,8 +41,9 @@ function writeUrl(view:ViewState){
  if(url.href!==window.location.href)window.history.replaceState(window.history.state,'',url);
 }
 
+export type NoticeAction={label:string;run:()=>void|Promise<void>};
 export function WorkspaceProvider({initial,children}:{initial:WorkspaceData;children:ReactNode}){
- const [data,setData]=useState(initial),[loading,setLoading]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[lastSimulation,setSimulationState]=useState<SimulationResult|null>(null);
+ const [data,setData]=useState(initial),[loading,setLoading]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[noticeAction,setNoticeAction]=useState<NoticeAction|null>(null),[lastSimulation,setSimulationState]=useState<SimulationResult|null>(null);
  const request=useRef(0),view=useRef<ViewState>({scope:initial.scope.key,countBy:initial.countBy,period:initial.period,stage:initial.stage??null}),pathname=usePathname();
  const load=useCallback(async(next:View={})=>{
   const target={...view.current,...next},sequence=++request.current;
@@ -89,6 +92,7 @@ export function WorkspaceProvider({initial,children}:{initial:WorkspaceData;chil
  // The latest run is also kept on this device (compact) so the journal PDF can include it.
  const setLastSimulation=useCallback((result:SimulationResult)=>{setSimulationState(result);try{localStorage.setItem(LAST_SIMULATION_KEY,JSON.stringify(summarizeSimulation(result)));}catch{/* storage full or blocked: the PDF just shows no simulation */}},[]);
  const scopeQuery=new URLSearchParams({scope:data.scope.key,countBy:data.countBy}).toString();
- return <WorkspaceContext.Provider value={{...data,refresh,select,setScope,setCountBy,setUnits,setPeriod,setStage,deleteAccount,toggleFavorite,scopeQuery,loading,error,notify:setNotice,notice,lastSimulation,setLastSimulation}}>{children}</WorkspaceContext.Provider>;
+ const notify=useCallback((text:string,action?:NoticeAction)=>{setNotice(text);setNoticeAction(action??null);},[]);
+ return <WorkspaceContext.Provider value={{...data,refresh,select,setScope,setCountBy,setUnits,setPeriod,setStage,deleteAccount,toggleFavorite,scopeQuery,loading,error,notify,notice,noticeAction,lastSimulation,setLastSimulation}}>{children}</WorkspaceContext.Provider>;
 }
 export function useWorkspace(){const value=useContext(WorkspaceContext);if(!value)throw new Error('Workspace provider is missing.');return value;}

@@ -24,3 +24,16 @@ export function resolveImportTarget(i:TargetInputs):{id:string;source:TargetSour
  if(owned(i.lastUsed))return {id:i.lastUsed,source:'last_used'};
  return null;
 }
+
+export interface PreviousImport{accountId:string|null;accountName:string;importedAt:string}
+/**
+ * "Ya importaste este archivo": the earlier import that matters for this one. An import into the account
+ * the trades go to now comes first (then most of them will be duplicates there); otherwise the latest.
+ * Accounts are compared by id, never by name.
+ */
+export function relevantPreviousImport(imports:readonly PreviousImport[],targetId:string|null|undefined){
+ if(!imports.length)return null;
+ const same=targetId?imports.find(i=>i.accountId===targetId):undefined;
+ const pick=same??imports[0];
+ return {...pick,sameAccount:Boolean(targetId)&&pick.accountId===targetId};
+}

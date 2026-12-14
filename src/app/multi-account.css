@@ -1338,3 +1338,6 @@ button.text-link{background:none;border:0;padding:0;cursor:pointer;font:inherit;
 .review-duplicates li{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px;padding:8px 0;border-top:1px solid var(--border)}
 .review-duplicates li>span:nth-child(2){flex:1;min-width:200px}
 .review-duplicates li .button{min-height:30px;padding:4px 10px}
+.import-already-same{display:flex;gap:6px;align-items:flex-start;font-weight:600;margin:-6px 0 4px}
+.notice-action{margin-left:auto;font-weight:650}
+.notice .notice-action+.icon-button{margin-left:4px}

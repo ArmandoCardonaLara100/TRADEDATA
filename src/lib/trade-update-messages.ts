@@ -1,7 +1,7 @@
 /** Copy for shared trades, the instrument catalog, session history and friend access (Dec 2026 update). ES and EN keep identical keys (tested). */
 export const tradeUpdateMessages={
  en:{
-  'trade.prices':'Prices','trade.entryPrice':'Entry price','trade.exitPrice':'Exit price','trade.stopLoss':'Stop loss','trade.takeProfit':'Take profit',
+  'trade.prices':'Prices','trade.entryPrice':'Entry price','trade.exitPrice':'Exit price','trade.stopLoss':'Stop loss','trade.takeProfit':'Take profit','trade.realizedR':'Realized R','trade.rEstimated':'estimated with the default risk',
   'trade.sharedTitle':'Shared across {count} accounts',
   'trade.sharedNote':'Everything about the trade (instrument, direction, date and time, prices, strategy, grade, mindset, notes and screenshots) is shared and stays in sync on every account. Result, commission, risk and size are kept per account.',
   'trade.byAccount':'Result by account','trade.accountColumn':'Account','trade.grossColumn':'Gross','trade.commissionColumn':'Commission','trade.netColumn':'Net','trade.rColumn':'R',
@@ -43,7 +43,7 @@ export const tradeUpdateMessages={
   'access.manage':'Who can see what','access.manageText':'Turn sections on or off per friend. Changes apply immediately.','access.revokeAll':'Revoke all','access.revoked':'Access revoked.','access.nothing':'Not sharing anything',
  },
  es:{
-  'trade.prices':'Precios','trade.entryPrice':'Precio de entrada','trade.exitPrice':'Precio de salida','trade.stopLoss':'Stop loss','trade.takeProfit':'Take profit',
+  'trade.prices':'Precios','trade.entryPrice':'Precio de entrada','trade.exitPrice':'Precio de salida','trade.stopLoss':'Stop loss','trade.takeProfit':'Take profit','trade.realizedR':'R realizado','trade.rEstimated':'estimado con el riesgo por defecto',
   'trade.sharedTitle':'Compartido en {count} cuentas',
   'trade.sharedNote':'Toda la información del trade (instrumento, dirección, fecha y hora, precios, estrategia, calificación, mentalidad, notas y capturas) es compartida y se mantiene sincronizada en todas las cuentas. El resultado, la comisión, el riesgo y el tamaño son propios de cada cuenta.',
   'trade.byAccount':'Resultado por cuenta','trade.accountColumn':'Cuenta','trade.grossColumn':'Bruto','trade.commissionColumn':'Comisión','trade.netColumn':'Neto','trade.rColumn':'R',
