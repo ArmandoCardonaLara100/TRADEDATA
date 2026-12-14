@@ -792,22 +792,29 @@ export async function removeScenario(userId:string,id:string){
  const db=await supabaseServer(),{data,error}=await db.from('scenarios').delete().eq('user_id',userId).eq('id',id).select('id');
  check(error);if(!data?.length)throw new HttpError(404,'Scenario not found.');
 }
-export interface PreferencePatch {theme?:'light'|'dark'|'system';accountId?:string|null;scope?:string|null;countBy?:CountBy;units?:Units;timezone?:string;guide?:Partial<GuideState>}
+export interface PreferencePatch {theme?:'light'|'dark'|'system';accountId?:string|null;scope?:string|null;countBy?:CountBy;units?:Units;timezone?:string;guide?:Partial<Omit<GuideState,'nav'>>&{nav?:Partial<NavState>}}
 /** What the user guide remembers per account: welcome seen, tours finished or skipped, tips on/off. */
 /** `full`: the 12-step tour, finished or skipped (with the step reached and the tour version). */
 export interface FullTourState {status:'completed'|'skipped';lastStep:number;version:number}
-export interface GuideState {welcomeSeen:boolean;tours:Record<string,'done'|'skipped'>;tips:boolean;checklistHidden:boolean;full:FullTourState|null}
-export const defaultGuide=():GuideState=>({welcomeSeen:false,tours:{},tips:true,checklistHidden:false,full:null});
+/** overviewHidden: "¿Qué incluye TradeData?" hidden (true), shown again from Help (false), or not decided (null: shown while it applies). */
+/** The menu: descriptions on/off (null = not chosen yet: on for the first 14 days), icon rail, folded sections. */
+export interface NavState {descriptions:boolean|null;rail:boolean;closed:string[]}
+export interface GuideState {welcomeSeen:boolean;tours:Record<string,'done'|'skipped'>;tips:boolean;checklistHidden:boolean;full:FullTourState|null;nav:NavState;overviewHidden:boolean|null}
+export const defaultGuide=():GuideState=>({welcomeSeen:false,tours:{},tips:true,checklistHidden:false,full:null,nav:{descriptions:null,rail:false,closed:[]},overviewHidden:null});
+const NAV_SECTIONS=new Set(['trading','tools','community','account']);
+function navDto(raw:unknown):NavState{const n=(raw&&typeof raw==='object'?raw:{}) as Partial<NavState>;return {descriptions:typeof n.descriptions==='boolean'?n.descriptions:null,rail:n.rail===true,closed:Array.isArray(n.closed)?[...new Set(n.closed.filter(x=>typeof x==='string'&&NAV_SECTIONS.has(x)))]:[]};}
 function guideDto(raw:unknown):GuideState{const g=(raw&&typeof raw==='object'?raw:{}) as Partial<GuideState>;const tours=g.tours&&typeof g.tours==='object'?Object.fromEntries(Object.entries(g.tours).filter(([k,v])=>/^[a-z_-]{1,30}$/.test(k)&&(v==='done'||v==='skipped'))):{};const f=g.full as Partial<FullTourState>|null|undefined;
  const full=f&&(f.status==='completed'||f.status==='skipped')&&Number.isInteger(f.lastStep)&&Number.isInteger(f.version)?{status:f.status,lastStep:Number(f.lastStep),version:Number(f.version)}:null;
- return {welcomeSeen:g.welcomeSeen===true,tours,tips:g.tips!==false,checklistHidden:g.checklistHidden===true,full};}
+ return {welcomeSeen:g.welcomeSeen===true,tours,tips:g.tips!==false,checklistHidden:g.checklistHidden===true,full,nav:navDto(g.nav),overviewHidden:typeof g.overviewHidden==='boolean'?g.overviewHidden:null};}
 /** Facts for the "Getting started" checklist. */
 async function guideProgress(db:Db,userId:string){
- const [templates,closed]=await Promise.all([
+ const [templates,closed,trades]=await Promise.all([
   db.from('session_templates').select('id',{count:'exact',head:true}).eq('user_id',userId),
   db.from('trading_sessions').select('id',{count:'exact',head:true}).eq('user_id',userId).not('ended_at','is',null),
+  // Saved trades only (an import's rows count once they are imported), for "¿Qué incluye TradeData?".
+  db.from('trades').select('id',{count:'exact',head:true}).eq('user_id',userId),
  ]);
- return {templates:templates.count??0,closedSessions:closed.count??0};
+ return {templates:templates.count??0,closedSessions:closed.count??0,trades:trades.count??0};
 }
 export async function savePreferences(userId:string,patch:PreferencePatch){
  const db=await supabaseServer(),update:Record<string,unknown>={user_id:userId,updated_at:new Date().toISOString()};
@@ -821,7 +828,7 @@ export async function savePreferences(userId:string,patch:PreferencePatch){
  if(patch.units)update.units=patch.units;
  if(patch.timezone){if(!validTimeZone(patch.timezone))throw new HttpError(422,'Choose a valid timezone.');update.timezone=patch.timezone;}
  if(patch.guide){const current=await db.from('preferences').select('guide').eq('user_id',userId).maybeSingle();check(current.error);const before=guideDto(current.data?.guide);
-  const {replaceTours,...rest}=patch.guide as Partial<GuideState>&{replaceTours?:boolean};update.guide={...before,...rest,tours:replaceTours?(rest.tours||{}):{...before.tours,...(rest.tours||{})}};}
+  const {replaceTours,...rest}=patch.guide as Partial<GuideState>&{replaceTours?:boolean};update.guide={...before,...rest,tours:replaceTours?(rest.tours||{}):{...before.tours,...(rest.tours||{})},nav:navDto({...before.nav,...(rest.nav||{})})};}
  const r=await db.from('preferences').upsert(update as {user_id:string});
  check(r.error);
 }

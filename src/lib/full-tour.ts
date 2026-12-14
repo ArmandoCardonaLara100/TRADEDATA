@@ -21,6 +21,12 @@ export const FULL_TOUR:FullTourStep[]=[
  {n:11,targets:['nav-news']},
  {n:12,targets:['help-button']},
 ];
+/**
+ * Sent before a step is measured, with its target ids: the shell opens a folded menu section, or the
+ * phone drawer, so a menu item is on screen (and closes the drawer again when a step has no menu item).
+ */
+export const TOUR_REVEAL='tradedata:tour-reveal';
+export const revealTour=(targets:string[])=>{if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent(TOUR_REVEAL,{detail:{targets}}));};
 /** Tour target id of a menu link: "/funded-accounts" → "nav-funded-accounts". */
 export const navTarget=(href:string)=>`nav-${href.replace(/^\//,'').replace(/\//g,'-')}`;
 
