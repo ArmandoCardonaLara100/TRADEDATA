@@ -15,7 +15,7 @@ function sourceTargets(){
   for(const m of text.matchAll(/tour="([a-z-]+)"/g))ids.add(m[1]);
   for(const m of text.matchAll(/\?'([a-z-]+)':undefined/g))ids.add(m[1]);}};
  walk(path.join(process.cwd(),'src'));
- if(readFileSync('src/components/app-shell.tsx','utf8').includes('data-tour={navTarget(href)}'))for(const link of navigation)ids.add(navTarget(link.href));
+ if(readFileSync('src/components/sidebar.tsx','utf8').includes('data-tour={navTarget(item.href!)}'))for(const link of navigation)if(link.href)ids.add(navTarget(link.href));
  return ids;
 }
 

@@ -12,7 +12,7 @@ export const currentUser=cache(async()=>{
  const user=data.user;
  // Accounts created after consent became required are not let in until their acceptance is recorded.
  if(!(await hasAccepted(client,user)))return null;
- return {id:user.id,email:user.email||'',name:String(user.user_metadata?.name||user.email?.split('@')[0]||'Trader')};
+ return {id:user.id,email:user.email||'',name:String(user.user_metadata?.name||user.email?.split('@')[0]||'Trader'),createdAt:user.created_at??null};
 });
 export async function requireUser(){const user=await currentUser();if(!user)throw new HttpError(401,'Sign in to continue.');return user;}
 export function verifyOrigin(request:Request){

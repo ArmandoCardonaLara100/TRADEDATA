@@ -34,7 +34,7 @@ export function SessionButton(){
   const elapsed=`${pad(Math.floor(seconds/3600))}:${pad(Math.floor(seconds/60)%60)}:${pad(seconds%60)}`;
   return <Link href="/session" className="session-chip live" aria-label={fill(t('session.active'),{time:elapsed})}><i/><span className="session-chip-label">{fill(t('session.active'),{time:elapsed})}</span><span className="session-chip-short">{elapsed}</span></Link>;
  }
- return <><button type="button" className="session-chip" disabled={!accounts.length} onClick={()=>setOpen(true)} aria-label={t('session.start')}><PlayCircle size={15}/><span className="session-chip-label">{t('session.start')}</span></button>{open&&<StartSessionModal onClose={()=>setOpen(false)}/>}</>;
+ return <><button type="button" className="session-chip" disabled={!accounts.length} onClick={()=>setOpen(true)} aria-label={t('session.start')}><PlayCircle size={15}/><span className="session-chip-label">{t('session.start')}</span><span className="session-chip-compact" aria-hidden="true">{t('menu.sessionShort')}</span></button>{open&&<StartSessionModal onClose={()=>setOpen(false)}/>}</>;
 }
 
 /**
