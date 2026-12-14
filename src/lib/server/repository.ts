@@ -12,6 +12,7 @@ import {randomUUID} from 'node:crypto';
 import {TARGETS,REQUIRED,headerKey,suggestMapping,fold,type Mapping,type DateOrder,type Target} from '../import/fields';
 import {detectDateFormat,readNumber,type NumberFormat} from '../import/normalize';
 import {dateFormatFor,describeFields,numberFormatsFor,fileRow,needsRowFix,reportCsv,rowState,shownProblems,suggestFromFile,NUMERIC_TARGETS} from '../import/review';
+import {markDuplicates,savedKeys,type SeenRows} from '../import/duplicates';
 import {mapRow,duplicateKey,isDuplicate,type AutoFix,type MappedRow,type RowFix,type Problem} from '../import/map-rows';
 import {importMessages} from '../import-messages';
 import {sourceByKey,MAX_UPLOAD_BYTES} from '../import/sources';
@@ -1038,8 +1039,31 @@ function importConfig(raw:unknown){
  if(r.error.issues.some(i=>i.path[0]==='accountId'))throw new HttpError(422,'Choose the account where your trades are saved.','import_account');
  throw new HttpError(422,'Some import settings are not valid. Go back a step and try again.','import_settings');
 }
+/** PostgREST "contains" on a jsonb array column: the value must be JSON ('["row_problem"]'), not an array literal. */
+export function hasIssue<Q extends {filter:(column:string,operator:string,value:string)=>Q}>(q:Q,marker:string){return q.filter('issues','cs',JSON.stringify([marker]));}
+/** An optional write or read (a remembered preference): its failure is logged and reported, never fatal. */
+export async function bestEffort<T extends {error:DbError|null}>(warnings:string[],label:string,run:()=>PromiseLike<T>):Promise<T|null>{
+ try{const r=await run();if(r.error){console.warn('Optional import write failed:',label,r.error.code);warnings.push(label);return null;}return r;}
+ catch(e){console.warn('Optional import write failed:',label,e instanceof Error?e.message:'unknown');warnings.push(label);return null;}
+}
+type DupMatch={accountId:string;accountName:string;date:string|null;time:string|null;symbol:string;pnl:number|null}|{row:number};
+type DupMapped=MappedRow['mapped']&{duplicateOf?:DupMatch};
+/**
+ * The review lists for one state of the rows: problem rows (first page), every automatic correction and
+ * every duplicate. Used for the review response, so the footer counts and the tables never disagree.
+ */
+export function reviewLists(rows:{row_index:number;status:string;issues:string[];mapped:DupMapped|null;raw:ImportRaw}[]){
+ const item=(r:(typeof rows)[number])=>({row:r.row_index,line:fileRow(r.row_index),status:r.status,state:rowState(r.status,r.issues),issues:r.issues.filter(i=>i!=='row_problem'&&i!=='auto_fixed'),
+  preview:r.mapped?.preview??null,error:r.mapped?.error??null,problems:shownProblems(r.mapped?.problems??[]),auto:r.mapped?.auto??[],duplicateOf:r.mapped?.duplicateOf??null,fix:r.raw.fix??null});
+ const problems=rows.filter(r=>r.status==='needs_fix'&&r.issues.includes('row_problem'));
+ return {
+  rows:problems.slice(0,25).map(item),total:problems.length,page:1,
+  autoRows:rows.filter(r=>r.status!=='skipped'&&r.issues.includes('auto_fixed')).slice(0,200).map(item),
+  duplicateRows:rows.filter(r=>r.status==='duplicate'||r.issues.includes('duplicate_approved')).slice(0,200).map(item),
+ };
+}
 /** Row markers for the review lists (not problems): needs a fix of its own · was corrected automatically. */
-const rowMarkers=(m:MappedRow,status:string)=>[...(status==='needs_fix'&&needsRowFix(status,m.mapped.problems)?['row_problem']:[]),...(m.mapped.auto.length&&status!=='skipped'?['auto_fixed']:[])];
+export const rowMarkers=(m:MappedRow,status:string)=>[...(status==='needs_fix'&&needsRowFix(status,m.mapped.problems)?['row_problem']:[]),...(m.mapped.auto.length&&status!=='skipped'?['auto_fixed']:[])];
 /** Does the result column write losses with a minus sign somewhere (so a bare number is a gain)? */
 function resultHasNegatives(headers:string[],rows:string[][],mapping:Mapping,formats:Record<string,NumberFormat>){
  const i=headers.findIndex(h=>mapping[h]==='netPnl');if(i<0)return false;
@@ -1200,6 +1224,8 @@ export async function importSymbols(userId:string,id:string,raw:unknown){
 export async function reviewImportJob(userId:string,id:string,raw:unknown){
  const cfg=importConfig(raw),db=await supabaseServer(),job=await ownedJob(db,userId,id);
  if(!['mapping','ready'].includes(job.status))throw new HttpError(409,'This import cannot be reviewed now.');
+ // Preferences remembered for next time are best-effort: a failed save is reported, never blocks this import.
+ const saveWarnings:string[]=[];
  const accounts=await importAccountsFor(db,userId);
  if(!accounts.some(a=>a.id===cfg.accountId))throw new HttpError(404,'Choose the account where your trades are saved.','import_account');
  // Rows read from a PDF are never imported without the trader confirming them.
@@ -1209,7 +1235,7 @@ export async function reviewImportJob(userId:string,id:string,raw:unknown){
  // The trader's own instrument names are remembered for next time.
  if(Object.keys(cfg.aliases).length){
   const rows=Object.entries(cfg.aliases).filter(([,v])=>instrumentById(v)).map(([alias,instrument_id])=>({user_id:userId,alias:normalizeAlias(alias),instrument_id}));
-  if(rows.length)check((await db.from('user_symbol_aliases').upsert(rows,{onConflict:'user_id,alias'})).error);
+  if(rows.length)await bestEffort(saveWarnings,'aliases',()=>db.from('user_symbol_aliases').upsert(rows,{onConflict:'user_id,alias'}));
  }
  const headers=((job.stats as {headers?:string[]}).headers)||[],typed=new Set(((job.stats as {typed?:string[]}).typed)||[]);
  const table=await readImportTable(db,userId,job),cellsOf=table.map(r=>r.raw.c);
@@ -1217,16 +1243,20 @@ export async function reviewImportJob(userId:string,id:string,raw:unknown){
  const numberChoices=numberFormatsFor(headers,cellsOf,cfg.mapping,cfg.numberFormats,typed);
  // A date order the file doesn't settle is suggested: the trader's previous choice, comma decimals, the app language, the dates' sequence.
  const signature=sha256(headerKey(headers));
- const remembered=await db.from('import_mappings').select('header_signature,options,updated_at').eq('user_id',userId).eq('source',job.source).order('updated_at',{ascending:false}).limit(20);check(remembered.error);
- const previousOrder=((remembered.data||[]).find(r=>r.header_signature===signature&&(r.options as {dateOrder?:string}|null)?.dateOrder)??(remembered.data||[]).find(r=>(r.options as {dateOrder?:string}|null)?.dateOrder))?.options as {dateOrder?:'mdy'|'dmy'}|undefined;
+ const remembered=await bestEffort(saveWarnings,'remembered',()=>db.from('import_mappings').select('header_signature,options,updated_at').eq('user_id',userId).eq('source',job.source).order('updated_at',{ascending:false}).limit(20));
+ const saved=(remembered?.data||[]) as {header_signature:string;options:unknown}[];
+ const previousOrder=(saved.find(r=>r.header_signature===signature&&(r.options as {dateOrder?:string}|null)?.dateOrder)??saved.find(r=>(r.options as {dateOrder?:string}|null)?.dateOrder))?.options as {dateOrder?:'mdy'|'dmy'}|undefined;
  const dateChoice=dateFormatFor(headers,cellsOf,cfg.mapping,cfg.dateOrder,{previous:previousOrder?.dateOrder??null,commaNumbers:numberChoices.some(n=>n.format==='comma'&&n.source!=='excel'),language:cfg.language});
  const numberFormats=Object.fromEntries(numberChoices.filter(n=>n.format).map(n=>[n.header,n.format!]));
  const directionMap=Object.fromEntries(Object.entries(cfg.directionMap).map(([k,v])=>[fold(k),v]));
  const dateOrder:DateOrder=dateChoice.order??'auto';
  const negatives=resultHasNegatives(headers,cellsOf,cfg.mapping,numberFormats),noAuto=new Set(cfg.noAuto);
- const options={mapping:cfg.mapping,accountId:cfg.accountId,accounts,fromZone:cfg.fromZone,toZone:cfg.toZone,dateOrder,numberFormats,directionMap,resolveSymbol:await symbolResolver(db,userId,{},cfg.noAuto),pointValue:await pointValues(db,userId),noAuto,resultHasNegatives:negatives};
- const existing=(await loadTrades(db,userId,accounts.map(a=>a.id))).flatMap(t=>{const k=duplicateKey({accountId:t.accountId,symbol:t.symbol,date:t.date,time:t.tradeTime,size:t.lots??null});return k?[k]:[];});
- const seen:NonNullable<ReturnType<typeof duplicateKey>>[]=[];
+ const options={mapping:cfg.mapping,accountId:cfg.accountId,accounts,fromZone:cfg.fromZone,toZone:cfg.toZone,dateOrder,numberFormats,directionMap,resolveSymbol:await symbolResolver(db,userId,cfg.aliases,cfg.noAuto),pointValue:await pointValues(db,userId),noAuto,resultHasNegatives:negatives};
+ // Duplicates are looked for only in the account the trades go to (and, with an Account column, the accounts it names).
+ const checkIn=Object.values(cfg.mapping).includes('account')?accounts.map(a=>a.id):[cfg.accountId];
+ const nameOf=new Map(accounts.map(a=>[a.id,a.name]));
+ const existing=savedKeys((await loadTrades(db,userId,checkIn)).map(t=>({accountId:t.accountId,accountName:nameOf.get(t.accountId)??'',symbol:t.symbol,date:t.date,time:t.tradeTime,lots:t.lots??null,pnl:t.pnl===null?null:Number(t.pnl)})));
+ const seenRows:SeenRows=[];let approvedDuplicates=0;
  const out=[];let autoFixed=0,rowFix=0;let ready=0,needsFix=0,duplicates=0,skipped=0,warnings=0,noStop=0,estimated=0,notes=0,shots=0,netUsd=0,netR=0,withR=0,from:string|null=null,to:string|null=null;
  const results:MappedRow[]=[];
  // Fills (executions): one trade per group of rows, stored on the row of its first fill.
@@ -1246,11 +1276,8 @@ export async function reviewImportJob(userId:string,id:string,raw:unknown){
   if((job.stats as {pdf?:unknown}).pdf)m.issues.push('from_pdf');
   // A row the trader chose to leave out stays out.
   if(r.raw.skip){skipped++;out.push({job_id:id,row_index:r.row_index,user_id:userId,raw:r.raw,mapped:m.mapped,issues:m.issues,status:'skipped',trade_id:null});continue;}
-  if(m.status==='ready'){
-   const e=m.mapped.executions![0],k=duplicateKey({accountId:String(e.accountId),symbol:String(m.mapped.shared!.symbol),date:m.mapped.preview.date,time:m.mapped.preview.time,size:(e.lots as string|null)??null});
-   if(k&&(existing.some(x=>isDuplicate(k,x))||seen.some(x=>isDuplicate(k,x)))){m.status='duplicate';m.issues.push('duplicate');}
-   else if(k)seen.push(k);
-  }
+  // Duplicates: against the destination account's trades and earlier rows (approved ones stay in).
+  if(m.status==='ready')approvedDuplicates+=markDuplicates([{rowIndex:r.row_index,mapped:m,keep:r.raw.fix?.keep}],existing,seenRows);
   const p=m.mapped.preview;
   if(m.status==='ready'){ready++;if(rowState('ready',m.issues)==='warning')warnings++;if(m.issues.includes('no_stop'))noStop++;if(p.rEstimated)estimated++;if(p.notes)notes++;shots+=p.shots;netUsd+=p.pnl??0;if(p.r!==null){netR+=p.r;withR++;}
    if(p.date){if(!from||p.date<from)from=p.date;if(!to||p.date>to)to=p.date;}}
@@ -1264,14 +1291,16 @@ export async function reviewImportJob(userId:string,id:string,raw:unknown){
   if(markers.includes('row_problem'))rowFix++;if(markers.includes('auto_fixed')&&o.status==='ready')autoFixed++;}
  for(let i=0;i<out.length;i+=500)check((await db.from('import_rows').upsert(out.slice(i,i+500) as never,{onConflict:'job_id,row_index'})).error);
  // The mapping, and a date order the trader chose, are remembered for this kind of file.
- check((await db.from('import_mappings').upsert({user_id:userId,source:job.source,header_signature:signature,mapping:cfg.mapping,...(dateChoice.source==='chosen'&&dateChoice.order?{options:{dateOrder:dateChoice.order}}:{}),updated_at:new Date().toISOString()},{onConflict:'user_id,source,header_signature'})).error);
+ await bestEffort(saveWarnings,'mapping',()=>db.from('import_mappings').upsert({user_id:userId,source:job.source,header_signature:signature,mapping:cfg.mapping,...(dateChoice.source==='chosen'&&dateChoice.order?{options:{dateOrder:dateChoice.order}}:{}),updated_at:new Date().toISOString()},{onConflict:'user_id,source,header_signature'}));
  const {aliases:_a,...rest}=cfg;void _a;
  // The formats actually used are kept, so corrections later read the file the same way.
  const config={...rest,dateOrder,numberFormats,directionMap,resultHasNegatives:negatives};
  const fields=describeFields({headers,rows:table.map(r=>({index:r.row_index,cells:r.raw.c})),mapping:cfg.mapping,date:dateChoice,numbers:numberChoices,directionMap,results});
- const summary={ready,needsFix,rowFix,decisions:needsFix-rowFix,autoFixed,duplicates,skipped,warnings,total:table.length,noStop,estimated,notes,shots,netUsd:Math.round(netUsd*100)/100,netR:withR?Math.round(netR*100)/100:null,from,to,...(cfg.groupFills?{groupedFills,groupedTrades}:{})};
+ const summary={ready,needsFix,rowFix,decisions:needsFix-rowFix,autoFixed,duplicates,approvedDuplicates,skipped,warnings,total:table.length,noStop,estimated,notes,shots,netUsd:Math.round(netUsd*100)/100,netR:withR?Math.round(netR*100)/100:null,from,to,...(cfg.groupFills?{groupedFills,groupedTrades}:{})};
  check((await db.from('import_jobs').update({status:'ready',account_id:cfg.accountId,timezone:cfg.fromZone,stats:{...(job.stats as object),config,summary,fields} as unknown as Json}).eq('id',id)).error);
- return {summary,fields,...await importRows(userId,id,new URLSearchParams())};
+ // One review state: the counts and the lists below come from the same rows just saved.
+ const lists=reviewLists(out.map(o=>({row_index:o.row_index,status:o.status,issues:o.issues as string[],mapped:o.mapped as DupMapped|null,raw:o.raw as ImportRaw})));
+ return {summary,fields,...lists,warnings:saveWarnings,accountId:cfg.accountId,accountName:nameOf.get(cfg.accountId)??''};
 }
 
 const ISSUE_FILTER:Record<string,string[]>={needs_fix:['needs_fix'],duplicate:['duplicate'],ready:['ready'],no_stop:['ready'],warning:['ready'],skipped:['skipped']};
@@ -1281,16 +1310,16 @@ export async function importRows(userId:string,id:string,params:URLSearchParams)
  const filter=params.get('filter')||'all',page=Math.max(1,Number(params.get('page'))||1);
  let q=db.from('import_rows').select('row_index,raw,mapped,issues,status',{count:'exact'}).eq('user_id',userId).eq('job_id',id).order('row_index').range((page-1)*25,page*25-1);
  if(ISSUE_FILTER[filter])q=q.in('status',ISSUE_FILTER[filter]);
- if(filter==='no_stop')q=q.contains('issues',['no_stop']);
- if(filter==='warning')q=q.contains('issues',['pnl_mismatch']);
+ if(filter==='no_stop')q=hasIssue(q,'no_stop');
+ if(filter==='warning')q=hasIssue(q,'pnl_mismatch');
  // "Filas con problemas": errors, plus warnings worth a look.
- if(filter==='problems')q=q.eq('status','needs_fix').contains('issues',['row_problem']);
+ if(filter==='problems')q=hasIssue(q.eq('status','needs_fix'),'row_problem');
  // "Corregidas automáticamente": rows the app corrected by itself (each correction can be undone).
- if(filter==='auto')q=q.contains('issues',['auto_fixed']);
+ if(filter==='auto')q=hasIssue(q,'auto_fixed');
  if(filter==='all')q=q.neq('status','skipped');
  const {data,error,count}=await q;check(error);
  return {rows:(data||[]).map(r=>{const mapped=r.mapped as {preview?:unknown;error?:string;problems?:Problem[]}|null,raw=r.raw as ImportRaw;
-  return {row:r.row_index,line:fileRow(r.row_index),status:r.status,state:rowState(r.status,r.issues as string[]),issues:(r.issues as string[]).filter(i=>i!=='row_problem'&&i!=='auto_fixed'),preview:mapped?.preview??null,error:mapped?.error??null,problems:shownProblems(mapped?.problems??[]),auto:(mapped as {auto?:AutoFix[]}|null)?.auto??[],fix:raw.fix??null};}),total:count??0,page};
+  return {row:r.row_index,line:fileRow(r.row_index),status:r.status,state:rowState(r.status,r.issues as string[]),issues:(r.issues as string[]).filter(i=>i!=='row_problem'&&i!=='auto_fixed'),preview:mapped?.preview??null,error:mapped?.error??null,problems:shownProblems(mapped?.problems??[]),auto:(mapped as {auto?:AutoFix[]}|null)?.auto??[],duplicateOf:(mapped as DupMapped|null)?.duplicateOf??null,fix:raw.fix??null};}),total:count??0,page};
 }
 
 const FIX_FIELD:Record<string,Target>={date:'openTime',time:'openTime',symbol:'instrument',direction:'direction',netPnl:'netPnl',size:'size',stop:'stop',target:'target',entry:'entry',exit:'exit',commission:'commission',closeTime:'closeTime'};
@@ -1300,7 +1329,7 @@ const FIX_FIELD:Record<string,Target>={date:'openTime',time:'openTime',symbol:'i
  */
 export async function fixImportRow(userId:string,id:string,raw:unknown){
  const num=z.string().max(30).regex(/^(-?\d+(\.\d+)?)?$/);
- const {row,fix,applyToSame}=z.object({row:z.number().int().min(0).max(19999),applyToSame:z.boolean().default(false),fix:z.object({date:z.iso.date().optional(),time:z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).optional(),symbol:z.string().trim().max(30).optional(),direction:z.enum(['long','short']).optional(),keep:z.string().regex(/^(pnl|sign)(,(pnl|sign))?$/).optional(),netPnl:num.optional(),size:num.optional(),stop:num.optional(),target:num.optional(),entry:num.optional(),exit:num.optional(),commission:num.optional(),closeTime:z.literal('').optional(),skip:z.boolean().optional()})}).parse(raw);
+ const {row,fix,applyToSame}=z.object({row:z.number().int().min(0).max(19999),applyToSame:z.boolean().default(false),fix:z.object({date:z.iso.date().optional(),time:z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).optional(),symbol:z.string().trim().max(30).optional(),direction:z.enum(['long','short']).optional(),keep:z.string().regex(/^((pnl|sign|duplicate)(,(pnl|sign|duplicate)){0,2})?$/).optional(),netPnl:num.optional(),size:num.optional(),stop:num.optional(),target:num.optional(),entry:num.optional(),exit:num.optional(),commission:num.optional(),closeTime:z.literal('').optional(),skip:z.boolean().optional()})}).parse(raw);
  const db=await supabaseServer(),job=await ownedJob(db,userId,id);
  if(job.status!=='ready')throw new HttpError(409,'Review the import first.');
  if((job.stats as {config?:ImportConfig}).config?.groupFills&&!fix.skip)throw new HttpError(409,'Trades built from fills can’t be edited here. Fix the file and import it again, or leave the row out.');
@@ -1358,9 +1387,13 @@ async function importOutcome(db:Db,userId:string,id:string){
 }
 
 /** Import: ready rows become trades through the journal's own save path, in batches. */
+/** The commit goes ahead only into the account the rows were reviewed (and shown) for. */
+export const sameImportTarget=(job:{account_id:string|null;stats:unknown})=>{const reviewed=(job.stats as {config?:{accountId?:string}}|null)?.config?.accountId;return Boolean(reviewed)&&reviewed===job.account_id;};
 export async function commitImport(userId:string,id:string){
  const db=await supabaseServer(),job=await ownedJob(db,userId,id),started=Date.now();
  if(!['ready','importing','imported'].includes(job.status))throw new HttpError(409,'This import cannot be imported now.');
+ // The account the trades go to is the one reviewed and shown; anything else stops the import.
+ if(!sameImportTarget(job))throw new HttpError(409,'The destination account changed. Review the import again.','import_account_changed');
  // Trades first (unless already done), then their screenshots.
  let imported=0,remaining=job.status==='imported'?0:1;
  while(remaining>0&&Date.now()-started<20000){

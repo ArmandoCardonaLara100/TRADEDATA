@@ -8,7 +8,8 @@ import type {FieldCards} from '@/lib/import/review';
 import type {AutoFix,Problem} from '@/lib/import/map-rows';
 import type {NumberFormat} from '@/lib/import/normalize';
 
-export type ProblemRow={row:number;line:number;status:string;state:string;issues:string[];problems:Problem[];error:string|null;fix?:Record<string,string>|null;preview:{pnl:number|null;rawSymbol:string;date:string|null;time:string|null;entry?:number|null}|null};
+export type DuplicateOf={accountId:string;accountName:string;date:string|null;time:string|null;symbol:string;pnl:number|null}|{row:number};
+export type ProblemRow={row:number;line:number;status:string;state:string;issues:string[];problems:Problem[];error:string|null;fix?:Record<string,string>|null;duplicateOf?:DuplicateOf|null;preview:{pnl:number|null;rawSymbol:string;date:string|null;time:string|null;entry?:number|null}|null};
 export type AutoRow={row:number;line:number;status:string;auto:AutoFix[]};
 export type Symbol={raw:string;rows:number;instrumentId:string|null;symbol:string|null};
 type Fix=Record<string,string|boolean>;
@@ -33,7 +34,7 @@ export function ReviewValues(p:{
  fields:FieldCards;symbols:Symbol[];currency:string;defaultRisk:string|null;
  counts:{ready:number;needsFix:number;duplicates:number;warnings:number;total:number;rowFix?:number;decisions?:number;autoFixed?:number;skipped?:number};
  problems:ProblemRow[];problemTotal:number;page:number;onPage:(page:number)=>void;
- autoRows:AutoRow[];noAuto:string[];onUndo:(key:string)=>void;onRedo:(key:string)=>void;onPickForRow:(row:number)=>void;
+ autoRows:AutoRow[];noAuto:string[];duplicateRows:ProblemRow[];accountName:string;onUndo:(key:string)=>void;onRedo:(key:string)=>void;onPickForRow:(row:number)=>void;
  onDateOrder:(order:'dmy'|'mdy')=>void;onNumberFormat:(header:string,format:NumberFormat)=>void;onDirection:(raw:string,side:'long'|'short')=>void;onPickSymbol:(raw:string)=>void;
  onFix:(row:number,fix:Fix,applyToSame:boolean)=>void;reportHref:string;busy:boolean;onBack:()=>void;onContinue:()=>void;
 }){
@@ -118,11 +119,13 @@ export function ReviewValues(p:{
 
   <section className="review-problems">
    <h3>{fill(t('jimport.problems.title'),{count:p.problemTotal,total:p.counts.total})}</h3>
-   {p.problemTotal===0?<p className="muted">{(p.counts.decisions??0)>0?n('jimport.problems.onlyDecisions',p.counts.decisions??0):t('jimport.problems.none')}</p>:<div className="import-table-wrap"><table className="import-preview review-problems-table">
+   {p.problemTotal===0&&(p.counts.rowFix??0)===0?<p className="muted">{(p.counts.decisions??0)>0?n('jimport.problems.onlyDecisions',p.counts.decisions??0):t('jimport.problems.none')}</p>:p.problemTotal===0?<p className="warning-text" role="alert">{t('jimport.problems.notLoaded')}</p>:<div className="import-table-wrap"><table className="import-preview review-problems-table">
     <thead><tr><th>{t('jimport.th.row')}</th><th>{t('jimport.th.problem')}</th><th>{t('jimport.th.inFile')}</th><th>{t('jimport.th.fix')}</th><th>{t('jimport.th.action')}</th></tr></thead>
     <tbody>{p.problems.map(r=><ProblemLine key={r.row} row={r} busy={p.busy} number={number} money={money} onFix={(fix,same)=>p.onFix(r.row,fix,same)} onPickForRow={()=>p.onPickForRow(r.row)}/>)}</tbody></table>
     {p.problemTotal>25&&<div className="import-pager"><Button variant="secondary" disabled={p.page<=1} onClick={()=>p.onPage(p.page-1)}>{t('jimport.prev')}</Button><span className="muted">{p.page} / {Math.ceil(p.problemTotal/25)}</span><Button variant="secondary" disabled={p.page*25>=p.problemTotal} onClick={()=>p.onPage(p.page+1)}>{t('jimport.next')}</Button></div>}</div>}
   </section>
+
+  <Duplicates rows={p.duplicateRows} busy={p.busy} money={money} onFix={p.onFix}/>
 
   <div className="import-foot review-foot">
    <span className="review-counts">{fill(t('jimport.foot.counts2'),{ready:p.counts.ready,auto:p.counts.autoFixed??0,fix:left,dup:p.counts.duplicates})}
@@ -213,4 +216,23 @@ function ProblemLine({row:r,busy,number,money,onFix,onPickForRow}:{row:ProblemRo
   <td>{editor}{canApplySame&&<label className="review-same"><input type="checkbox" checked={same} onChange={e=>setSame(e.target.checked)}/>{t('jimport.fix.applySame')}</label>}</td>
   <td><Button variant="ghost" disabled={busy} onClick={()=>onFix({skip:true},false)}>{t('jimport.fix.skipRow')}</Button></td>
  </tr>;
+}
+
+/**
+ * Rows that match a trade already in the destination account (or an earlier row of this file):
+ * which trade, and "Importar de todos modos" as an explicit choice for that row only.
+ */
+function Duplicates({rows,busy,money,onFix}:{rows:ProblemRow[];busy:boolean;money:(n:number|null|undefined,signed?:boolean)=>string;onFix:(row:number,fix:Fix,applyToSame:boolean)=>void}){
+ const {t,language}=useLanguage();
+ if(!rows.length)return null;
+ const day=(d:string|null)=>d?new Intl.DateTimeFormat(language==='es'?'es-MX':'en-US',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(`${d}T12:00:00Z`)):'—';
+ const keep=(r:ProblemRow,on:boolean)=>{const list=new Set((r.fix?.keep??'').split(',').filter(Boolean));if(on)list.add('duplicate');else list.delete('duplicate');onFix(r.row,{keep:[...list].join(',')},false);};
+ return <section className="review-duplicates">
+  <h3>{fill(t('jimport.dup.title'),{count:rows.length})}</h3>
+  <ul>{rows.map(r=>{const m=r.duplicateOf,approved=r.issues.includes('duplicate_approved');
+   const what=!m?t('jimport.dup.unknown'):'row' in m?fill(t('jimport.dup.inFile'),{row:m.row}):fill(t('jimport.dup.inAccount'),{account:m.accountName,match:[day(m.date),m.time,m.symbol,m.pnl===null?null:money(m.pnl)].filter(Boolean).join(' · ')});
+   return <li key={r.row} className={approved?'approved':''}><span className="review-auto-row">{fill(t('jimport.auto.row'),{row:r.line})}</span><span>{what}</span>
+    {approved?<><strong className="positive">{t('jimport.dup.approved')}</strong><Button variant="ghost" disabled={busy} onClick={()=>keep(r,false)}>{t('jimport.dup.undoApprove')}</Button></>
+     :<Button variant="secondary" disabled={busy} onClick={()=>keep(r,true)}>{t('jimport.dup.importAnyway')}</Button>}</li>;})}</ul>
+ </section>;
 }

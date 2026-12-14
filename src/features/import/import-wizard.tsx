@@ -18,11 +18,13 @@ import {FILL_SOURCES} from '@/lib/import/presets';
 import type {FieldCards} from '@/lib/import/review';
 import type {NumberFormat} from '@/lib/import/normalize';
 import {ReviewValues,type AutoRow,type ProblemRow,type Symbol} from './review-values';
-import {NewImportAccount} from './new-import-account';
+import {TargetAccount} from './target-account';
+import {resolveImportTarget} from '@/lib/import/target';
+import {RefreshCw} from 'lucide-react';
 
 type Account={id:string;name:string;initialBalance:string;defaultRiskPercent:string|null;currency:string};
 type Analysis={lastAccountId?:string|null;job:{id:string;source:string;fileName:string;rows:number;columns:number};sheets:{name:string;rows:number}[];selectedSheets:string[];metatrader?:{kind:string;account:string;skipped:number}|null;pdf?:{pages:number;textPages:number;scannedPages:number}|null;preview?:string[][]|null;notion?:{pagesWithNotes:number;images:number;imageRows:number;skippedImages:number;pagesFound:number}|null;columns:ColumnMatch[];samples:string[][];remembered:boolean;dateOrder:{order:'mdy'|'dmy'|null;certain:boolean;conflict?:boolean};accounts:Account[]};
-type Summary={rowFix?:number;decisions?:number;autoFixed?:number;groupedFills?:number;groupedTrades?:number;ready:number;needsFix:number;duplicates:number;skipped:number;warnings:number;total:number;noStop:number;estimated:number;notes:number;shots:number;netUsd:number;netR:number|null;from:string|null;to:string|null};
+type Summary={approvedDuplicates?:number;rowFix?:number;decisions?:number;autoFixed?:number;groupedFills?:number;groupedTrades?:number;ready:number;needsFix:number;duplicates:number;skipped:number;warnings:number;total:number;noStop:number;estimated:number;notes:number;shots:number;netUsd:number;netR:number|null;from:string|null;to:string|null};
 type Outcome={imported:number;skipped:number;rejected:number;duplicates:number;warnings:number;grouped:number;total:number};
 const BUCKET='journal-imports';
 
@@ -32,7 +34,7 @@ const zones=()=>{try{return (Intl as unknown as {supportedValuesOf:(k:string)=>s
 
 /** "Bring your journal to TradeData": choose and upload, match columns, review and import. */
 export function ImportWizard(){
- const {t,language}=useLanguage(),{account,refresh,notify}=useWorkspace();
+ const {t,language}=useLanguage(),{scope,refresh,notify}=useWorkspace();
  const [step,setStep]=useState<1|2|3|4|5>(1),[error,setError]=useState(''),[busy,setBusy]=useState<''|'upload'|'parse'|'review'|'import'|'undo'>('');
  const [source,setSource]=useState<SourceKey>('csv'),[file,setFile]=useState<File|null>(null),[workbook,setWorkbook]=useState(false);
  const [already,setAlready]=useState<{jobId:string;path:string;token:string;fileName:string;importedAt:string}|null>(null);
@@ -44,8 +46,11 @@ export function ImportWizard(){
  const [summary,setSummary]=useState<Summary|null>(null),[fields,setFields]=useState<FieldCards|null>(null),[problems,setProblems]=useState<ProblemRow[]>([]),[problemTotal,setProblemTotal]=useState(0),[problemPage,setProblemPage]=useState(1);
  const [numberFormats,setNumberFormats]=useState<Record<string,NumberFormat>>({}),[directionMap,setDirectionMap]=useState<Record<string,'long'|'short'>>({});
  const [noAuto,setNoAuto]=useState<string[]>([]),[autoRows,setAutoRows]=useState<AutoRow[]>([]),[rowPick,setRowPick]=useState<number|null>(null);
+ // The import's own destination: created here or picked in "Importar en" (never moved by the rest of the app).
+ const [createdAccount,setCreatedAccount]=useState<string|null>(null),[duplicateRows,setDuplicateRows]=useState<ProblemRow[]>([]);
+ const [retry,setRetry]=useState<{run:()=>void}|null>(null),[saveWarning,setSaveWarning]=useState(false);
  // Server errors shown in the trader's language (never a raw validation message).
- const importError=(e:unknown)=>{if(e instanceof ApiError){if(e.code==='import_account')return t('jimport.err.account');if(e.code==='import_settings')return t('jimport.err.settings');if(e.status===422&&/[a-zA-Z]+(\.\w+)*: /.test(e.message))return t('jimport.err.invalid');}return message(e);};
+ const importError=(e:unknown)=>{if(e instanceof ApiError){if(e.code==='import_account_changed')return t('jimport.err.accountChanged');if(e.status>=500)return t('jimport.err.save');if(e.code==='import_account')return t('jimport.err.account');if(e.code==='import_settings')return t('jimport.err.settings');if(e.status===422&&/[a-zA-Z]+(\.\w+)*: /.test(e.message))return t('jimport.err.invalid');}return message(e);};
  const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  const [progress,setProgress]=useState({done:0,total:0}),[result,setResult]=useState<{imported:number;outcome:Outcome|null}|null>(null);
  // Singular wording when the count is 1.
@@ -82,8 +87,9 @@ export function ImportWizard(){
    setAnalysis(a);setColumns(a.columns);setDateOrder(a.dateOrder.order??'auto');setNumberFormats({});setDirectionMap({});setNoAuto([]);setSheetPick(a.selectedSheets||[]);
    // MetaTrader times are the broker's server time: most brokers use GMT+2 / GMT+3 (Eastern European time).
    if(a.metatrader)setFromZone('Europe/Athens');
-   // The account of the previous import; with none, the trader chooses (never an arbitrary one).
-   setAccountId(a.lastAccountId&&a.accounts.some(x=>x.id===a.lastAccountId)?a.lastAccountId:'');
+   // The destination, resolved once for this import: one account selected in the top bar, else the previous
+   // import's account; with neither, the trader chooses (never an arbitrary one). Created/picked accounts come later.
+   setCreatedAccount(null);setAccountId(resolveImportTarget({topBar:scope.accountIds,lastUsed:a.lastAccountId,accounts:a.accounts})?.id??'');
    setStep(2);
   }catch(e){setError(importError(e));}finally{setBusy('');}
  }
@@ -114,35 +120,42 @@ export function ImportWizard(){
   return c;}));
  const missingRequired=[...REQUIRED.filter(r=>!has(r)).map(r=>t(`jimport.req.${r==='openTime'?'date':r}` as MessageKey)),...(hasResult?[]:[t('jimport.req.result')])];
  // Steps 2→3, and every choice made in step 3: the whole file is read again with it. Nothing is saved as a trade.
- async function review(over:{dateOrder?:DateOrder;numberFormats?:Record<string,NumberFormat>;directionMap?:Record<string,'long'|'short'>;aliases?:Record<string,string>;noAuto?:string[]}={}){
-  if(!UUID.test(accountId)){setError(t('jimport.err.account'));return;}
+ async function review(over:{dateOrder?:DateOrder;numberFormats?:Record<string,NumberFormat>;directionMap?:Record<string,'long'|'short'>;aliases?:Record<string,string>;noAuto?:string[];accountId?:string}={}){
+  const target=over.accountId??accountId;
+  if(!UUID.test(target)){setError(t('jimport.err.account'));return;}
   if(missingRequired.length){setError(fill(t('jimport.missingRequired'),{fields:missingRequired.join(', ')}));return;}
   if(analysis?.pdf&&!pdfChecked){setError(t('jimport.pdfConfirmFirst'));return;}
-  const body={mapping,accountId,fromZone,toZone,dateOrder:over.dateOrder??dateOrder,numberFormats:over.numberFormats??numberFormats,directionMap:over.directionMap??directionMap,aliases:over.aliases??aliases,noAuto:over.noAuto??noAuto,language:language==='es'?'es':'en',groupFills:grouping,pdfChecked};
-  setBusy('review');setError('');
-  try{const r=await api<{summary:Summary;fields:FieldCards}>(`/api/imports/${jobId}/review`,{method:'POST',body:JSON.stringify(body)});
-   setSummary(r.summary);setFields(r.fields);await Promise.all([loadProblems(1),loadAuto()]);setStep(3);}
-  catch(e){setError(importError(e));}finally{setBusy('');}
+  const body={mapping,accountId:target,fromZone,toZone,dateOrder:over.dateOrder??dateOrder,numberFormats:over.numberFormats??numberFormats,directionMap:over.directionMap??directionMap,aliases:over.aliases??aliases,noAuto:over.noAuto??noAuto,language:language==='es'?'es':'en',groupFills:grouping,pdfChecked};
+  setBusy('review');setError('');setRetry(null);
+  try{
+   // One answer holds the counts and every list of the review, so they always describe the same rows.
+   const r=await api<{summary:Summary;fields:FieldCards;rows:ProblemRow[];total:number;autoRows:AutoRow[];duplicateRows:ProblemRow[];warnings:string[];accountId:string}>(`/api/imports/${jobId}/review`,{method:'POST',body:JSON.stringify(body)});
+   if(r.accountId!==target)throw new Error(t('jimport.err.accountChanged'));
+   setSummary(r.summary);setFields(r.fields);setProblems(r.rows);setProblemTotal(r.total);setProblemPage(1);setAutoRows(r.autoRows);setDuplicateRows(r.duplicateRows);
+   setSaveWarning(r.warnings.length>0);setStep(s=>s<3?3:s);}
+  // The choice stays applied in this import; the trader can retry the same request.
+  catch(e){setError(importError(e));setRetry({run:()=>void review(over)});}finally{setBusy('');}
  }
- async function loadProblems(p:number){try{const r=await api<{rows:ProblemRow[];total:number}>(`/api/imports/${jobId}/rows?filter=problems&page=${p}`);setProblems(r.rows);setProblemTotal(r.total);setProblemPage(p);}catch(e){setError(importError(e));}}
- // "Corregidas automáticamente": every correction the app made by itself, each one undoable.
- async function loadAuto(){try{const all:AutoRow[]=[];for(let page=1;page<=8;page++){const r=await api<{rows:AutoRow[];total:number}>(`/api/imports/${jobId}/rows?filter=auto&page=${page}`);all.push(...r.rows);if(page*25>=r.total)break;}setAutoRows(all);}catch{setAutoRows([]);}}
+ async function loadProblems(p:number){try{const r=await api<{rows:ProblemRow[];total:number}>(`/api/imports/${jobId}/rows?filter=problems&page=${p}`);setProblems(r.rows);setProblemTotal(r.total);setProblemPage(p);}catch(e){setError(importError(e));setRetry({run:()=>void loadProblems(p)});}}
  const undoAuto=(key:string)=>{const next=[...new Set([...noAuto,key])];setNoAuto(next);void review({noAuto:next});};
  const redoAuto=(key:string)=>{const next=noAuto.filter(k=>k!==key);setNoAuto(next);void review({noAuto:next});};
  const chooseDate=(o:'dmy'|'mdy')=>{setDateOrder(o);void review({dateOrder:o});};
  const chooseNumber=(h:string,f:NumberFormat)=>{const next={...numberFormats,[h]:f};setNumberFormats(next);void review({numberFormats:next});};
  const chooseDirection=(raw:string,side:'long'|'short')=>{const next={...directionMap,[raw]:side};setDirectionMap(next);void review({directionMap:next});};
+ // A new destination: everything decided so far stays; duplicates are checked again against that account.
+ const changeTarget=(id:string,created=false)=>{if(created)setCreatedAccount(id);setAccountId(id);if(step>=3)void review({accountId:id});};
  async function fixRow(row:number,fix:Record<string,unknown>,applyToSame:boolean){
-  setBusy('review');setError('');
+  setBusy('review');setError('');setRetry(null);
   try{const r=await api<{rows:number}>(`/api/imports/${jobId}/rows`,{method:'PATCH',body:JSON.stringify({row,fix,applyToSame})});
    setBusy('');await review();notify(n('jimport.fix.done',r.rows));}
-  catch(e){setError(importError(e));setBusy('');}
+  catch(e){setError(importError(e));setRetry({run:()=>void fixRow(row,fix,applyToSame)});setBusy('');}
  }
  async function runImport(){
-  if(!summary)return;setBusy('import');setError('');setProgress({done:0,total:summary.ready});
+  if(!summary)return;setBusy('import');setError('');setRetry(null);setProgress({done:0,total:summary.ready});
+  // Retrying is safe: only rows not yet saved as trades are imported.
   try{let done=0,outcome:Outcome|null=null;for(let i=0;i<200;i++){const r=await api<{imported:number;remaining:number;outcome?:Outcome}>(`/api/imports/${jobId}/commit`,{method:'POST'});done+=r.imported;setProgress({done,total:summary.ready});if(r.remaining===0){outcome=r.outcome??null;break;}}
    setResult({imported:done,outcome});setStep(5);await refresh();}
-  catch(e){setError(importError(e));}finally{setBusy('');}
+  catch(e){setError(`${t('jimport.err.notImported')} ${importError(e)}`);setRetry({run:()=>void runImport()});}finally{setBusy('');}
  }
  async function undo(){
   setBusy('undo');setError('');
@@ -153,6 +166,24 @@ export function ImportWizard(){
  const selectedAccount=analysis?.accounts.find(a=>a.id===accountId);
  // Amounts in the app's language (Spanish 1050,00 · English 1,050.00), like the review screen.
  const locale=language==='es'?'es-ES':'en-US';
+ const target=analysis?<TargetAccount accounts={analysis.accounts} accountId={accountId} source={analysis.job.source as SourceKey} sourceName={sourceName(analysis.job.source as SourceKey)} busy={busy!==''}
+  onChange={id=>changeTarget(id)} onCreated={a=>{setAnalysis(x=>x?{...x,accounts:[...x.accounts.filter(y=>y.id!==a.id),a]}:x);changeTarget(a.id,true);void refresh();notify(t('jimport.account.created'));}}/>:null;
+ // R from a real stop vs R estimated with the account's default risk (never shown as if it were planned).
+ const defaultRisk=selectedAccount?.defaultRiskPercent?`${(Number(selectedAccount.defaultRiskPercent)*100).toLocaleString(locale,{maximumFractionDigits:2})}%`:null;
+ const rLabel=(x:Summary)=>{if(x.netR===null)return t('jimport.kpi.noR');const r=`${x.netR>0?'+':''}${x.netR.toLocaleString(locale,{minimumFractionDigits:1,maximumFractionDigits:1})}R`;
+  const estimated=Math.min(x.estimated,x.ready),fromStop=x.ready-estimated;
+  if(estimated===0)return fill(t('jimport.kpi.rStop'),{r});
+  if(fromStop===0)return fill(t('jimport.kpi.rEstimated'),{r,risk:defaultRisk??'—'});
+  return fill(t('jimport.kpi.rMixed'),{r,stop:fromStop,estimated,risk:defaultRisk??'—'});};
+ // Step 4: "4 operaciones a 1.1 · 3–28 nov 2026" (the trades that will really be imported, approved duplicates included).
+ const range=(from:string|null,to:string|null)=>{if(!from||!to)return '';
+  const es=language==='es',p=(x:string)=>{const d=new Date(`${x}T12:00:00Z`);return {day:d.getUTCDate(),year:d.getUTCFullYear(),
+   month:new Intl.DateTimeFormat(es?'es-MX':'en-US',{month:'short',timeZone:'UTC'}).format(d).replace('.','')};};
+  const a=p(from),b=p(to),dash='–';
+  if(from===to)return es?`${a.day} ${a.month} ${a.year}`:`${a.month} ${a.day}, ${a.year}`;
+  if(a.year===b.year&&a.month===b.month)return es?`${a.day}${dash}${b.day} ${a.month} ${a.year}`:`${a.month} ${a.day}${dash}${b.day}, ${a.year}`;
+  if(a.year===b.year)return es?`${a.day} ${a.month} ${dash} ${b.day} ${b.month} ${a.year}`:`${a.month} ${a.day} ${dash} ${b.month} ${b.day}, ${a.year}`;
+  return es?`${a.day} ${a.month} ${a.year} ${dash} ${b.day} ${b.month} ${b.year}`:`${a.month} ${a.day}, ${a.year} ${dash} ${b.month} ${b.day}, ${b.year}`;};
  const localMoney=(n:number,currency:string)=>`${n<0?'−':n>0?'+':''}${({USD:'$',EUR:'€',GBP:'£',MXN:'$'} as Record<string,string>)[currency]??''}${Math.abs(n).toLocaleString(locale,{minimumFractionDigits:2,maximumFractionDigits:2})}`;
  const fmtDate=(d:string|null)=>d?new Intl.DateTimeFormat(language==='es'?'es-MX':'en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}).format(new Date(`${d}T12:00:00Z`)):'—';
  const stepper=<ol className="import-steps">{([1,2,3,4] as const).map(n=><li key={n} className={step===n?'current':step>n?'done':''}><span>{step>n?<Check size={12}/>:n}</span>{t(`jimport.step${n}` as MessageKey)}</li>)}</ol>;
@@ -163,6 +194,8 @@ export function ImportWizard(){
   <p className="muted import-lead">{t('jimport.description')}</p>
   {stepper}
   <ErrorMessage error={error}/>
+  {error&&retry&&<div className="import-retry"><Button variant="secondary" disabled={busy!==''} onClick={()=>retry.run()}><RefreshCw size={14}/>{t('jimport.retry')}</Button></div>}
+  {saveWarning&&step>=3&&!error&&<p className="info-note import-save-warning" role="status">{t('jimport.err.preference')} <button type="button" className="text-link" disabled={busy!==''} onClick={()=>void review()}>{t('jimport.retry')}</button></p>}
 
   {step===1&&<div className="import-step1">
    <details className="import-needs">
@@ -198,9 +231,8 @@ export function ImportWizard(){
   {step===2&&analysis&&<div className="import-step2">
    <div className="import-file"><span className={`import-badge b-${analysis.job.source}`}>{sourceByKey(analysis.job.source)?.badge}</span>
     <div><strong>{analysis.job.fileName}</strong><small>{fill(t('jimport.fileMeta'),{source:sourceName(analysis.job.source as SourceKey),rows:analysis.job.rows.toLocaleString(),columns:analysis.job.columns})}{analysis.pdf&&` · ${fill(t('jimport.pdfMeta'),{pages:analysis.pdf.pages,text:analysis.pdf.textPages})}`}{analysis.metatrader&&` · ${fill(t('jimport.mtMeta'),{kind:analysis.metatrader.kind.toUpperCase(),account:analysis.metatrader.account||'—'})}`}{analysis.notion&&analysis.notion.pagesFound>0&&` · ${fill(t('jimport.notionMeta'),{pages:analysis.notion.pagesWithNotes,images:analysis.notion.images})}`}</small></div>
-    {analysis.accounts.length>0&&<label className="import-into"><span>{t('jimport.into')}</span><select value={accountId} aria-invalid={!accountId} onChange={e=>setAccountId(e.target.value)}><option value="" disabled>{t('jimport.chooseAccount')}</option>{analysis.accounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>
-     {!accountId&&<small className="warning-text">{t('jimport.chooseAccountHint')}</small>}</label>}</div>
-   {analysis.accounts.length===0&&<NewImportAccount source={analysis.job.source as SourceKey} sourceName={sourceName(analysis.job.source as SourceKey)} onCreated={a=>{setAnalysis(x=>x?{...x,accounts:[...x.accounts,a]}:x);setAccountId(a.id);void refresh();notify(t('jimport.account.created'));}}/>}
+</div>
+   {target}
    {analysis.notion&&analysis.job.fileName.toLowerCase().endsWith('.zip')&&analysis.notion.pagesFound===0&&<p className="info-note">{t('jimport.notionNoPages')}</p>}
    {analysis.pdf&&analysis.preview&&<div className="import-pdf"><div><strong>{t('jimport.pdfTitle')}</strong><p className="muted">{t('jimport.pdfText')}</p>{analysis.pdf.scannedPages>0&&<p className="warning-text">{fill(t('jimport.pdfScanned'),{count:analysis.pdf.scannedPages})}</p>}</div>
     <div className="import-table-wrap"><table className="import-preview"><thead><tr>{columns.map(c=><th key={c.header}>{c.header}</th>)}</tr></thead><tbody>{analysis.preview.map((r,i)=><tr key={i}>{r.map((v,k)=><td key={k}>{v||'—'}</td>)}</tr>)}</tbody></table></div>
@@ -233,7 +265,8 @@ export function ImportWizard(){
     <Button loading={busy==='review'} disabled={!accountId} title={!accountId?t('jimport.chooseAccountHint'):undefined} onClick={()=>void review()}>{busy==='review'?t('jimport.reviewing'):t('jimport.reviewImport')}</Button></div>
   </div>}
 
-  {step===3&&summary&&fields&&analysis&&<ReviewValues fields={fields} symbols={symbols} currency={selectedAccount?.currency||'USD'} defaultRisk={selectedAccount?.defaultRiskPercent??null}
+  {step===3&&summary&&fields&&analysis&&target}
+  {step===3&&summary&&fields&&analysis&&<ReviewValues duplicateRows={duplicateRows} accountName={selectedAccount?.name??''} fields={fields} symbols={symbols} currency={selectedAccount?.currency||'USD'} defaultRisk={selectedAccount?.defaultRiskPercent??null}
    counts={summary} problems={problems} problemTotal={problemTotal} page={problemPage} onPage={p=>void loadProblems(p)}
    onDateOrder={chooseDate} onNumberFormat={chooseNumber} onDirection={chooseDirection} onPickSymbol={raw=>setPicking(raw)}
    autoRows={autoRows} noAuto={noAuto} onUndo={undoAuto} onRedo={redoAuto} onPickForRow={row=>setRowPick(row)}
@@ -241,15 +274,17 @@ export function ImportWizard(){
    onBack={()=>{setStep(2);setError('');}} onContinue={()=>{setStep(4);setError('');}}/>}
 
   {step===4&&summary&&analysis&&<div className="import-step4">
-   <div className="review-head"><h2>{t('jimport.confirm.title')}</h2><p className="muted">{fill(t('jimport.confirm.text'),{account:selectedAccount?.name??''})}</p></div>
+   <div className="review-head"><h2>{fill(t(summary.ready===1?'jimport.confirm.title1':'jimport.confirm.titleN'),{count:summary.ready,account:selectedAccount?.name??'',range:range(summary.from,summary.to)}).replace(/ · $/,'')}</h2>
+    <p className="muted">{t('jimport.confirm.undoText')}</p></div>
+   {target}
    <div className="import-kpis">
     <div className="import-kpi"><span>{t('jimport.kpi.ready')}</span><strong>{summary.ready.toLocaleString()}</strong><small>{summary.from?`${fmtDate(summary.from)} – ${fmtDate(summary.to)}`:'—'}</small></div>
     <div className="import-kpi"><span>{t('jimport.kpi.notes')}</span><strong>{summary.notes.toLocaleString()}</strong><small>{t('jimport.kpi.notesText')}</small></div>
     <div className="import-kpi"><span>{t('jimport.kpi.shots')}</span><strong>{summary.shots.toLocaleString()}</strong><small>{fill(t('jimport.kpi.shotsText'),{count:summary.shots})}</small></div>
-    <div className="import-kpi"><span>{t('jimport.kpi.net')}</span><strong className={summary.netUsd>=0?'positive':'negative'}>{localMoney(summary.netUsd,selectedAccount?.currency||'USD')}</strong><small>{fill(t('jimport.kpi.recalculated'),{r:summary.netR===null?'—':`${summary.netR>0?'+':''}${summary.netR.toLocaleString(locale,{minimumFractionDigits:1,maximumFractionDigits:1})}R`})}</small></div>
+    <div className="import-kpi"><span>{t('jimport.kpi.net')}</span><strong className={summary.netUsd>=0?'positive':'negative'}>{localMoney(summary.netUsd,selectedAccount?.currency||'USD')}</strong><small>{rLabel(summary)}</small></div>
    </div>
    {summary.groupedTrades!==undefined&&<p className="info-note">{fill(t('jimport.grouped'),{fills:summary.groupedFills??0,trades:summary.groupedTrades})}</p>}
-   <p className={summary.needsFix+summary.duplicates+summary.skipped>0?'info-note':'muted'}>{fill(t('jimport.confirm.split'),{ready:summary.ready,left:summary.needsFix+summary.duplicates+summary.skipped})}</p>
+   <p className={summary.needsFix+summary.duplicates+summary.skipped>0?'info-note':'muted'}>{[n('jimport.confirm.dup',summary.duplicates),n('jimport.confirm.skipped',summary.skipped),n('jimport.confirm.unresolved',summary.needsFix)].join(' · ')}{summary.approvedDuplicates?` · ${n('jimport.confirm.approved',summary.approvedDuplicates)}`:''}</p>
    <div className="import-foot"><Button variant="secondary" onClick={()=>setStep(3)} disabled={busy==='import'}>{t('jimport.back')}</Button><span className="muted">{t('jimport.undoNote')}</span>
     <Button loading={busy==='import'} disabled={!summary.ready} onClick={()=>void runImport()}>{busy==='import'?fill(t('jimport.importing'),{done:progress.done,total:progress.total}):n('jimport.importN',summary.ready)}</Button></div>
   </div>}
