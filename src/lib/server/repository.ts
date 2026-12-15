@@ -26,14 +26,14 @@ import {auditR,rSource} from '@/lib/analytics/r-multiple';
 import type {Answers} from '@/lib/session-templates';
 import {accountBreakdown,chronological,closestToLimit,combinedCurve,ideaOutcome,inPeriod,latestIdeas,periodBounds,scopedAnalytics,suggestExecutionLinks,summarizeScope} from '../analytics/multi-account';
 import {resolveScope,type ResolvedScope} from '../scope';
-import {accountStages,stageLedger,tradesByStage,nextStages,stagePhase,tradeMoment} from '../analytics/stages';
+import {accountStages,phaseTrades,stageLedger,tradesByStage,nextStages,stagePhase,tradeMoment} from '../analytics/stages';
 import {normalizeRules,normalizeSymbol,sessionStatus} from '../analytics/session';
 import {dailyLossHits,dailyLossLimits,itemsToConfirm,planItems,totalLossRules} from '../session-plan';
 import {toInsightUnit} from '../analytics/what-works';
 import {addDays,currenciesFor,localParts,newsHistory,newsWindowHits,nextHighImpact,toLocal,validTimeZone,weekStart} from '../analytics/economic';
 import {ensureCalendar,readEvents} from './economic-calendar';
 import {buildUnits} from '../analytics/multi-account';
-import {accountSchema,accountIdentitySchema,accountGroupSchema,stageSchema,withdrawalSchema,ideaLevelsSchema,sessionStartSchema,sessionCloseSchema,sessionUpdateSchema,templateSchema,answersSchema,sessionRulesSchema,instrumentSpecSchema,tradeSchema,tradeIdeaSchema,scenarioSchema,reviewSubmissionSchema,reviewModerationSchema} from '../validation/schemas';
+import {accountSchema,accountIdentitySchema,accountGroupSchema,stageSchema,phaseChangeSchema,movePhaseSchema,withdrawalSchema,ideaLevelsSchema,sessionStartSchema,sessionCloseSchema,sessionUpdateSchema,templateSchema,answersSchema,sessionRulesSchema,instrumentSpecSchema,tradeSchema,tradeIdeaSchema,scenarioSchema,reviewSubmissionSchema,reviewModerationSchema} from '../validation/schemas';
 import type {AccountGroup,Bias,AccountRule,AccountStage,AccountType,AppNotification,CountBy,FirmTemplate,InstrumentSpec,Market,NotificationKind,NotificationPreference,NotificationType,TradingSession,SessionSummary,Withdrawal,DrawdownType,Period,SavedInstrument,SavedStrategy,Trade,TradingAccount,Units} from '@/types/trading';
 import type {Json} from '../supabase/types';
 import type {parseWorkbook} from '../import/workbook';
@@ -65,7 +65,8 @@ function tradeDto(raw:unknown):Trade {
  const t=raw as Trade&{tradeTime?:string|null;grossPnl?:string|null;commission?:string|null;ideaId?:string|null};
  if(!t?.id||(t.pnl!==null&&typeof t.pnl!=='string')||(t.grossPnl!=null&&typeof t.grossPnl!=='string')||(t.commission!=null&&typeof t.commission!=='string'))throw new Error('Invalid operation response.');
  return {...t,tradeTime:t.tradeTime??null,grossPnl:t.grossPnl??t.pnl,commission:t.commission??'0',ideaId:t.ideaId||t.id,
-  entryPrice:t.entryPrice??null,stopPrice:t.stopPrice??null,targetPrice:t.targetPrice??null,exitPrice:t.exitPrice??null,lots:t.lots??null,sessionId:t.sessionId??null,instrumentId:t.instrumentId??null};
+  entryPrice:t.entryPrice??null,stopPrice:t.stopPrice??null,targetPrice:t.targetPrice??null,exitPrice:t.exitPrice??null,lots:t.lots??null,sessionId:t.sessionId??null,instrumentId:t.instrumentId??null,
+  openedAt:t.openedAt??null,closedAt:t.closedAt??null,savedAt:t.savedAt??null,phaseId:t.phaseId??null,phaseStatus:t.phaseStatus??'auto'};
 }
 function instrumentDto(raw:unknown):SavedInstrument {
  const item=raw as {id?:string;name?:string;created_at?:string;updated_at?:string};
@@ -97,7 +98,8 @@ function stageDto(raw:Record<string,unknown>):AccountStage{
  if(!raw.id||!raw.account_id||typeof raw.starting_balance!=='string'||typeof raw.started_at!=='string')throw new Error('Invalid stage response.');
  return {id:String(raw.id),accountId:String(raw.account_id),stage:String(raw.stage),stageOrder:Number(raw.stage_order),startedAt:String(raw.started_at),endedAt:(raw.ended_at as string)||null,
   startingBalance:raw.starting_balance as string,profitTargetPct:(raw.profit_target_pct as string)??null,maxLossPct:String(raw.max_loss_pct),dailyLossPct:(raw.daily_loss_pct as string)??null,
-  drawdownType:raw.drawdown_type==='trailing'?'trailing':'static',profitSplitPct:(raw.profit_split_pct as string)??null,templateId:(raw.template_id as string)??null,note:String(raw.note??'')};
+  drawdownType:raw.drawdown_type==='trailing'?'trailing':'static',profitSplitPct:(raw.profit_split_pct as string)??null,templateId:(raw.template_id as string)??null,note:String(raw.note??''),
+  startsAt:(raw.starts_at as string)??null,endsAt:(raw.ends_at as string)??null,startedAfterTradeId:(raw.started_after_trade_id as string)??null,endedByTradeId:(raw.ended_by_trade_id as string)??null};
 }
 function withdrawalDto(raw:Record<string,unknown>):Withdrawal{
  if(!raw.id||typeof raw.gross_profit_withdrawn!=='string')throw new Error('Invalid withdrawal response.');
@@ -192,30 +194,29 @@ export async function getAccountStages(userId:string,accountId:string,today?:str
   activeStageId:view.active?.stage.id??null,withdrawn:view.withdrawn,
   next:nextStages(view.active?.stage??null,phaseCount),
   totalOperations:trades.filter(t=>t.pnl!==null).length,
+  trades:phaseTrades(trades,own),
  };
+}
+export type {PhaseTrade} from '../analytics/stages';
+export interface PhaseMove {tradeId:string;sequence:number;symbol:string;direction:Trade['direction'];pnl:string|null;date:string|null;time:string|null;at:string|null;closeKnown:boolean;futureDated:boolean;certain:boolean;from:string;to:string;canKeep:boolean}
+export interface PhaseChange {token:string;moves:PhaseMove[];review:number;boundaryAt:string|null;zone:string;saved:boolean;stageId:string;moved?:number}
+/** Preview a phase change, or confirm exactly what was previewed. Nothing is saved without confirm. */
+export async function changePhase(userId:string,accountId:string,raw:unknown){
+ const change=phaseChangeSchema.parse(raw),data=change.action==='undo'?{}:stageSchema.parse(change.data);
+ if(change.action!=='undo'&&change.action!=='edit'&&!(data as {stage?:string}).stage)throw new HttpError(422,'Choose the stage.');
+ const db=await supabaseServer(),result=await db.rpc('change_account_phase',{p_account_id:accountId,p_action:change.action,p_data:data as unknown as Json,p_confirm:change.confirm,p_keep:change.keep,p_token:change.token});
+ if(result.error?.code==='PT409')throw new HttpError(409,result.error.message);
+ stageError(result.error);return result.data as unknown as PhaseChange;
+}
+/** Place one trade in a phase by hand, or confirm the one it is in. */
+export async function moveTradeToPhase(userId:string,tradeId:string,raw:unknown){
+ const {stageId}=movePhaseSchema.parse(raw),db=await supabaseServer(),result=await db.rpc('move_trade_to_phase',{p_trade_id:tradeId,p_stage_id:stageId});
+ stageError(result.error);return result.data;
 }
 function stageError(error:{code:string;message:string}|null){
  if(error?.code==='22023')throw new HttpError(422,error.message);
  if(error?.code==='P0002')throw new HttpError(404,error.message);
  check(error);
-}
-export async function transitionStage(userId:string,accountId:string,raw:unknown){
- const data=stageSchema.parse(raw);if(!data.stage)throw new HttpError(422,'Choose the next stage.');
- const db=await supabaseServer(),result=await db.rpc('transition_account_stage',{p_account_id:accountId,p_data:data as unknown as Json});
- stageError(result.error);return {stageId:result.data};
-}
-export async function startStages(userId:string,accountId:string,raw:unknown){
- const data=stageSchema.parse(raw);if(!data.stage||data.stage==='breached')throw new HttpError(422,'Choose the current stage.');
- const db=await supabaseServer(),result=await db.rpc('start_account_stages',{p_account_id:accountId,p_data:data as unknown as Json});
- stageError(result.error);return {stageId:result.data};
-}
-export async function updateActiveStage(userId:string,accountId:string,raw:unknown){
- const data=stageSchema.parse(raw),db=await supabaseServer(),result=await db.rpc('update_active_stage',{p_account_id:accountId,p_data:data as unknown as Json});
- stageError(result.error);return {stageId:result.data};
-}
-export async function undoLastStage(userId:string,accountId:string){
- const db=await supabaseServer(),result=await db.rpc('undo_last_stage',{p_account_id:accountId});
- stageError(result.error);return {stageId:result.data};
 }
 /** Balance before the withdrawal comes from the journal, not from the browser. */
 export async function recordWithdrawal(userId:string,accountId:string,raw:unknown){

@@ -183,6 +183,21 @@ describe.skipIf(!dir||!existsSync(dir))('production data rehearsal',()=>{
   // The reminder job runs cleanly over real data.
   expect((await h.db.query<{n:number}>('select public.run_notification_jobs() n')).rows[0].n).toBeGreaterThanOrEqual(0);
  });
+ test.skipIf(migration!=='20261219120000')('every trade keeps the phase shown today; boundaries keep their original values',async()=>{
+  type Stage={id:string;account_id:string;stage_order:number;started_at:string;ended_at:string|null};
+  const old=JSON.parse(readFileSync(path.join(dir,'account_stages.json'),'utf8')) as Stage[],wall=(v:string)=>v.replace('T',' ').slice(0,19);
+  const now=(await h.db.query<Stage&{starts_at:string|null}>('select id,account_id,stage_order,started_at::text,ended_at::text,starts_at::text from public.account_stages')).rows;
+  expect(now.length).toBe(old.length);
+  for(const s of old){const n=now.find(x=>x.id===s.id)!;expect([wall(n.started_at),n.ended_at&&wall(n.ended_at)]).toEqual([wall(s.started_at),s.ended_at&&wall(s.ended_at)]);expect(n.starts_at).toBeTruthy();}
+  const rows=(await h.db.query<{accountId:string;d:string|null;t:string|null;phaseId:string|null;phaseStatus:string}>('select "accountId",date::text d,"tradeTime"::text t,"phaseId","phaseStatus" from public.trades')).rows;
+  for(const row of rows){
+   const ordered=old.filter(s=>s.account_id===row.accountId).sort((x,y)=>x.stage_order-y.stage_order);
+   const moment=row.d&&`${row.d} ${(row.t||'00:00:00').slice(0,8)}`;
+   const expected=ordered.length?(moment&&ordered.filter(s=>wall(s.started_at)<=moment).at(-1)||ordered[0]).id:null;
+   expect(row.phaseId).toBe(expected);
+  }
+  console.info(`Rehearsal: ${rows.filter(r=>r.phaseId).length}/${rows.length} trades have a phase; ${rows.filter(r=>r.phaseStatus==='review').length} need review`);
+ });
  test('existing write paths still work on real accounts',async()=>{
   const owner=before.accounts[0] as {id:string;user_id:string};
   await h.asUser(owner.user_id,async()=>{
