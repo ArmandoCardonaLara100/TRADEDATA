@@ -2,6 +2,7 @@ import {D,mean,sum} from '../calculations/decimal';
 import {calculateAnalytics,classify} from './journal';
 import type {AccountRule,AccountStage,CountBy,Outcome,Period,Trade,TradingAccount,Withdrawal} from '@/types/trading';
 import {stageLedger,tradesByStage} from './stages';
+import {initialRisk,realizedR,type RiskTrade} from './risk';
 
 /**
  * Multi-account analytics.
@@ -10,8 +11,8 @@ import {stageLedger,tradesByStage} from './stages';
  *   executions of one decision (one per account).
  * - $ totals always sum executions. Counts, win rate and expectancy follow
  *   the "count by" choice so an idea run on 3 accounts counts once.
- * - R is normalized per account: P&L / (that account's starting balance x
- *   risk fraction). A $5K and a $20K account risking 0.5% are on one scale.
+ * - R is normalized per account: P&L / that execution's 1 R (lib/analytics/risk).
+ *   A $5K and a $20K account are on one scale.
  */
 type Closed = Exclude<Outcome,'open'>;
 type AccountLike = Pick<TradingAccount,'id'|'initialBalance'|'breakEvenBand'|'defaultRiskPercent'>;
@@ -27,16 +28,9 @@ const finitePositive=(value:string|null|undefined)=>{
  try{const d=new D(value);return d.isFinite()&&d.gt(0)?d:null;}catch{return null;}
 };
 
-/** Dollar value of 1R for this execution, or null when no risk is known. */
-export function executionRisk(trade:Pick<Trade,'riskPercent'>,account:AccountLike){
- const initial=finitePositive(account.initialBalance),risk=finitePositive(trade.riskPercent)??finitePositive(account.defaultRiskPercent);
- return initial&&risk?initial.times(risk):null;
-}
-export function executionR(trade:Pick<Trade,'pnl'|'riskPercent'>,account:AccountLike){
- if(trade.pnl===null)return null;
- const risk=executionRisk(trade,account);
- return risk?new D(trade.pnl).div(risk).toNumber():null;
-}
+/** Dollar value of 1R for this execution, or null when no risk is known (lib/analytics/risk: one definition of R). */
+export function executionRisk(trade:RiskTrade,account:AccountLike){return initialRisk(trade,account).amount;}
+export function executionR(trade:RiskTrade&Pick<Trade,'pnl'>,account:AccountLike){return realizedR(trade,account);}
 export function executionPct(trade:Pick<Trade,'pnl'>,account:AccountLike){
  const initial=finitePositive(account.initialBalance);
  return trade.pnl===null||!initial?null:new D(trade.pnl).div(initial).times(100).toNumber();
@@ -216,8 +210,8 @@ export function latestIdeas(trades:Trade[],accounts:TradingAccount[],limit=6){
  * the exact single-account (workbook parity) calculation. Several accounts
  * become units on combined starting capital, with per-account outcomes and R.
  */
-export function scopedAnalytics(trades:Trade[],accounts:TradingAccount[],countBy:CountBy){
- if(accounts.length===1)return calculateAnalytics(trades.filter(t=>t.accountId===accounts[0].id),accounts[0]);
+export function scopedAnalytics(trades:Trade[],accounts:TradingAccount[],countBy:CountBy,openingEquity?:number){
+ if(accounts.length===1)return calculateAnalytics(trades.filter(t=>t.accountId===accounts[0].id),accounts[0],{openingEquity});
  const byId=new Map(accounts.map(a=>[a.id,a])),units=buildUnits(trades,byId,countBy),info=new Map<string,Unit>();
  const synthetic:Trade[]=units.map((unit,index)=>{
   info.set(unit.key,unit);const first=unit.executions[0];
@@ -228,7 +222,7 @@ export function scopedAnalytics(trades:Trade[],accounts:TradingAccount[],countBy
  const openUnits=countBy==='idea'?[...new Map(open.filter(t=>!info.has(t.ideaId)).map(t=>[t.ideaId,t])).values()]:open;
  synthetic.push(...openUnits.map((t,i)=>({...t,sequence:units.length+i+1})));
  return calculateAnalytics(synthetic,{initialBalance:String(scopeCapital(accounts)),breakEvenBand:'0',baselineBreakEven:false,riskMetric:'planned'},{
-  outcome:t=>info.get(t.id)!.outcome,realizedR:t=>info.get(t.id)?.r??null,
+  outcome:t=>info.get(t.id)!.outcome,realizedR:t=>info.get(t.id)?.r??null,openingEquity,
  });
 }
 

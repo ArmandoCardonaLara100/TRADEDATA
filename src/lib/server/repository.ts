@@ -32,7 +32,7 @@ import {dailyLossHits,dailyLossLimits,itemsToConfirm,planItems,totalLossRules} f
 import {toInsightUnit} from '../analytics/what-works';
 import {addDays,currenciesFor,localParts,newsHistory,newsWindowHits,nextHighImpact,toLocal,validTimeZone,weekStart} from '../analytics/economic';
 import {ensureCalendar,readEvents} from './economic-calendar';
-import {buildUnits} from '../analytics/multi-account';
+import {buildUnits,executionR} from '../analytics/multi-account';
 import {accountSchema,accountIdentitySchema,accountGroupSchema,stageSchema,withdrawalSchema,ideaLevelsSchema,sessionStartSchema,sessionCloseSchema,sessionUpdateSchema,templateSchema,answersSchema,sessionRulesSchema,instrumentSpecSchema,tradeSchema,tradeIdeaSchema,scenarioSchema,reviewSubmissionSchema,reviewModerationSchema} from '../validation/schemas';
 import type {AccountGroup,Bias,AccountRule,AccountStage,AccountType,AppNotification,CountBy,FirmTemplate,InstrumentSpec,Market,NotificationKind,NotificationPreference,NotificationType,TradingSession,SessionSummary,Withdrawal,DrawdownType,Period,SavedInstrument,SavedStrategy,Trade,TradingAccount,Units} from '@/types/trading';
 import type {Json} from '../supabase/types';
@@ -130,7 +130,14 @@ async function loadTrades(db:Db,userId:string,accountIds:string[],range?:{start:
   const {data,error}=await query.order('id').range(offset,offset+999);
   check(error);records.push(...(data||[]).map(tradeDto));if((data?.length||0)<1000)break;
  }
- return records;
+ return withPointValues(db,userId,records);
+}
+/** The user's instrument values (else the catalog) on each trade, so 1 R can be measured from the stop (analytics/risk). */
+async function withPointValues(db:Db,userId:string,trades:Trade[]){
+ if(!trades.length)return trades;
+ const valueOf=await pointValues(db,userId);
+ for(const t of trades)if(t.symbol)t.pointValue=valueOf(t.symbol,t.entryPrice?Number(t.entryPrice):null);
+ return trades;
 }
 const isPeriod=(value:unknown):value is Period=>['all','month','30d','ytd'].includes(String(value));
 const isCountBy=(value:unknown):value is CountBy=>value==='idea'||value==='execution';
@@ -171,7 +178,10 @@ export async function getWorkspace(userId:string,options:WorkspaceOptions={}){
  let trades=lifetime.filter(t=>inPeriod(t,bounds));
  if(selectedStage)trades=tradesByStage(trades,accountStagesList).get(selectedStage.id)!;
  const statsAccounts=selectedStage?[{...scoped[0],initialBalance:selectedStage.startingBalance}]:scoped;
- const analytics=scopedAnalytics(trades,statsAccounts,countBy);analytics.equity=downsampleEquity(analytics.equity);
+ // A period starts from the equity just before it (drawdown is measured from there).
+ const priorNet=!selectedStage&&bounds.from?lifetime.filter(t=>t.pnl!==null&&t.date&&t.date<bounds.from!).reduce((n,t)=>n+Number(t.pnl),0):0;
+ const openingEquity=priorNet?statsAccounts.reduce((n,a)=>n+Number(a.initialBalance),0)+priorNet:undefined;
+ const analytics=scopedAnalytics(trades,statsAccounts,countBy,openingEquity);analytics.equity=downsampleEquity(analytics.equity);
  const breakdown=scoped.map(a=>accountBreakdown(trades,a,lifetime,{stages,withdrawals,today}));
  const overview={summary:summarizeScope(trades,scoped,countBy),breakdown,closest:closestToLimit(breakdown),curve:combinedCurve(trades,scoped,countBy),latestIdeas:latestIdeas(lifetime,scoped),rAudit:auditR(trades,scoped,countBy)};
  return {...base,analytics,overview,recent:[...lifetime].sort(chronological).slice(-6).reverse()};
@@ -667,7 +677,11 @@ async function scopeFor(db:Db,userId:string,params:URLSearchParams){
  * own band, sorted and paginated.
  */
 export async function listTrades(userId:string,params:URLSearchParams){
- const db=await supabaseServer(),{scope,accounts}=await scopeFor(db,userId,params);
+ const db=await supabaseServer(),{scope:fullScope,accounts:scopeAccounts}=await scopeFor(db,userId,params);
+ // Journal "Cuenta" filter: one account inside the current scope.
+ const onlyAccount=params.get('account');
+ const accounts=onlyAccount&&scopeAccounts.some(a=>a.id===onlyAccount)?scopeAccounts.filter(a=>a.id===onlyAccount):scopeAccounts;
+ const scope={...fullScope,accountIds:accounts.map(a=>a.id)};
  const byId=new Map(accounts.map(a=>[a.id,a])),countBy:CountBy=params.get('countBy')==='idea'?'idea':'execution';
  const page=Math.min(100000,Math.max(1,Math.floor(Number(params.get('page'))||1))),exporting=params.get('export')==='1',reporting=params.get('report')==='1';
  const search=(params.get('search')||'').slice(0,200).replace(/[\\%_]/g,'\\$&').replace(/"/g,'\\"');
@@ -685,6 +699,7 @@ export async function listTrades(userId:string,params:URLSearchParams){
   check(error);rows.push(...(data||[]).map(tradeDto));if((data?.length||0)<1000)break;
   if(rows.length>50000)throw new HttpError(422,'Filter your export to 50,000 operations or fewer.');
  }
+ await withPointValues(db,userId,rows);
  const groups=new Map<string,Trade[]>();
  const keep=(t:Trade)=>{if(!riskFilter)return true;if(t.pnl===null)return false;const source=rSource(t,byId.get(t.accountId)!);return riskFilter==='missing'?source==='none':riskFilter==='estimated'?source==='default':source!=='trade';};
  for(const t of rows.filter(keep)){const key=countBy==='idea'?t.ideaId:t.id;const list=groups.get(key)||[];list.push(t);groups.set(key,list);}
@@ -693,7 +708,19 @@ export async function listTrades(userId:string,params:URLSearchParams){
   const closed=executions.filter(t=>t.pnl!==null);
   const result=closed.length?(countBy==='idea'&&executions.length>1?ideaOutcome(executions,byId):classify(closed[0].pnl,byId.get(closed[0].accountId)!.breakEvenBand)):'open';
   return {executions,closed,result,pnl:closed.length?closed.reduce((total,t)=>total+Number(t.pnl),0):null,first:[...executions].sort(chronological)[0]};
- }).filter(unit=>!outcome||outcome==='all'||unit.result===outcome);
+ });
+ // Options for the instrument and setup filters: everything in scope, before filtering.
+ const options={symbols:[...new Set(units.map(u=>u.first.symbol).filter(Boolean))].sort(),setups:[...new Set(units.map(u=>u.first.strategy.trim()).filter(Boolean))].sort((x,y)=>x.localeCompare(y))};
+ const symbolFilter=params.get('symbol'),sideFilter=params.get('side'),setupFilter=params.get('setup');
+ const shown=units.filter(unit=>(!outcome||outcome==='all'||unit.result===outcome)
+  &&(!symbolFilter||unit.first.symbol===symbolFilter)&&(!sideFilter||unit.first.direction===sideFilter)&&(!setupFilter||unit.first.strategy.trim()===setupFilter));
+ // Summary of everything the filters keep (not just this page). A trade shared by several accounts counts once
+ // when counting by trade; its R is the average of its accounts' R (analytics/r-multiple).
+ const closedUnits=shown.filter(u=>u.result!=='open'),wins=closedUnits.filter(u=>u.result==='win').length,losses=closedUnits.filter(u=>u.result==='loss').length;
+ const unitR=(u:typeof shown[number])=>{const rs=u.closed.flatMap(t=>{const r=executionR(t,byId.get(t.accountId)!);return r===null?[]:[r];});return rs.length?rs.reduce((x,y)=>x+y,0)/rs.length:null;};
+ const rs=closedUnits.map(unitR).filter((r):r is number=>r!==null);
+ const summary={closed:closedUnits.length,wins,losses,winRate:wins+losses?wins/(wins+losses):null,net:closedUnits.reduce((n,u)=>n+(u.pnl??0),0),totalR:rs.length?rs.reduce((x,y)=>x+y,0):null};
+ units.length=0;units.push(...shown);
  const single=accounts.length===1,direction=ascending?1:-1;
  units.sort((a,b)=>{
   let order=0;
@@ -706,7 +733,16 @@ export async function listTrades(userId:string,params:URLSearchParams){
  const total=units.length;
  if(reporting&&total>5000)throw new HttpError(422,'The PDF report supports up to 5,000 operations. Export CSV for larger histories.');
  const pageUnits=exporting?units:units.slice((page-1)*20,page*20);
- return {trades:pageUnits.flatMap(u=>u.executions),groups:pageUnits.map(u=>u.executions.map(t=>t.id)),total,page,pageSize:exporting?50000:20,countBy,scope};
+ return {trades:pageUnits.flatMap(u=>u.executions),groups:pageUnits.map(u=>u.executions.map(t=>t.id)),total,page,pageSize:exporting?50000:20,countBy,scope,summary,options};
+}
+/** Import provenance of one of the user's trades: the import that created it (RLS and user_id keep it to the owner). */
+export async function tradeProvenance(userId:string,tradeId:string){
+ if(!/^[0-9a-f-]{36}$/i.test(tradeId))return null;
+ const db=await supabaseServer();
+ const row=await db.from('import_rows').select('job_id').eq('user_id',userId).eq('trade_id',tradeId).limit(1).maybeSingle();check(row.error);
+ if(!row.data)return null;
+ const job=await db.from('import_jobs').select('file_name,imported_at,status').eq('user_id',userId).eq('id',row.data.job_id).maybeSingle();check(job.error);
+ return job.data&&job.data.imported_at?{fileName:String(job.data.file_name),importedAt:String(job.data.imported_at)}:null;
 }
 async function userTimezone(db:Db,userId:string){
  const {data}=await db.from('preferences').select('timezone').eq('user_id',userId).maybeSingle();
@@ -799,13 +835,17 @@ export interface FullTourState {status:'completed'|'skipped';lastStep:number;ver
 /** overviewHidden: "¿Qué incluye TradeData?" hidden (true), shown again from Help (false), or not decided (null: shown while it applies). */
 /** The menu: descriptions on/off (null = not chosen yet: on for the first 14 days), icon rail, folded sections. */
 export interface NavState {descriptions:boolean|null;rail:boolean;closed:string[]}
-export interface GuideState {welcomeSeen:boolean;tours:Record<string,'done'|'skipped'>;tips:boolean;checklistHidden:boolean;full:FullTourState|null;nav:NavState;overviewHidden:boolean|null}
-export const defaultGuide=():GuideState=>({welcomeSeen:false,tours:{},tips:true,checklistHidden:false,full:null,nav:{descriptions:null,rail:false,closed:[]},overviewHidden:null});
+/** Journal filters the user left set (redesign step 4), restored on their next visit. */
+export interface JournalFilters {outcome?:string;symbol?:string;side?:string;setup?:string;from?:string;to?:string;account?:string}
+export interface GuideState {welcomeSeen:boolean;tours:Record<string,'done'|'skipped'>;tips:boolean;checklistHidden:boolean;full:FullTourState|null;nav:NavState;overviewHidden:boolean|null;journalFilters:JournalFilters}
+export const defaultGuide=():GuideState=>({welcomeSeen:false,tours:{},tips:true,checklistHidden:false,full:null,nav:{descriptions:null,rail:false,closed:[]},overviewHidden:null,journalFilters:{}});
 const NAV_SECTIONS=new Set(['trading','tools','community','account']);
+function journalFiltersDto(raw:unknown):JournalFilters{const f=(raw&&typeof raw==='object'?raw:{}) as Record<string,unknown>;const out:JournalFilters={};
+ for(const k of ['outcome','symbol','side','setup','from','to','account'] as const){const v=f[k];if(typeof v==='string'&&v&&v.length<=80)out[k]=v;}return out;}
 function navDto(raw:unknown):NavState{const n=(raw&&typeof raw==='object'?raw:{}) as Partial<NavState>;return {descriptions:typeof n.descriptions==='boolean'?n.descriptions:null,rail:n.rail===true,closed:Array.isArray(n.closed)?[...new Set(n.closed.filter(x=>typeof x==='string'&&NAV_SECTIONS.has(x)))]:[]};}
 function guideDto(raw:unknown):GuideState{const g=(raw&&typeof raw==='object'?raw:{}) as Partial<GuideState>;const tours=g.tours&&typeof g.tours==='object'?Object.fromEntries(Object.entries(g.tours).filter(([k,v])=>/^[a-z_-]{1,30}$/.test(k)&&(v==='done'||v==='skipped'))):{};const f=g.full as Partial<FullTourState>|null|undefined;
  const full=f&&(f.status==='completed'||f.status==='skipped')&&Number.isInteger(f.lastStep)&&Number.isInteger(f.version)?{status:f.status,lastStep:Number(f.lastStep),version:Number(f.version)}:null;
- return {welcomeSeen:g.welcomeSeen===true,tours,tips:g.tips!==false,checklistHidden:g.checklistHidden===true,full,nav:navDto(g.nav),overviewHidden:typeof g.overviewHidden==='boolean'?g.overviewHidden:null};}
+ return {welcomeSeen:g.welcomeSeen===true,tours,tips:g.tips!==false,checklistHidden:g.checklistHidden===true,full,nav:navDto(g.nav),overviewHidden:typeof g.overviewHidden==='boolean'?g.overviewHidden:null,journalFilters:journalFiltersDto(g.journalFilters)};}
 /** Facts for the "Getting started" checklist. */
 async function guideProgress(db:Db,userId:string){
  const [templates,closed,trades]=await Promise.all([
