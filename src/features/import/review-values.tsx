@@ -1,4 +1,5 @@
 'use client';
+import {formatLocale,money as formatMoney,number as formatNumber,percent,signedMoney} from '@/lib/format';
 import {useState} from 'react';
 import {AlertTriangle,Check,ChevronDown,Download,RotateCcw,Sparkles} from 'lucide-react';
 import {Button} from '@/components/ui';
@@ -13,19 +14,16 @@ export type ProblemRow={row:number;line:number;status:string;state:string;issues
 export type AutoRow={row:number;line:number;status:string;auto:AutoFix[]};
 export type Symbol={raw:string;rows:number;instrumentId:string|null;symbol:string|null};
 type Fix=Record<string,string|boolean>;
-const SYMBOLS:Record<string,string>={USD:'$',EUR:'€',GBP:'£',MXN:'$'};
 
 /**
- * Numbers in the app's language, kept apart from how the file is read: Spanish "2634,10", English
- * "2,634.10". Prices keep the decimals the file wrote; money always shows two.
+ * Numbers for the review screen, through the shared formatters (lib/format: es-MX / en-US).
+ * Prices keep the decimals the file wrote; money always shows two. Display only: values are unchanged.
  */
 function useNumbers(currency:string){
- const {language}=useLanguage(),locale=language==='es'?'es-ES':'en-US';
+ const {language}=useLanguage(),locale=formatLocale(language==='es'?'es':'en');
  const decimals=(original?:string)=>{const m=/[.,](\d{1,8})\D*$/.exec(original??'');return m?m[1].length:0;};
- const number=(n:number|null|undefined,original?:string)=>{if(n===null||n===undefined)return '—';const d=original!==undefined?decimals(original):Math.min(8,(String(n).split('.')[1]??'').length);
-  return n.toLocaleString(locale,{minimumFractionDigits:d,maximumFractionDigits:Math.max(d,0)});};
- const money=(n:number|null|undefined,signed=true)=>{if(n===null||n===undefined||!Number.isFinite(n))return '—';
-  const sign=n<0?'−':signed&&n>0?'+':'';return `${sign}${SYMBOLS[currency]??''}${Math.abs(n).toLocaleString(locale,{minimumFractionDigits:2,maximumFractionDigits:2})}${SYMBOLS[currency]?'':` ${currency}`}`;};
+ const number=(n:number|null|undefined,original?:string)=>{if(n===null||n===undefined)return '—';const d=original!==undefined?decimals(original):Math.min(8,(String(n).split('.')[1]??'').length);return formatNumber(n,d,d);};
+ const money=(n:number|null|undefined,signed=true)=>n===null||n===undefined||!Number.isFinite(n)?'—':signed?signedMoney(n,currency):formatMoney(n,currency);
  return {number,money,locale};
 }
 
@@ -44,7 +42,7 @@ export function ReviewValues(p:{
  const fmtLabel=(fmt:NumberFormat|null,source:string|null)=>source==='excel'?t('jimport.card.excel'):fmt?t(`jimport.card.${fmt}` as MessageKey):t('jimport.card.needsChoice');
  const unknownSymbols=p.symbols.filter(s=>!s.instrumentId),renamed=p.symbols.filter(s=>s.instrumentId&&s.symbol&&s.symbol!==s.raw.toUpperCase().replace(/[^A-Z0-9]/g,''));
  const other=f.result.bySource.gross+f.result.bySource.r,checked=f.result.check.match+f.result.check.mismatch;
- const risk=p.defaultRisk?`${(Number(p.defaultRisk)*100).toFixed(2).replace(/\.?0+$/,'')}%`:null;
+ const risk=p.defaultRisk?percent(Number(p.defaultRisk)*100):null;
  const n=(key:string,count:number)=>count===1?t(`${key}1` as MessageKey):fill(t(key as MessageKey),{count});
  const dateSuggestion=f.date.needsChoice&&!f.date.conflict&&f.date.suggested?f.date.suggested:null;
  const left=p.counts.needsFix;
@@ -199,7 +197,7 @@ function ProblemLine({row:r,busy,number,money,onFix,onPickForRow}:{row:ProblemRo
  else if(field==='openTime'){editor=<div className="review-fix-inputs"><input type="date" aria-label={t('jimport.th.date')} value={values.date??''} onChange={e=>set('date',e.target.value)}/><input type="time" aria-label={t('jimport.fix.time')} value={values.time??''} onChange={e=>set('time',e.target.value)}/><Button variant="secondary" disabled={busy||!values.date} onClick={()=>apply()}>{t('jimport.fix.apply')}</Button></div>;}
  else if(main.issue==='missing_instrument'||main.issue==='unknown_instrument'){
   const symbol=String(detail.symbol??'');
-  if(suggested&&symbol)explain=fill(t('jimport.explain.instrumentByPrice'),{symbol,entry:number(Number(detail.entry),Number(detail.entry).toFixed(2))});
+  if(suggested&&symbol)explain=fill(t('jimport.explain.instrumentByPrice'),{symbol,entry:formatNumber(Number(detail.entry),2,2)});
   editor=<div className="review-fix-buttons">{suggested&&symbol&&<Button disabled={busy} onClick={()=>apply({symbol})}>{fill(t('jimport.fix.useInstrument'),{symbol})}</Button>}<Button variant="secondary" disabled={busy} onClick={onPickForRow}>{t('jimport.fix.pickInstrument')}</Button></div>;}
  else if(field==='direction')editor=<select aria-label={t('jimport.th.side')} value="" disabled={busy} onChange={e=>apply({direction:e.target.value})}><option value="" disabled>{t('jimport.th.side')}</option><option value="long">{t('jimport.card.long')}</option><option value="short">{t('jimport.card.short')}</option></select>;
  else if(main.issue==='bad_size'){explain=t('jimport.explain.badSize');

@@ -1,4 +1,5 @@
 'use client';
+import {formatDate} from '@/lib/format';
 
 import {FormEvent, useState} from 'react';
 import {CheckCircle2, MessageSquareQuote, ShieldCheck, Trash2} from 'lucide-react';
@@ -16,7 +17,7 @@ const statusKey:Record<ReviewSubmission['status'],MessageKey>={
 };
 
 function reviewDate(value:string,language:'en'|'es') {
-  return new Intl.DateTimeFormat(language==='es'?'es-MX':'en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}).format(new Date(value));
+  void language;return formatDate(value,{timeZone:'UTC'});
 }
 
 export function Review({initial,viewerId}:{initial:ReviewWorkspace;viewerId:string}) {

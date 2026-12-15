@@ -92,7 +92,7 @@ function Shell({children,user,fullAdmin}:{children:React.ReactNode;user:ShellUse
    <header className="shell-topbar">
     <div className="shell-crumb">
      <button type="button" className="icon-button shell-menu-button" aria-label={t('menu.open')} aria-expanded={drawer} onClick={()=>setDrawer(true)}><Menu size={21}/></button>
-     <nav className="shell-crumb-trail" aria-label="Breadcrumb"><ol>{crumbs.map((c,i)=><li key={`${i}-${c}`} aria-current={i===crumbs.length-1?'page':undefined}>{c}</li>)}</ol></nav>
+     <nav className="shell-crumb-trail" aria-label={t('menu.breadcrumb')}><ol>{crumbs.map((c,i)=><li key={`${i}-${c}`} aria-current={i===crumbs.length-1?'page':undefined}>{c}</li>)}</ol></nav>
      <strong className="shell-page-title">{crumbs[crumbs.length-1]}</strong>
     </div>
     <div className="shell-actions">

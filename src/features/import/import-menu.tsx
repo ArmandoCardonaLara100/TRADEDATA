@@ -1,4 +1,5 @@
 'use client';
+import {formatDate} from '@/lib/format';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {ChevronDown,FileSpreadsheet,History,Landmark,Trash2,Undo2,Upload} from 'lucide-react';
@@ -32,7 +33,7 @@ export function ImportHistory(){
  const {t,language}=useLanguage(),{refresh,notify}=useWorkspace(),[jobs,setJobs]=useState<Job[]|null>(null),[busy,setBusy]=useState(''),[error,setError]=useState('');
  const load=useCallback(async()=>{try{setJobs((await api<{imports:Job[]}>('/api/imports')).imports);}catch(e){setError(message(e));}},[]);
  useEffect(()=>{void load();},[load]);
- const day=(iso:string)=>new Intl.DateTimeFormat(language==='es'?'es-MX':'en-US',{dateStyle:'medium'}).format(new Date(iso));
+ const day=(iso:string)=>formatDate(iso);
  async function undo(job:Job){
   if(!window.confirm(t('jimport.undoConfirm')))return;
   setBusy(job.id);setError('');

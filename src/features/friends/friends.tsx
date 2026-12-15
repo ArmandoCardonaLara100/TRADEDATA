@@ -3,7 +3,7 @@ import {useCallback,useEffect,useMemo,useState,type FormEvent} from 'react';
 import {Bookmark,Check,Copy,Heart,MessageCircle,Trash2,X} from 'lucide-react';
 import {Button,Empty,ErrorMessage,Field,Modal,PageHeading,Panel} from '@/components/ui';
 import {api,message} from '@/lib/client';
-import {money,number,percent} from '@/lib/format';
+import {money,number,percent,formatR} from '@/lib/format';
 import {useLanguage,type MessageKey} from '@/lib/i18n';
 import {localTradeDate} from '@/lib/trade-date';
 import {weekStart} from '@/lib/analytics/economic';
@@ -105,7 +105,7 @@ function Feed({t,onError}:{t:Translate;onError:(e:string)=>void}){
 function PostCard({post,t,onReact,onDelete,onDeleteComment}:{post:Post;t:Translate;onReact:(p:Post,a:string,b?:string)=>Promise<void>;onDelete:()=>void;onDeleteComment:(id:string)=>void}){
  const [open,setOpen]=useState(false),[body,setBody]=useState(''),c=post.content;
  const verb=t(post.kind==='premarket'?'friends.sharedPremarket':post.kind==='trade'?'friends.sharedTrade':'friends.sharedRecap');
- const r=(v:unknown)=>v===null||v===undefined?'—':`${Number(v)>0?'+':''}${number(Number(v),2)}R`;
+ const r=(v:unknown)=>v===null||v===undefined?'—':`${formatR(Number(v))}`;
  const tag=post.kind==='trade'?`${c.symbol||''} · ${r(c.r)}`:post.kind==='premarket'?(c.instruments?.[0]?`${c.instruments[0].symbol} · ${t(`session.bias.${c.instruments[0].bias}` as MessageKey)}`:''):`${t('friends.filter.recap')}`;
  return <article className="post panel">
   <header><span className="avatar">{initials(post.author)}</span><div><strong>{post.author.name}</strong> <span className="muted">{verb}</span><small>{timeAgo(post.createdAt,t)}</small></div>{tag&&<span className={`post-tag ${post.kind==='trade'&&Number(c.r)<0?'down':''}`}>{tag}</span>}
@@ -143,13 +143,13 @@ function PermissionsPanel({friend,t,onSaved,onError}:{friend:Overview['friends']
 function FriendProfile({friendId,name,t}:{friendId:string;name:string;t:Translate}){
  const [profile,setProfile]=useState<Profile|null>(null);
  useEffect(()=>{setProfile(null);api<Profile>(`/api/friends/profile/${friendId}`).then(setProfile).catch(()=>setProfile({}));},[friendId]);
- const rows=useMemo(()=>profile?.compare?[[t('friends.winRate'),'winRate',(v:number|null)=>v===null?'—':percent(v*100,0)],[t('friends.expectancy'),'expectancy',(v:number|null)=>v===null?'—':`${v>0?'+':''}${number(v,2)}R`],[t('friends.adherence'),'planAdherence',(v:number|null)=>v===null?'—':percent(v*100,0)]] as const:[],[profile,t]);
+ const rows=useMemo(()=>profile?.compare?[[t('friends.winRate'),'winRate',(v:number|null)=>v===null?'—':percent(v*100,0)],[t('friends.expectancy'),'expectancy',(v:number|null)=>v===null?'—':`${formatR(v)}`],[t('friends.adherence'),'planAdherence',(v:number|null)=>v===null?'—':percent(v*100,0)]] as const:[],[profile,t]);
  if(!profile)return null;
  return <>
   <Panel title={fill(t('friends.compare'),{name})}>{profile.compare?<table className="compare-table"><thead><tr><th/><th>{t('friends.compareMine')}</th><th>{name}</th></tr></thead><tbody>{rows.map(([label,key,fmt])=><tr key={key}><td>{label}</td><td>{fmt(profile.compare.mine[key])}</td><td>{fmt(profile.compare.theirs[key])}</td></tr>)}</tbody></table>
    :<p className="panel-body muted">{fill(t('friends.compareLocked'),{name})}</p>}</Panel>
-  {profile.journal?.length>0&&<Panel title={fill(t('friends.theirJournal'),{name})}><ul className="session-trade-list">{profile.journal.slice(0,8).map((s:Record<string,unknown>,i:number)=><li key={i}><div><strong>{String(s.symbol)} · {String(s.date??'')}{s.strategy?` · ${String(s.strategy)}`:''}</strong></div><div className="idea-result"><strong className={Number(s.r)>=0?'positive':'negative'}>{s.r===null?'—':`${Number(s.r)>0?'+':''}${number(Number(s.r),2)}R`}</strong>{'usd' in s&&<small>{money(Number(s.usd))}</small>}</div></li>)}</ul></Panel>}
+  {profile.journal?.length>0&&<Panel title={fill(t('friends.theirJournal'),{name})}><ul className="session-trade-list">{profile.journal.slice(0,8).map((s:Record<string,unknown>,i:number)=><li key={i}><div><strong>{String(s.symbol)} · {String(s.date??'')}{s.strategy?` · ${String(s.strategy)}`:''}</strong></div><div className="idea-result"><strong className={Number(s.r)>=0?'positive':'negative'}>{s.r===null?'—':`${formatR(Number(s.r))}`}</strong>{'usd' in s&&<small>{money(Number(s.usd))}</small>}</div></li>)}</ul></Panel>}
   {profile.accounts?.length>0&&<Panel title={fill(t('friends.theirAccounts'),{name})}><ul className="session-trade-list">{profile.accounts.map((a:Record<string,unknown>,i:number)=><li key={i}><div><strong>{String(a.name)}</strong><small>{String(a.stage??a.type??'')}</small></div>{a.size!==null&&<span className="muted">{money(Number(a.size))}</span>}</li>)}</ul></Panel>}
-  {profile.calendar?.length>0&&<Panel title={fill(t('friends.theirCalendar'),{name})}><div className="mini-calendar">{profile.calendar.map((d:Record<string,unknown>)=><span key={String(d.date)} className={Number(d.netR??d.usd)>=0?'up':'down'} title={String(d.date)}>{String(d.date).slice(8)}<small>{d.netR===null?'—':`${number(Number(d.netR),1)}R`}</small></span>)}</div></Panel>}
+  {profile.calendar?.length>0&&<Panel title={fill(t('friends.theirCalendar'),{name})}><div className="mini-calendar">{profile.calendar.map((d:Record<string,unknown>)=><span key={String(d.date)} className={Number(d.netR??d.usd)>=0?'up':'down'} title={String(d.date)}>{String(d.date).slice(8)}<small>{d.netR===null?'—':`${formatR(Number(d.netR))}`}</small></span>)}</div></Panel>}
  </>;
 }

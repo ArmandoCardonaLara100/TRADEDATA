@@ -6,7 +6,7 @@ import {Button,Empty,ErrorMessage,Field,Metric,Modal,Panel} from '@/components/u
 import {EquityChart,PnlChart,SimulationChart,SymbolChart} from '@/components/charts';
 import {InstrumentLabel} from '@/components/instrument-icon';
 import {api,message} from '@/lib/client';
-import {money,number,percent,signedMoney} from '@/lib/format';
+import {money,number,percent,signedMoney,formatR,formatDate} from '@/lib/format';
 import {useLanguage,type MessageKey} from '@/lib/i18n';
 import {aggregateCalendarDays} from '@/lib/analytics/calendar';
 import {classify} from '@/lib/analytics/journal';
@@ -55,7 +55,7 @@ export function FriendProfilePage({friendId}:{friendId:string}){
   <div className="friend-tabs" role="tablist" aria-label={fill(t('friendView.viewing'),{name})}>
    {FRIEND_MODULES.map(m=><button key={m} type="button" role="tab" aria-selected={module===m} className={`${module===m?'selected':''} ${entry.theirs[m]?'':'locked'}`} onClick={()=>setModule(m)}>{!entry.theirs[m]&&<Lock size={12}/>}{t(moduleLabel(m))}</button>)}
   </div>
-  {entry.pendingRequest&&<div className="pending-request"><span>{fill(t('friendView.pending'),{date:new Date(entry.pendingRequest.createdAt).toLocaleDateString()})} · {entry.pendingRequest.modules.map(m=>t(moduleLabel(m as FriendModule))).join(', ')}</span><Button variant="ghost" onClick={()=>void cancel()}>{t('friendView.cancelRequest')}</Button></div>}
+  {entry.pendingRequest&&<div className="pending-request"><span>{fill(t('friendView.pending'),{date:formatDate(entry.pendingRequest.createdAt)})} · {entry.pendingRequest.modules.map(m=>t(moduleLabel(m as FriendModule))).join(', ')}</span><Button variant="ghost" onClick={()=>void cancel()}>{t('friendView.cancelRequest')}</Button></div>}
   {allowed?<ModuleView key={module} friendId={friendId} module={module} name={name}/>:
    <Panel><Empty icon={<Lock size={24}/>} title={fill(t('friendView.locked'),{name})} description={fill(t('friendView.lockedText'),{name})} action={!entry.pendingRequest?<Button onClick={()=>setRequesting(true)}>{t('friendView.request')}</Button>:undefined}/></Panel>}
   {requesting&&<RequestAccess friendId={friendId} name={name} locked={locked} initial={module} onClose={()=>setRequesting(false)} onSent={()=>{setRequesting(false);notify(t('friendView.sent'));void load();}}/>}
@@ -99,15 +99,15 @@ function FriendOverview({data}:{data:Dataset}){
  const currency=currencyOf(data),byId=new Map(data.accounts.map(a=>[a.id,a]));
  return <>
   <div className="metric-grid">
-   <Metric label={t('statistics.netResult')} value={signedMoney(summary.net.usd,currency)} tone={summary.net.usd>=0?'positive':'negative'} detail={summary.net.r===null?undefined:`${summary.net.r>0?'+':''}${number(summary.net.r)}R`}/>
+   <Metric label={t('statistics.netResult')} value={signedMoney(summary.net.usd,currency)} tone={summary.net.usd>=0?'positive':'negative'} detail={summary.net.r===null?undefined:`${formatR(summary.net.r)}`}/>
    <Metric label={t('statistics.winRate')} value={summary.winRate===null?'—':percent(summary.winRate*100,1)} detail={`${summary.wins}W · ${summary.losses}L`}/>
    <Metric label={t('statistics.profitFactor')} value={summary.profitFactor===null?'—':number(summary.profitFactor)}/>
-   <Metric label={t('statistics.expectancy')} value={summary.expectancy.r===null?'—':`${number(summary.expectancy.r)}R`} detail={`${summary.units} ${t('friendView.trades').toLowerCase()}`}/>
+   <Metric label={t('statistics.expectancy')} value={summary.expectancy.r===null?'—':`${formatR(summary.expectancy.r)}`} detail={`${summary.units} ${t('friendView.trades').toLowerCase()}`}/>
   </div>
   {analytics&&<Panel title={t('friendView.curve')}><EquityChart data={analytics.equity} currency={currency} growth={currency==='PCT'}/></Panel>}
   <Panel className="section-gap" title={t('friendView.latest')}><ul className="idea-list">{latest.map(idea=><li key={idea.ideaId}>
    <div><strong className="inline-instrument"><InstrumentLabel symbol={idea.symbol} size={18}/></strong><small>{[idea.date,idea.strategy].filter(Boolean).join(' · ')} {idea.accountIds.map(id=><AccountDot key={id} color={byId.get(id)?.color||''}/>)}</small></div>
-   <div className="idea-result"><strong className={(idea.r??idea.usd??0)>=0?'positive':'negative'}>{idea.r===null?'—':`${idea.r>0?'+':''}${number(idea.r)}R`}</strong><small>{idea.usd===null?'—':signedMoney(idea.usd,currency)}</small></div>
+   <div className="idea-result"><strong className={(idea.r??idea.usd??0)>=0?'positive':'negative'}>{idea.r===null?'—':`${formatR(idea.r)}`}</strong><small>{idea.usd===null?'—':signedMoney(idea.usd,currency)}</small></div>
   </li>)}</ul></Panel>
  </>;
 }
@@ -120,7 +120,7 @@ function FriendJournal({data,friendId}:{data:Dataset;friendId:string}){
  if(!groups.length)return <Panel><Empty title={t('friendView.noData')} description=""/></Panel>;
  return <Panel>
   <TradeTable trades={ordered.filter(tr=>ids.has(tr.id))} groups={data.accounts.length>1?pageGroups:undefined} accounts={data.accounts} band={data.accounts[0]?.breakEvenBand} currency={currencyOf(data)} onSelect={setSelected}/>
-  <div className="table-footer"><span>{fill(t('ideas.ideaCount'),{count:groups.length})}</span><div className="pagination"><button className="icon-button" aria-label={t('journal.previousPage')} disabled={page===1} onClick={()=>setPage(page-1)}><ChevronLeft size={17}/></button><span>{t('journal.page').replace('{page}',String(page)).replace('{pages}',String(pages))}</span><button className="icon-button" aria-label={t('journal.nextPage')} disabled={page>=pages} onClick={()=>setPage(page+1)}><ChevronRight size={17}/></button></div></div>
+  <div className="table-footer"><span>{fill(t('ideas.ideaCount'),{count:groups.length})}</span><div className="pagination"><button className="icon-button" aria-label={t('journal.previousPage')} disabled={page===1} onClick={()=>setPage(page-1)}><ChevronLeft size={17}/></button><span>{fill(t('journal.page'),{page:String(page),pages:String(pages)})}</span><button className="icon-button" aria-label={t('journal.nextPage')} disabled={page>=pages} onClick={()=>setPage(page+1)}><ChevronRight size={17}/></button></div></div>
   {selected&&<FriendTradeDetails trade={selected} data={data} friendId={friendId} onClose={()=>setSelected(null)}/>}
  </Panel>;
 }
@@ -133,11 +133,11 @@ function FriendTradeDetails({trade,data,friendId,onClose}:{trade:Trade;data:Data
  const executions=data.trades.filter(e=>e.ideaId===trade.ideaId),outcome=classify(trade.pnl,account.breakEvenBand);
  const links=[trade.evidenceUrl,...(trade.additionalEvidenceUrls||[])],paths=Array.from({length:EVIDENCE_SLOTS},(_,i)=>evidencePathForSlot(trade,i+1));
  const prices:[MessageKey,string|null|undefined][]=[['trade.entryPrice',trade.entryPrice],['trade.exitPrice',trade.exitPrice],['trade.stopLoss',trade.stopPrice],['trade.takeProfit',trade.targetPrice]];
- return <Modal open onOpenChange={v=>{if(!v)onClose();}} title={`${t('journal.operation')} #${trade.sequence}`} description={`${trade.date||t('journal.noDate')}${trade.tradeTime?` · ${trade.tradeTime.slice(0,5)}`:''} · ${t('friendView.readOnly')}`} wide>
+ return <Modal open onOpenChange={v=>{if(!v)onClose();}} title={`${t('journal.operation')} #${trade.sequence}`} description={`${trade.date?formatDate(trade.date):t('journal.noDate')}${trade.tradeTime?` · ${trade.tradeTime.slice(0,5)}`:''} · ${t('friendView.readOnly')}`} wide>
   <div className="trade-detail-result"><div className="trade-detail-identity"><InstrumentLabel instrumentId={trade.instrumentId} symbol={trade.symbol} name size={36} fallback={t('journal.unspecified')}/><span className={`outcome-badge ${outcome}`}>{t(outcome==='breakeven'?'journal.breakEven':outcome==='open'?'journal.incomplete':outcome==='win'?'journal.win':'journal.loss')}</span>{trade.direction&&<span className={`direction-chip ${trade.direction}`}>{t(`journal.${trade.direction}`)}</span>}</div></div>
-  <dl className="details-grid">{([[t('journal.strategy'),trade.strategy||'—'],[t('journal.grade'),trade.setupGrade||'—'],[t('journal.mindset'),trade.mindset?t(`journal.mindset.${trade.mindset}` as MessageKey):'—'],[t('journal.session'),trade.session||'—'],[t('journal.plannedR'),trade.rewardRisk?`${number(Number(trade.rewardRisk))}R`:'—'],[t('journal.duration'),trade.duration===null?'—':`${number(trade.duration)} ${t('journal.minutesShort')}`]] as const).map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+  <dl className="details-grid">{([[t('journal.strategy'),trade.strategy||'—'],[t('journal.grade'),trade.setupGrade||'—'],[t('journal.mindset'),trade.mindset?t(`journal.mindset.${trade.mindset}` as MessageKey):'—'],[t('journal.session'),trade.session||'—'],[t('journal.plannedR'),trade.rewardRisk?`${formatR(Number(trade.rewardRisk),{signed:false})}`:'—'],[t('journal.duration'),trade.duration===null?'—':`${number(trade.duration)} ${t('journal.minutesShort')}`]] as const).map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
   {prices.some(([,v])=>v)&&<section className="trade-prices"><h3>{t('trade.prices')}</h3><dl>{prices.map(([k,v])=><div key={k}><dt>{t(k)}</dt><dd className="mono">{v?trimPrice(v):'—'}</dd></div>)}</dl></section>}
-  <section className="idea-executions"><h3>{t('trade.byAccount')}</h3><div className="table-scroll"><table className="execution-table"><thead><tr><th>{t('trade.accountColumn')}</th><th className="numeric">{t('trade.netColumn')}</th><th className="numeric">{t('trade.rColumn')}</th></tr></thead><tbody>{executions.map(e=>{const owner=byId.get(e.accountId)!,r=executionR(e,owner);return <tr key={e.id}><td><span className="table-account"><AccountDot color={owner.color}/>{owner.name}</span></td><td className={`numeric table-pnl ${e.pnl===null?'muted':Number(e.pnl)>=0?'positive':'negative'}`}>{e.pnl===null?'—':signedMoney(Number(e.pnl),owner.currency)}</td><td className="numeric">{r===null?'—':`${r>0?'+':''}${number(r)}R`}</td></tr>;})}</tbody></table></div></section>
+  <section className="idea-executions"><h3>{t('trade.byAccount')}</h3><div className="table-scroll"><table className="execution-table"><thead><tr><th>{t('trade.accountColumn')}</th><th className="numeric">{t('trade.netColumn')}</th><th className="numeric">{t('trade.rColumn')}</th></tr></thead><tbody>{executions.map(e=>{const owner=byId.get(e.accountId)!,r=executionR(e,owner);return <tr key={e.id}><td><span className="table-account"><AccountDot color={owner.color}/>{owner.name}</span></td><td className={`numeric table-pnl ${e.pnl===null?'muted':Number(e.pnl)>=0?'positive':'negative'}`}>{e.pnl===null?'—':signedMoney(Number(e.pnl),owner.currency)}</td><td className="numeric">{r===null?'—':`${formatR(r)}`}</td></tr>;})}</tbody></table></div></section>
   {trade.notes&&<div className="detail-notes"><h3>{t('journal.analysis')}</h3><p>{trade.notes}</p></div>}
   {trade.feelings&&<div className="detail-notes"><h3>{t('journal.mindsetNote')}</h3><p>{trade.feelings}</p></div>}
   {(paths.some(Boolean)||links.some(Boolean))&&<section className="trade-evidence"><h3>{t('journal.evidenceTitle')}</h3><div className="trade-evidence-grid">{paths.map((path,i)=>(path||links[i])&&<div className="trade-evidence-slot" key={i}><strong>{t(evidenceKeys[i])}</strong>{path&&<EvidenceImage src={`/api/friends/${friendId}/evidence?trade=${trade.id}&slot=${i+1}`} alt={t(evidenceKeys[i])} openLabel={`${t('journal.openPreview')}: ${t(evidenceKeys[i])}`} closeLabel={t('journal.closePreview')}/>} {links[i]&&<a href={links[i]} target="_blank" rel="noopener noreferrer" className="text-link">{t('journal.openEvidence')}<ExternalLink size={15}/></a>}</div>)}</div></section>}
@@ -148,11 +148,11 @@ function FriendStatistics({data}:{data:Dataset}){
  const {t}=useLanguage(),a=useMemo(()=>scopedAnalytics(data.trades,data.accounts,'idea'),[data]),currency=currencyOf(data),cash=(v:number|null)=>money(v,currency);
  const rows=(list:[string,string][])=><dl className="stat-list">{list.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
  return <>
-  <div className="metric-grid"><Metric label={t('statistics.netResult')} value={signedMoney(a.netProfit,currency)} tone={a.netProfit>=0?'positive':'negative'}/><Metric label={t('statistics.winRate')} value={percent(a.winRate*100)}/><Metric label={t('statistics.profitFactor')} value={number(a.profitFactor)}/><Metric label={t('statistics.averageR')} value={a.averageR===null?'—':`${number(a.averageR)}R`}/></div>
+  <div className="metric-grid"><Metric label={t('statistics.netResult')} value={signedMoney(a.netProfit,currency)} tone={a.netProfit>=0?'positive':'negative'}/><Metric label={t('statistics.winRate')} value={percent(a.winRate*100)}/><Metric label={t('statistics.profitFactor')} value={number(a.profitFactor)}/><Metric label={t('statistics.averageR')} value={a.averageR===null?'—':`${formatR(a.averageR)}`}/></div>
   <div className="stat-grid">
    <Panel title={t('statistics.outcomes')}>{rows([[t('statistics.closedOps'),String(a.total)],[t('statistics.winning'),String(a.wins)],[t('statistics.losing'),String(a.losses)],[t('statistics.breakEvenTrades'),String(a.breakEven)],[t('statistics.winRate'),percent(a.winRate*100)]])}</Panel>
-   <Panel title={t('statistics.returnsRisk')}>{rows([[t('statistics.averageWin'),cash(a.averageWin)],[t('statistics.averageLoss'),cash(a.averageLoss)],[t('statistics.largestPositive'),cash(a.largestWin)],[t('statistics.largestNegative'),cash(a.largestLoss)],[t('statistics.totalR'),`${number(a.totalR)}R`]])}</Panel>
-   <Panel title={t('statistics.consistency')}>{rows([[t('statistics.longestWin'),String(a.maxWinStreak)],[t('statistics.longestLoss'),String(a.maxLossStreak)],[t('statistics.averagePlannedR'),`${number(a.averagePlannedR)}R`],[t('statistics.maximumDrawdown'),percent(a.maxDrawdown)]])}</Panel>
+   <Panel title={t('statistics.returnsRisk')}>{rows([[t('statistics.averageWin'),cash(a.averageWin)],[t('statistics.averageLoss'),cash(a.averageLoss)],[t('statistics.largestPositive'),cash(a.largestWin)],[t('statistics.largestNegative'),cash(a.largestLoss)],[t('statistics.totalR'),`${formatR(a.totalR)}`]])}</Panel>
+   <Panel title={t('statistics.consistency')}>{rows([[t('statistics.longestWin'),String(a.maxWinStreak)],[t('statistics.longestLoss'),String(a.maxLossStreak)],[t('statistics.averagePlannedR'),`${formatR(a.averagePlannedR,{signed:false})}`],[t('statistics.maximumDrawdown'),percent(a.maxDrawdown)]])}</Panel>
   </div>
   <div className="two-column"><Panel title={t('statistics.resultsChart')}><PnlChart data={a.equity} currency={currency}/></Panel><Panel title={t('statistics.symbolChart')}><SymbolChart data={a.bySymbol}/></Panel></div>
  </>;

@@ -21,7 +21,8 @@ for(const [name,module] of [['multi-account',multiAccountMessages],['stages',sta
  for(const language of [multiAccountMessages.en,multiAccountMessages.es])for(const value of Object.values(language))expect(value.trim()).not.toBe('');
  // Placeholders must match so substitutions work in both languages.
  for(const key of en){
-  const holes=(text:string)=>(text.match(/\{\w+\}/g)||[]).sort();
+  // Plain "{name}" and ICU plural arguments ("{count, plural, …}") both count as the placeholder name.
+  const holes=(text:string)=>[...new Set([...text.matchAll(/\{(\w+)(?:\}|,\s*plural)/g)].map(m=>`{${m[1]}}`))].sort();
   expect(holes(multiAccountMessages.es[key]),key).toEqual(holes(multiAccountMessages.en[key]));
  }
 });

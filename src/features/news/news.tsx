@@ -1,4 +1,5 @@
 'use client';
+import {fill} from '@/lib/message-format';
 
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {AlertTriangle,ArrowUpRight,Newspaper,RefreshCw,Search} from 'lucide-react';
@@ -63,7 +64,7 @@ export function News(){
   <div className="news-feed-status" aria-live="polite">
    <span className={`news-feed-state ${status}`}><i/>{status==='ok'?t('news.live'):t('news.cached')}</span>
    <span className="news-feed-provider">FINANCIAL MODELING PREP</span>
-   {checkedAt&&<span>{t('news.checked').replace('{time}',new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'short'}).format(new Date(checkedAt)))}</span>}
+   {checkedAt&&<span>{fill(t('news.checked'),{time:new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'short'}).format(new Date(checkedAt))})}</span>}
   </div>
   <Panel className="news-control-panel"><div className="news-category-tabs" role="tablist" aria-label={t('news.categories')}>{categories.filter(value=>available.includes(value)).map(value=><button key={value} type="button" role="tab" aria-selected={category===value} className={category===value?'active':''} onClick={()=>selectCategory(value)}>{t(`news.category.${value}` as MessageKey)}</button>)}</div><label className="news-search"><span className="sr-only">{t('news.search')}</span><Search size={16}/><input type="search" value={search} onChange={event=>setSearch(event.target.value)} placeholder={t('news.searchPlaceholder')} maxLength={100}/></label></Panel>
   {status==='stale'&&!loading&&<div className="news-stale" role="status"><AlertTriangle size={17}/><div><strong>{t('news.stale')}</strong><span>{t('news.staleText')}</span></div></div>}
@@ -81,7 +82,7 @@ export function News(){
     <div className="news-row-story"><span>{article.source}</span><h3><a href={article.articleUrl} target="_blank" rel="noopener noreferrer" onClick={()=>openArticle(article)}>{article.title}<ArrowUpRight size={13}/><span className="sr-only"> · {t('news.readArticle')}</span></a></h3>{article.description&&<p>{article.description}</p>}</div>
    </article>)}</div></section>)}</div>}
   </section>:<Panel className="news-state-panel"><Empty icon={<Search size={28}/>} title={t('news.empty')} description={t('news.emptyText')}/></Panel>}
-  {!loading&&articles.length>0&&<div className="news-footer-actions">{hasMore&&<Button variant="secondary" loading={loadingMore} onClick={()=>void loadMore()}>{t('news.loadMore')}</Button>}<div className="news-source"><a href="https://financialmodelingprep.com/" target="_blank" rel="noopener noreferrer">{t('news.source')}</a>{checkedAt&&<span>{t('news.checked').replace('{time}',new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'short'}).format(new Date(checkedAt)))}</span>}</div></div>}
+  {!loading&&articles.length>0&&<div className="news-footer-actions">{hasMore&&<Button variant="secondary" loading={loadingMore} onClick={()=>void loadMore()}>{t('news.loadMore')}</Button>}<div className="news-source"><a href="https://financialmodelingprep.com/" target="_blank" rel="noopener noreferrer">{t('news.source')}</a>{checkedAt&&<span>{fill(t('news.checked'),{time:new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'short'}).format(new Date(checkedAt))})}</span>}</div></div>}
  </>;
 }
 

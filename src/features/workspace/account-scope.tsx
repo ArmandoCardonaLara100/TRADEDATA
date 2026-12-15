@@ -3,7 +3,7 @@ import {useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
 import {Check,ChevronDown,Info,Landmark,Pencil,Plus,Search,Trash2} from 'lucide-react';
 import {Button,ErrorMessage,Field,Modal} from '@/components/ui';
 import {api,message} from '@/lib/client';
-import {money} from '@/lib/format';
+import {money,formatR,signedPercent} from '@/lib/format';
 import {useLanguage,type MessageKey} from '@/lib/i18n';
 import {accountsScopeKey} from '@/lib/scope';
 import type {AccountGroup,CountBy,Period,TradingAccount,Units} from '@/types/trading';
@@ -12,7 +12,8 @@ import {accountTypeKey} from './account-rules-summary';
 
 export const OPEN_SCOPE_EVENT='tradedata:open-scope-picker';
 type Translate=(key:MessageKey)=>string;
-const fill=(text:string,values:Record<string,string|number>)=>Object.entries(values).reduce((out,[k,v])=>out.replaceAll(`{${k}}`,String(v)),text);
+// Messages with values and ICU plurals (lib/message-format).
+import {fill} from '@/lib/message-format';
 
 export function stageLabel(account:Pick<TradingAccount,'accountType'|'currentPhase'|'activeStage'>,t:Translate){
  const stage=account.activeStage?.stage;
@@ -173,8 +174,8 @@ export function useUnitFormat(){
    if(!v)return '—';
    const n=units==='usd'?v.usd:units==='pct'?v.pct:v.r;if(n===null||n===undefined)return '—';
    if(units==='usd')return `${sign(n)}${money(n,currency)}`;
-   if(units==='pct')return `${sign(n)}${n.toFixed(digits)}%`;
-   return `${sign(n)}${n.toFixed(digits===2&&Math.abs(n)>=10?1:digits)}R`;
+   if(units==='pct')return signedPercent(n);
+   return formatR(n);
   },
  }),[units,currency]);
 }

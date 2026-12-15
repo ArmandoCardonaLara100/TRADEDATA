@@ -2,13 +2,13 @@
 import Link from 'next/link';
 import {Check,TriangleAlert} from 'lucide-react';
 import {Modal} from '@/components/ui';
-import {money} from '@/lib/format';
+import {money,formatR} from '@/lib/format';
 import {useLanguage} from '@/lib/i18n';
 import type {RAudit} from '@/lib/analytics/r-multiple';
 import type {CountBy,TradingAccount} from '@/types/trading';
 import {AccountDot,fill} from '@/features/workspace/account-scope';
 
-const r=(v:number|null)=>v===null?'—':`${v>0?'+':''}${v.toFixed(2)}R`;
+const r=(v:number|null)=>v===null?'—':`${formatR(v)}`;
 /** How the combined R is calculated, with each account and the data checks behind it. */
 export function RExplain({audit,accounts,currency,countBy,onClose}:{audit:RAudit;accounts:TradingAccount[];currency:string;countBy:CountBy;onClose:()=>void}){
  const {t}=useLanguage(),byId=new Map(accounts.map(a=>[a.id,a]));

@@ -56,7 +56,7 @@ export function SessionHistory(){
      <div className="session-card-result"><span>{s.ideas?fill(t('sessions.trades'),{count:s.ideas}):t('sessions.noTrades')}</span>{s.netUsd!==null&&<strong className={s.netUsd>=0?'positive':'negative'}>{signedMoney(s.netUsd,'USD')}</strong>}</div>
     </button>
    </li>)}</ul>}
-   {data&&data.total>0&&<div className="table-footer"><span>{fill(t('sessions.count'),{count:data.total})}</span><div className="pagination"><button className="icon-button" aria-label={t('journal.previousPage')} disabled={page===1||busy} onClick={()=>setPage(page-1)}><ChevronLeft size={17}/></button><span>{t('journal.page').replace('{page}',String(page)).replace('{pages}',String(pages))}</span><button className="icon-button" aria-label={t('journal.nextPage')} disabled={page>=pages||busy} onClick={()=>setPage(page+1)}><ChevronRight size={17}/></button></div></div>}
+   {data&&data.total>0&&<div className="table-footer"><span>{fill(t('sessions.count'),{count:data.total})}</span><div className="pagination"><button className="icon-button" aria-label={t('journal.previousPage')} disabled={page===1||busy} onClick={()=>setPage(page-1)}><ChevronLeft size={17}/></button><span>{fill(t('journal.page'),{page:String(page),pages:String(pages)})}</span><button className="icon-button" aria-label={t('journal.nextPage')} disabled={page>=pages||busy} onClick={()=>setPage(page+1)}><ChevronRight size={17}/></button></div></div>}
   </Panel>
   {openId&&<SessionDetail id={openId} onClose={()=>setOpenId(null)} onChanged={()=>void load()}/>}
  </>;

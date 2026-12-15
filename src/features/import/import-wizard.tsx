@@ -1,4 +1,5 @@
 'use client';
+import {formatR,formatDate,formatLocale,number,percent,signedMoney,formatDateRange} from '@/lib/format';
 import {useEffect,useMemo,useRef,useState,type ClipboardEvent,type DragEvent} from 'react';
 import Link from 'next/link';
 import {Check,ChevronDown,CircleCheck,Download,FileSpreadsheet,Upload} from 'lucide-react';
@@ -165,27 +166,19 @@ export function ImportWizard(){
  }
  const selectedAccount=analysis?.accounts.find(a=>a.id===accountId);
  // Amounts in the app's language (Spanish 1050,00 · English 1,050.00), like the review screen.
- const locale=language==='es'?'es-ES':'en-US';
  const target=analysis?<TargetAccount accounts={analysis.accounts} accountId={accountId} source={analysis.job.source as SourceKey} sourceName={sourceName(analysis.job.source as SourceKey)} busy={busy!==''}
   onChange={id=>changeTarget(id)} onCreated={a=>{setAnalysis(x=>x?{...x,accounts:[...x.accounts.filter(y=>y.id!==a.id),a]}:x);changeTarget(a.id,true);void refresh();notify(t('jimport.account.created'));}}/>:null;
  // R from a real stop vs R estimated with the account's default risk (never shown as if it were planned).
- const defaultRisk=selectedAccount?.defaultRiskPercent?`${(Number(selectedAccount.defaultRiskPercent)*100).toLocaleString(locale,{maximumFractionDigits:2})}%`:null;
- const rLabel=(x:Summary)=>{if(x.netR===null)return t('jimport.kpi.noR');const r=`${x.netR>0?'+':''}${x.netR.toLocaleString(locale,{minimumFractionDigits:1,maximumFractionDigits:1})}R`;
+ const defaultRisk=selectedAccount?.defaultRiskPercent?percent(Number(selectedAccount.defaultRiskPercent)*100):null;
+ const rLabel=(x:Summary)=>{if(x.netR===null)return t('jimport.kpi.noR');const r=`${formatR(x.netR)}`;
   const estimated=Math.min(x.estimated,x.ready),fromStop=x.ready-estimated;
   if(estimated===0)return fill(t('jimport.kpi.rStop'),{r});
   if(fromStop===0)return fill(t('jimport.kpi.rEstimated'),{r,risk:defaultRisk??'—'});
   return fill(t('jimport.kpi.rMixed'),{r,stop:fromStop,estimated,risk:defaultRisk??'—'});};
  // Step 4: "4 operaciones a 1.1 · 3–28 nov 2026" (the trades that will really be imported, approved duplicates included).
- const range=(from:string|null,to:string|null)=>{if(!from||!to)return '';
-  const es=language==='es',p=(x:string)=>{const d=new Date(`${x}T12:00:00Z`);return {day:d.getUTCDate(),year:d.getUTCFullYear(),
-   month:new Intl.DateTimeFormat(es?'es-MX':'en-US',{month:'short',timeZone:'UTC'}).format(d).replace('.','')};};
-  const a=p(from),b=p(to),dash='–';
-  if(from===to)return es?`${a.day} ${a.month} ${a.year}`:`${a.month} ${a.day}, ${a.year}`;
-  if(a.year===b.year&&a.month===b.month)return es?`${a.day}${dash}${b.day} ${a.month} ${a.year}`:`${a.month} ${a.day}${dash}${b.day}, ${a.year}`;
-  if(a.year===b.year)return es?`${a.day} ${a.month} ${dash} ${b.day} ${b.month} ${a.year}`:`${a.month} ${a.day} ${dash} ${b.month} ${b.day}, ${a.year}`;
-  return es?`${a.day} ${a.month} ${a.year} ${dash} ${b.day} ${b.month} ${b.year}`:`${a.month} ${a.day}, ${a.year} ${dash} ${b.month} ${b.day}, ${b.year}`;};
- const localMoney=(n:number,currency:string)=>`${n<0?'−':n>0?'+':''}${({USD:'$',EUR:'€',GBP:'£',MXN:'$'} as Record<string,string>)[currency]??''}${Math.abs(n).toLocaleString(locale,{minimumFractionDigits:2,maximumFractionDigits:2})}`;
- const fmtDate=(d:string|null)=>d?new Intl.DateTimeFormat(language==='es'?'es-MX':'en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}).format(new Date(`${d}T12:00:00Z`)):'—';
+ const range=(from:string|null,to:string|null)=>from&&to?formatDateRange(from,to):'';
+ const localMoney=(n:number,currency:string)=>signedMoney(n,currency);
+ const fmtDate=(d:string|null)=>formatDate(d);
  const stepper=<ol className="import-steps">{([1,2,3,4] as const).map(n=><li key={n} className={step===n?'current':step>n?'done':''}><span>{step>n?<Check size={12}/>:n}</span>{t(`jimport.step${n}` as MessageKey)}</li>)}</ol>;
 
  return <div className="import-page">
@@ -221,7 +214,7 @@ export function ImportWizard(){
      {!['csv','excel','other'].includes(source)&&<p className="muted small import-novisual">{t('jimport.noVisual')}</p>}
      <label className={`import-drop ${file?'has-file':''}`} onDragOver={e=>e.preventDefault()} onDrop={onDrop}>
       <input type="file" accept={src.accept} onChange={e=>{choose(e.target.files?.[0]);e.target.value='';}}/>
-      <Upload size={22}/>{file?<><strong>{file.name}</strong><small>{(file.size/1024).toFixed(0)} KB</small></>:<><strong>{t('jimport.drop')} <span className="text-link">{t('jimport.browse')}</span></strong><small>{fill(t('jimport.accepted'),{types:src.extensions.map(e=>`.${e}`).join(' or ')})}</small><small className="desktop-only">{t('jimport.paste')}</small></>}
+      <Upload size={22}/>{file?<><strong>{file.name}</strong><small>{number(file.size/1024,0)} KB</small></>:<><strong>{t('jimport.drop')} <span className="text-link">{t('jimport.browse')}</span></strong><small>{fill(t('jimport.accepted'),{types:src.extensions.map(e=>`.${e}`).join(' or ')})}</small><small className="desktop-only">{t('jimport.paste')}</small></>}
      </label>
      <Button className="full-width" disabled={!file} loading={busy==='upload'||busy==='parse'} onClick={()=>void start()}>{busy==='upload'?t('jimport.uploading'):busy==='parse'?t('jimport.reading'):t('jimport.continue')}</Button></>
     :<div className="import-soon"><strong>{fill(t('jimport.soonTitle'),{source:sourceName(source)})}</strong><p className="muted">{t('jimport.soonText')}</p><Button variant="secondary" onClick={()=>setSource('csv')}>{t('jimport.anyCsv')}</Button></div>}
@@ -230,7 +223,7 @@ export function ImportWizard(){
 
   {step===2&&analysis&&<div className="import-step2">
    <div className="import-file"><span className={`import-badge b-${analysis.job.source}`}>{sourceByKey(analysis.job.source)?.badge}</span>
-    <div><strong>{analysis.job.fileName}</strong><small>{fill(t('jimport.fileMeta'),{source:sourceName(analysis.job.source as SourceKey),rows:analysis.job.rows.toLocaleString(),columns:analysis.job.columns})}{analysis.pdf&&` · ${fill(t('jimport.pdfMeta'),{pages:analysis.pdf.pages,text:analysis.pdf.textPages})}`}{analysis.metatrader&&` · ${fill(t('jimport.mtMeta'),{kind:analysis.metatrader.kind.toUpperCase(),account:analysis.metatrader.account||'—'})}`}{analysis.notion&&analysis.notion.pagesFound>0&&` · ${fill(t('jimport.notionMeta'),{pages:analysis.notion.pagesWithNotes,images:analysis.notion.images})}`}</small></div>
+    <div><strong>{analysis.job.fileName}</strong><small>{fill(t('jimport.fileMeta'),{source:sourceName(analysis.job.source as SourceKey),rows:number(analysis.job.rows,0),columns:analysis.job.columns})}{analysis.pdf&&` · ${fill(t('jimport.pdfMeta'),{pages:analysis.pdf.pages,text:analysis.pdf.textPages})}`}{analysis.metatrader&&` · ${fill(t('jimport.mtMeta'),{kind:analysis.metatrader.kind.toUpperCase(),account:analysis.metatrader.account||'—'})}`}{analysis.notion&&analysis.notion.pagesFound>0&&` · ${fill(t('jimport.notionMeta'),{pages:analysis.notion.pagesWithNotes,images:analysis.notion.images})}`}</small></div>
 </div>
    {target}
    {analysis.notion&&analysis.job.fileName.toLowerCase().endsWith('.zip')&&analysis.notion.pagesFound===0&&<p className="info-note">{t('jimport.notionNoPages')}</p>}
@@ -278,9 +271,9 @@ export function ImportWizard(){
     <p className="muted">{t('jimport.confirm.undoText')}</p></div>
    {target}
    <div className="import-kpis">
-    <div className="import-kpi"><span>{t('jimport.kpi.ready')}</span><strong>{summary.ready.toLocaleString()}</strong><small>{summary.from?`${fmtDate(summary.from)} – ${fmtDate(summary.to)}`:'—'}</small></div>
-    <div className="import-kpi"><span>{t('jimport.kpi.notes')}</span><strong>{summary.notes.toLocaleString()}</strong><small>{t('jimport.kpi.notesText')}</small></div>
-    <div className="import-kpi"><span>{t('jimport.kpi.shots')}</span><strong>{summary.shots.toLocaleString()}</strong><small>{fill(t('jimport.kpi.shotsText'),{count:summary.shots})}</small></div>
+    <div className="import-kpi"><span>{t('jimport.kpi.ready')}</span><strong>{number(summary.ready,0)}</strong><small>{summary.from?`${fmtDate(summary.from)} – ${fmtDate(summary.to)}`:'—'}</small></div>
+    <div className="import-kpi"><span>{t('jimport.kpi.notes')}</span><strong>{number(summary.notes,0)}</strong><small>{t('jimport.kpi.notesText')}</small></div>
+    <div className="import-kpi"><span>{t('jimport.kpi.shots')}</span><strong>{number(summary.shots,0)}</strong><small>{fill(t('jimport.kpi.shotsText'),{count:summary.shots})}</small></div>
     <div className="import-kpi"><span>{t('jimport.kpi.net')}</span><strong className={summary.netUsd>=0?'positive':'negative'}>{localMoney(summary.netUsd,selectedAccount?.currency||'USD')}</strong><small>{rLabel(summary)}</small></div>
    </div>
    {summary.groupedTrades!==undefined&&<p className="info-note">{fill(t('jimport.grouped'),{fills:summary.groupedFills??0,trades:summary.groupedTrades})}</p>}
@@ -291,7 +284,7 @@ export function ImportWizard(){
 
   {step===5&&result&&<div className="import-done"><CircleCheck size={34}/><h2>{n('jimport.doneTitle',result.imported)}</h2><p className="muted">{t('jimport.doneText')}</p>
    {result.outcome&&<div className="import-outcome"><strong>{t('jimport.outcome.title')}</strong><dl>
-    {([['total',result.outcome.total],['imported',result.outcome.imported],['warnings',result.outcome.warnings],['skipped',result.outcome.skipped],['rejected',result.outcome.rejected],['duplicates',result.outcome.duplicates],['grouped',result.outcome.grouped]] as const).filter(([k,v])=>k==='total'||k==='imported'||v>0).map(([k,v])=><div key={k} className={k==='total'?'total':''}><dt>{t(`jimport.outcome.${k}` as MessageKey)}</dt><dd>{v.toLocaleString()}</dd></div>)}</dl>
+    {([['total',result.outcome.total],['imported',result.outcome.imported],['warnings',result.outcome.warnings],['skipped',result.outcome.skipped],['rejected',result.outcome.rejected],['duplicates',result.outcome.duplicates],['grouped',result.outcome.grouped]] as const).filter(([k,v])=>k==='total'||k==='imported'||v>0).map(([k,v])=><div key={k} className={k==='total'?'total':''}><dt>{t(`jimport.outcome.${k}` as MessageKey)}</dt><dd>{number(v,0)}</dd></div>)}</dl>
     <a className="text-link" href={`/api/imports/${jobId}/report?lang=${language==='es'?'es':'en'}`} download><Download size={14}/> {t('jimport.report')}</a></div>}
    <div className="dialog-actions"><Button variant="secondary" loading={busy==='undo'} onClick={()=>{if(window.confirm(t('jimport.undoConfirm')))void undo();}}>{t('jimport.undo')}</Button><Link className="button primary" href="/journal">{t('jimport.viewJournal')}</Link></div></div>}
 

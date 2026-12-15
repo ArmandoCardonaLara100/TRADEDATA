@@ -3,7 +3,7 @@ import {useEffect,useMemo,useState} from 'react';
 import {InstrumentIcon} from '@/components/instrument-icon';
 import {Empty,ErrorMessage,Panel} from '@/components/ui';
 import {api,message} from '@/lib/client';
-import {money,number,percent} from '@/lib/format';
+import {money,number,percent,formatR} from '@/lib/format';
 import {useLanguage,type MessageKey} from '@/lib/i18n';
 import {localTradeDate} from '@/lib/trade-date';
 import {baseline,bestAndWorst,groupUnits,heatmap,measureValue,type GroupBy,type GroupStats,type InsightUnit,type Measure} from '@/lib/analytics/what-works';
@@ -29,7 +29,7 @@ export function WhatWorks(){
  const kind=t(data?.countBy==='execution'?'works.executions':'works.ideas');
  const label=(key:string)=>by==='rr'?(key==='<1'?'< 1R':key==='>3'?'> 3R':`${key.replace('-',' – ')}R`):by==='hour'?(key==='12+'?'12:00+':key.replace('-',':00 – ')+':00'):by==='weekday'?t(`works.day.${key}` as MessageKey):by==='account'?accounts.find(a=>a.id===key)?.name||key:key;
  const labelNode=(key:string)=>by==='instrument'?<span className="inline-instrument"><InstrumentIcon symbol={key} size={18}/>{key}</span>:label(key);
- const format=(m:Measure,v:number|null)=>v===null?'—':m==='winRate'?percent(v*100,1):m==='profitFactor'?number(v,2):m==='net'?`${v>0?'+':''}${number(v,1)}R`:`${v>0?'+':''}${number(v,2)}R`;
+ const format=(m:Measure,v:number|null)=>v===null?'—':m==='winRate'?percent(v*100,1):m==='profitFactor'?number(v,2):m==='net'?`${formatR(v)}`:`${formatR(v)}`;
  const values=groups.map(g=>measureValue(g,measure)).filter((v):v is number=>v!==null),base=baseline(measure);
  const span=Math.max(...values.map(v=>Math.abs(v-base)),measure==='winRate'?0.1:0.1);
  const saveSample=(value:number)=>{const v=Math.min(100,Math.max(1,Math.round(value)||10));setMinSample(v);try{localStorage.setItem(SAMPLE_KEY,String(v));}catch{/* Storage is optional. */}};
@@ -54,12 +54,12 @@ export function WhatWorks(){
       <td><strong>{labelNode(g.key)}</strong>{g.small&&<span className="small-sample">{t('works.small')}</span>}</td>
       <td className="bar-cell"><span className="bar-axis"/>{v!==null&&<span className={`bar ${delta>=0?'up':'down'}`} style={{width:`${width}%`,[delta>=0?'left':'right']:'50%'}}/>}</td>
       <td className={`numeric ${delta>0?'positive':delta<0?'negative':''}`}>{format(measure,v)}</td><td className="numeric">{g.count}</td>
-      <td className="numeric">{g.netR!==null?`${g.netR>0?'+':''}${number(g.netR,1)}R`:money(g.netUsd)}</td></tr>;})}</tbody></table></div>
+      <td className="numeric">{g.netR!==null?`${formatR(g.netR)}`:money(g.netUsd)}</td></tr>;})}</tbody></table></div>
    </Panel>
    {map&&<Panel className="section-gap" title={t('works.heatmap')} actions={<span className="panel-note">{t('works.heatmapNote')}</span>}>
     <div className="table-scroll"><table className="heatmap"><thead><tr><th/>{map.days.map(d=><th key={d}>{t(`works.day.${d}` as MessageKey)}</th>)}</tr></thead>
      <tbody>{map.hours.map(h=><tr key={h}><th scope="row">{h}</th>{map.days.map(d=>{const c=map.cell(h,d),intensity=c?Math.min(1,Math.abs(c.expectancy)/1):0;
-      return <td key={d}><span className={`heat ${!c?'empty':c.expectancy>0?'up':c.expectancy<0?'down':'flat'}`} style={c?{['--heat' as string]:String(0.25+intensity*0.75)}:undefined} title={c?`${c.count}`:undefined}>{c?`${c.expectancy>0?'+':''}${number(c.expectancy,2)}R`:'—'}</span></td>;})}</tr>)}</tbody></table></div>
+      return <td key={d}><span className={`heat ${!c?'empty':c.expectancy>0?'up':c.expectancy<0?'down':'flat'}`} style={c?{['--heat' as string]:String(0.25+intensity*0.75)}:undefined} title={c?`${c.count}`:undefined}>{c?`${formatR(c.expectancy)}`:'—'}</span></td>;})}</tr>)}</tbody></table></div>
    </Panel>}
   </>}
  </div>;

@@ -5,7 +5,7 @@ import {ChevronLeft,ChevronRight} from 'lucide-react';
 import {Button} from '@/components/ui';
 import {InstrumentIcon} from '@/components/instrument-icon';
 import {api} from '@/lib/client';
-import {money} from '@/lib/format';
+import {money,formatR,formatLocale,percent} from '@/lib/format';
 import {useLanguage} from '@/lib/i18n';
 import type {CurvePoint} from '@/lib/analytics/multi-account';
 import type {Trade,TradingAccount,Units} from '@/types/trading';
@@ -32,7 +32,7 @@ export function TradeCurve({points,accounts,units,currency}:{points:CurvePoint[]
  useEffect(()=>setActive(points.length-1),[points.length]);
  const pick=(v:{usd:number;pct:number;r:number})=>units==='usd'?v.usd:units==='pct'?v.pct:v.r;
  const data=useMemo(()=>points.map((p,i)=>{const row:Record<string,number>={x:i};for(const [k,v] of Object.entries(p.values))row[k]=pick(v);return row;}),[points,units]);// eslint-disable-line react-hooks/exhaustive-deps
- const fmt=(v:number)=>units==='usd'?new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:1}).format(v):units==='pct'?`${v.toFixed(1)}%`:`${v.toFixed(1)}R`;
+ const fmt=(v:number)=>units==='usd'?new Intl.NumberFormat(formatLocale(),{notation:'compact',maximumFractionDigits:1}).format(v):units==='pct'?percent(v):formatR(v);
  const dayLabel=useCallback((date:string|null)=>{if(!date)return '';const [y,m,d]=date.split('-').map(Number);return new Intl.DateTimeFormat(language==='es'?'es-MX':'en-US',{day:'numeric',month:'short',timeZone:'UTC'}).format(new Date(Date.UTC(y,m-1,d)));},[language]);
  const ticks=useMemo(()=>{const n=points.length,count=Math.min(7,n);return n<2?[0]:Array.from({length:count},(_,i)=>Math.round(i*(n-1)/(count-1)));},[points.length]);
  const clamp=(i:number)=>Math.max(1,Math.min(points.length-1,i));
@@ -47,7 +47,7 @@ export function TradeCurve({points,accounts,units,currency}:{points:CurvePoint[]
   if(step){e.preventDefault();setActive(i=>clamp(i+step));}else if(e.key==='Home'){e.preventDefault();setActive(1);}else if(e.key==='End'){e.preventDefault();setActive(points.length-1);}};
  const point=points[active],trade=point?.trade,position=trades.findIndex(p=>p===point)+1;
  const byId=new Map(accounts.map(a=>[a.id,a]));
- const value=(usd:number,r:number|null)=>{const rText=r===null?'—':`${r>0?'+':''}${r.toFixed(2)}R`,usdText=`${usd>0?'+':''}${money(usd,currency)}`;return units==='usd'?`${usdText} · ${rText}`:`${rText} · ${usdText}`;};
+ const value=(usd:number,r:number|null)=>{const rText=r===null?'—':`${formatR(r)}`,usdText=`${usd>0?'+':''}${money(usd,currency)}`;return units==='usd'?`${usdText} · ${rText}`:`${rText} · ${usdText}`;};
  async function openTrade(){if(!trade)return;try{const r=await api<{trades:Trade[]}>(`/api/trade-ideas/${trade.ideaId}`);setOpen(r.trades.find(x=>x.id===trade.tradeId)??r.trades[0]??null);}catch{/* The journal remains available. */}}
  const lineSeries=[{key:'total',color:'var(--text)',width:2.6},...accounts.map(a=>({key:a.id,color:a.color||'var(--text-faint)',width:1.6}))];
  return <div className="trade-curve">
@@ -55,12 +55,12 @@ export function TradeCurve({points,accounts,units,currency}:{points:CurvePoint[]
    <div ref={plot} className="trade-curve-surface" tabIndex={0} role="slider" aria-label={t('curve.explore')} aria-valuemin={1} aria-valuemax={trades.length} aria-valuenow={Math.max(1,position)} aria-valuetext={trade?`${trade.symbol} ${dayLabel(point.date)}`:''}
     onPointerMove={onPointer} onPointerDown={onDown} onPointerUp={onUp} onPointerCancel={onUp} onKeyDown={onKey}>
     <ResponsiveContainer width="100%" height="100%"><LineChart data={data} margin={MARGIN}>
-     <CartesianGrid vertical={false} stroke="var(--chart-grid)" strokeDasharray="3 5"/>
+     <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 5"/>
      <XAxis dataKey="x" type="number" domain={[0,Math.max(1,points.length-1)]} ticks={ticks} tickFormatter={i=>dayLabel(points[Number(i)]?.date??null)} {...axis} dy={10} allowDecimals={false}/>
      <YAxis {...axis} width={Y_WIDTH} domain={['auto','auto']} tickFormatter={v=>fmt(Number(v))}/>
      <ReferenceLine y={0} stroke="var(--border-strong)" strokeDasharray="3 4"/>
      {lineSeries.map(s=><Line key={s.key} type="linear" dataKey={s.key} stroke={s.color} strokeWidth={s.width} dot={false} isAnimationActive={false}/>)}
-     <ReferenceLine x={active} stroke="var(--accent)" strokeOpacity={.7}/>
+     <ReferenceLine x={active} stroke="var(--primary)" strokeOpacity={.7}/>
      {lineSeries.map(s=>data[active]?.[s.key]!==undefined&&<ReferenceDot key={s.key} x={active} y={data[active][s.key]} r={s.key==='total'?6:4} fill={s.key==='total'?'var(--surface)':s.color} stroke={s.key==='total'?'var(--accent)':'var(--surface)'} strokeWidth={s.key==='total'?3:1.5}/>)}
     </LineChart></ResponsiveContainer>
    </div>

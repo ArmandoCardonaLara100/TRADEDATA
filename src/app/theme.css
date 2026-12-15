@@ -1,0 +1,64 @@
+/*
+ * TradeData design tokens: the only place UI colours are defined (redesign step 3, Palette B).
+ * Light is the default; next-themes sets [data-theme=dark] for dark and for "system" when the OS is dark.
+ *
+ * Values follow the approved table. Six were nudged so text meets WCAG AA (4.5:1), noted inline:
+ * dark --primary (white button text), dark/light --muted, light --profit, --loss, --warning.
+ */
+:root{
+ color-scheme:light;
+ --bg:#F5F7FA;--sidebar:#FFFFFF;--card:#FFFFFF;--card-raised:#F0F3F8;--border:#DDE3EC;
+ --text:#0F1726;--text-2:#4A5568;
+ --muted:#656F81;            /* spec #6B7689: 4.27:1 on --bg */
+ --primary:#2563EB;--primary-hover:#1D4FD8;--primary-bg:#E8EFFE;--primary-text:#1D4FD8;
+ --profit:#0B7E57;           /* spec #0E9F6E: 3.39:1 on --card */
+ --profit-bg:#E3F6EE;
+ --loss:#C8303F;             /* spec #DC3545: 4.22:1 on --bg */
+ --loss-bg:#FCE8EA;
+ --warning:#98641A;          /* spec #B7791F: 3.64:1 on --card */
+ --warning-bg:#FDF3DE;
+
+ /* Derived tokens (not part of the palette table). */
+ --on-primary:#FFFFFF;       /* text on --primary fills */
+ --on-status:#FFFFFF;        /* text on --profit / --loss fills */
+ --link:var(--primary);      /* text-coloured accent: links, selected labels */
+ --input-border:#898D92;     /* 3:1 against --card/--card-raised (WCAG 1.4.11) */
+ --focus:var(--primary);
+ --shade:#0F1726;            /* base colour for shadows */
+ --scrim:#050810;            /* behind dialogs, drawers and the tour */
+ --card-shadow:0 1px 3px color-mix(in srgb,var(--shade) 6%,transparent),0 1px 2px color-mix(in srgb,var(--shade) 4%,transparent);
+ --chart-3:#7C5CD6;
+ --font-sans:var(--font-inter),Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+
+}
+/* Dark theme, and the surfaces that stay dark in both themes (login aside, landing manifesto and footer, image viewer). */
+[data-theme=dark],.auth-aside,.landing-philosophy,.landing-footer,.quicklook-overlay{
+ color-scheme:dark;
+ --bg:#0A0D12;--sidebar:#0D1219;--card:#121821;--card-raised:#1A2230;--border:#2A3445;
+ --text:#F2F4F7;--text-2:#A7B1C2;
+ --muted:#7E899C;            /* spec #7D889B: 4.46:1 on --card-raised */
+ --primary:#3870E8;          /* spec #3D7BFF: white text 3.84:1 */
+ --primary-hover:#2F66E0;--primary-bg:#14223F;--primary-text:#8FB2FF;
+ --profit:#2FCB8A;--profit-bg:#0F2A20;--loss:#F2555F;--loss-bg:#2E1418;--warning:#F5B544;--warning-bg:#2A2110;
+
+ /* In dark, blue text uses --primary-text: no single blue reads both as white-text fill and as text on --bg. */
+ --link:var(--primary-text);
+ --on-status:#0A0D12;        /* the bright dark-theme green/red need dark text */
+ --input-border:#666D79;
+ --focus:var(--primary-text);
+ --shade:#000000;
+ --chart-3:#A68BFF;
+ --card-shadow:none;
+}
+
+/* Tokens built from other tokens. Re-applied on the always-dark surfaces so they resolve to the dark values there. */
+:root,.auth-aside,.landing-philosophy,.landing-footer,.quicklook-overlay{
+ --chart-1:var(--primary);--chart-2:var(--profit);--chart-4:var(--warning);
+ /* Names used before step 3, kept as aliases so every existing rule follows the tokens. */
+ --canvas:var(--bg);--surface:var(--card);--surface-raised:var(--card-raised);--surface-soft:var(--card-raised);
+ --text-secondary:var(--text-2);--text-faint:var(--muted);--border-strong:var(--input-border);
+ --accent:var(--link);--accent-soft:var(--primary-bg);
+ --green:var(--profit);--green-soft:var(--profit-bg);--red:var(--loss);--red-soft:var(--loss-bg);
+ --warning-soft:var(--warning-bg);--chart-grid:var(--border);
+ --shadow:var(--card-shadow);--radius:12px;
+}
