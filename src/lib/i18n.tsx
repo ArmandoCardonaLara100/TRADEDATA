@@ -18,6 +18,7 @@ import {importMessages} from './import-messages';
 import {tourMessages} from './tour-messages';
 import {legalMessages} from './legal-messages';
 import {navMessages} from './nav-messages';
+import {setFormatLanguage} from './format';
 
 export type Language='en'|'es';
 const STORAGE_KEY='tradedata-language';
@@ -95,6 +96,8 @@ export function LanguageProvider({children}:{children:ReactNode}){
  const [language,setLanguageState]=useState<Language>('es');
  useEffect(()=>{const saved=localStorage.getItem(STORAGE_KEY);const initial=saved==='en'||saved==='es'?saved:'es';setLanguageState(initial);document.documentElement.lang=initial;},[]);
  const setLanguage=(value:Language)=>{setLanguageState(value);localStorage.setItem(STORAGE_KEY,value);document.documentElement.lang=value;};
+ // Numbers, money, percentages and dates follow the app's language (lib/format), set before children render.
+ setFormatLanguage(language);
  const value=useMemo(()=>({language,setLanguage,t:(key:MessageKey)=>messages[language][key]||messages.en[key]||key}),[language]);
  return <LanguageContext.Provider value={value}>{children}</LanguageContext.Provider>;
 }

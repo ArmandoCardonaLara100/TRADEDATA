@@ -1,0 +1,76 @@
+/*
+ * Redesign step 3: one component system on top of the tokens in theme.css.
+ * Type scale, cards, buttons, inputs and numbers. Layouts are not changed here.
+ */
+body{font-size:14px}
+/* Type scale: page title 30/800, section title 18/700, card title 15/600, body 14/400, caption 12/400, KPI 26/700. */
+h1,.page-heading h1{font-size:30px;font-weight:800;letter-spacing:-.8px}
+h2{font-size:18px;font-weight:700;letter-spacing:-.2px}
+.panel-heading h2,.panel h2,.metric h2{font-size:15px;font-weight:600;letter-spacing:-.1px}
+.panel-heading p,.metric-detail,.metric-label{font-size:12px}
+.metric-value{font-size:26px;font-weight:700;letter-spacing:-.6px}
+@media(min-width:1600px){.page-heading h1{font-size:30px}}
+@media(max-width:580px){.page-heading h1,h1{font-size:26px}.metric-value{font-size:22px}}
+
+/* Numbers line up: tables, KPIs, amounts, percentages, R, balances, chart labels. */
+table,td,th,.metric-value,.positive,.negative,.num,.recharts-text,.recharts-tooltip-wrapper,.trade-detail-total,.trade-detail-result strong,.import-kpi strong,.admin-kpi strong,.scope-amount,.balance,.mono{font-variant-numeric:tabular-nums}
+
+/* Cards: 16 px padding, 12 px radius, 1 px --border, --card; a soft shadow in light, none in dark (--shadow). */
+.metric{padding:16px;border-radius:12px;border-color:var(--border);background:var(--card);box-shadow:var(--shadow)}
+.panel{border-radius:12px;border-color:var(--border);background:var(--card);box-shadow:var(--shadow)}
+.panel-heading{padding:20px 20px 16px}
+.panel-body{padding:20px}
+@media(max-width:580px){.metric{padding:16px 12px}.panel-heading{padding:16px 16px 12px}.panel-body{padding:16px}}
+
+/* Buttons: 38 px high, 10 px radius. One primary per view; the rest secondary, ghost or text. */
+.button{min-height:38px;border-radius:10px;font-size:13px;font-weight:600}
+.button.primary{background:var(--primary);border-color:var(--primary);color:var(--on-primary);box-shadow:none}
+.button.primary:hover:not(:disabled){background:var(--primary-hover);border-color:var(--primary-hover)}
+.button.secondary{background:transparent;border-color:var(--border);color:var(--text)}
+.button.secondary:hover:not(:disabled){background:var(--card-raised);border-color:var(--input-border)}
+.button.ghost{color:var(--text-2)}
+.button.ghost:hover:not(:disabled){background:var(--card-raised);color:var(--text)}
+.button.danger{background:var(--loss);border-color:var(--loss);color:var(--on-primary)}
+.text-link{color:var(--link)}
+
+/* Inputs and controls: --card-raised, a 3:1 border, a visible focus ring in both themes. */
+.field input,.field select,.field textarea,.filter-control{background:var(--card-raised);border-color:var(--input-border);border-radius:8px}
+.field input:hover:not(:disabled),.field select:hover:not(:disabled),.field textarea:hover:not(:disabled){border-color:var(--muted)}
+input:focus,textarea:focus,select:focus{outline:2px solid var(--focus);outline-offset:2px}
+button:focus-visible,a:focus-visible,summary:focus-visible,div[tabindex]:focus-visible{outline-color:var(--focus)}
+.field input:disabled,.field select:disabled,.field textarea:disabled{opacity:.6;cursor:not-allowed}
+.field input[aria-invalid=true],.field select[aria-invalid=true],.field textarea[aria-invalid=true]{border-color:var(--loss)}
+input[type=checkbox],input[type=radio],input[type=range]{accent-color:var(--primary)}
+
+/* Badges: profit, loss, neutral and warning ("Pronto", beta). */
+.outcome-badge{font-size:11px}
+.outcome-badge.win{color:var(--profit);background:var(--profit-bg)}
+.outcome-badge.loss{color:var(--loss);background:var(--loss-bg)}
+.outcome-badge.breakeven{color:var(--text-2);background:var(--card-raised)}
+.outcome-badge.open{color:var(--primary-text);background:var(--primary-bg)}
+
+/* Tables */
+th{color:var(--muted)}
+tbody tr:hover>td{background:color-mix(in srgb,var(--card-raised) 70%,transparent)}
+
+/* Overlays */
+.dialog-content,.help-drawer,.tour-card,.scope-popover,.bell-popover,.export-menu-list,.shell-more-panel,.info-tip-text,.saved-value-menu{background:var(--card);border-color:var(--border);color:var(--text)}
+
+/* Quote ticker: calmer — muted, regular weight, half the previous speed (68 s → 136 s). Reduced motion: one static quote (globals.css). */
+.quote-ticker{color:var(--muted);box-shadow:none}
+.quote-ticker>svg{color:var(--muted)}
+.quote-ticker-track{animation-duration:136s}
+.quote-ticker-group span{font-weight:400;font-size:11px}
+.quote-ticker-group span:after{color:var(--border)}
+@media(prefers-reduced-motion:reduce){.quote-ticker-track{animation:none}}
+
+/* Direction is not a result: neutral chips, not profit green / loss red. */
+.direction-chip.long{color:var(--primary-text);background:var(--primary-bg)}
+.direction-chip.short{color:var(--text-2);background:var(--card-raised)}
+
+/* Always-dark panels (login aside, landing footer) use the logo for dark backgrounds in both themes. */
+:is(.auth-aside,.landing-philosophy,.landing-footer) .brand-logo-swap.theme-aware .brand-logo-light{display:none}
+:is(.auth-aside,.landing-philosophy,.landing-footer) .brand-logo-swap.theme-aware .brand-logo-dark{display:block}
+
+/* Text on profit/loss fills: white in light, dark in dark (the bright dark-theme green fails with white). */
+.button.danger,.stage-stepper li.done .stage-step-index,.stage-stepper li.breached .stage-step-index,.session-step.done>span,.button.begin-session{color:var(--on-status)}

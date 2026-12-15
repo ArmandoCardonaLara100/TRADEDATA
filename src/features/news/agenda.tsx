@@ -3,7 +3,7 @@ import {useEffect,useMemo,useState} from 'react';
 import {Check,ChevronLeft,ChevronRight} from 'lucide-react';
 import {Empty,ErrorMessage,PageHeading,Panel} from '@/components/ui';
 import {api,message} from '@/lib/client';
-import {money,number} from '@/lib/format';
+import {money,number,formatR} from '@/lib/format';
 import {useLanguage,type MessageKey} from '@/lib/i18n';
 import {addDays,type Impact,type LocalEvent} from '@/lib/analytics/economic';
 import {fill} from '@/features/workspace/account-scope';
@@ -69,8 +69,8 @@ export function EconomicCalendar(){
    <div className="agenda-side">
     <Panel className="next-event"><div className="panel-body">{next?<><span className="eyebrow">{fill(t('agenda.next'),{time:next.time})}</span><strong className="countdown">{countdown}</strong><p>{next.currency} · {next.event}</p><small>{fill(t('agenda.window'),{from:shift(next.time,-15),to:shift(next.time,15)})}</small></>:<p className="muted">{t('agenda.nextNone')}</p>}</div></Panel>
     <Panel title={t('agenda.history')} description={t('agenda.historyNote')}>{!data.history.available?<p className="panel-body muted">{t('agenda.historyUnavailable')}</p>:
-     <dl className="stat-list">{data.history.types.map(row=><div key={row.type}><dt>{t(`agenda.type.${row.type}` as MessageKey)}</dt><dd className={(row.netR??row.netUsd)>=0?'positive':'negative'}>{fill(t('agenda.historyRow'),{ideas:row.ideas,result:row.netR===null?money(row.netUsd):`${row.netR>0?'+':''}${number(row.netR,1)}R`})}</dd></div>)}
-      <div><dt>{t('agenda.historyQuiet')}</dt><dd className={(data.history.quiet.netR??data.history.quiet.netUsd)>=0?'positive':'negative'}>{fill(t('agenda.historyRow'),{ideas:data.history.quiet.ideas,result:data.history.quiet.netR===null?money(data.history.quiet.netUsd):`${data.history.quiet.netR>0?'+':''}${number(data.history.quiet.netR,1)}R`})}</dd></div>
+     <dl className="stat-list">{data.history.types.map(row=><div key={row.type}><dt>{t(`agenda.type.${row.type}` as MessageKey)}</dt><dd className={(row.netR??row.netUsd)>=0?'positive':'negative'}>{fill(t('agenda.historyRow'),{ideas:row.ideas,result:row.netR===null?money(row.netUsd):`${formatR(row.netR)}`})}</dd></div>)}
+      <div><dt>{t('agenda.historyQuiet')}</dt><dd className={(data.history.quiet.netR??data.history.quiet.netUsd)>=0?'positive':'negative'}>{fill(t('agenda.historyRow'),{ideas:data.history.quiet.ideas,result:data.history.quiet.netR===null?money(data.history.quiet.netUsd):`${formatR(data.history.quiet.netR)}`})}</dd></div>
       {!data.history.types.length&&<p className="muted history-empty">{t('agenda.historyEmpty')}</p>}</dl>}<div style={{height:12}}/></Panel>
    </div></div>
    <p className="source-caption">{t('agenda.source')}</p>

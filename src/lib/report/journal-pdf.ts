@@ -1,3 +1,4 @@
+import {fill} from '../message-format';
 import PDFDocument from 'pdfkit';
 import sharp from 'sharp';
 import {accountBreakdown,buildUnits,combinedCurve,summarizeScope,type Unit} from '@/lib/analytics/multi-account';
@@ -39,7 +40,7 @@ export function pdfText(value:string){
 export async function renderJournalPdf({options:o,data,images,generatedAt=new Date(),compress=true}:{options:ReportOptions;data:JournalReportData;images:Images;generatedAt?:Date;compress?:boolean}):Promise<{pdf:Buffer;pages:number}>{
  const lang=o.language,locale=lang==='es'?'es-MX':'en-US',P=PALETTES[o.look];
  const dict:Record<string,string>={...journalMessages[lang],...sessionMessages[lang],...whatWorksMessages[lang],...guideMessages[lang],...tradeUpdateMessages[lang],...stageMessages[lang],...reportMessages[lang]};
- const t=(k:string)=>dict[k]??k,f=(k:string,v:Record<string,string|number>)=>Object.entries(v).reduce((s,[a,b])=>s.replaceAll(`{${a}}`,String(b)),t(k));
+ const t=(k:string)=>dict[k]??k,f=(k:string,v:Record<string,string|number>)=>fill(t(k),v);
  const {accounts,trades,lifetime,countBy}=data,byId=new Map(accounts.map(a=>[a.id,a]));
  const currency=accounts.length&&accounts.every(a=>a.currency===accounts[0].currency)?accounts[0].currency:'USD';
  const units=buildUnits(trades,byId,countBy),summary=summarizeScope(trades,accounts,countBy);

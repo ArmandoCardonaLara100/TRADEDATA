@@ -5,7 +5,7 @@ import {Check,ChartNoAxesCombined,Pencil,RotateCcw,Trash2,TriangleAlert} from 'l
 import {CartesianGrid,Line,LineChart,ReferenceLine,ResponsiveContainer,Tooltip,XAxis,YAxis} from 'recharts';
 import {Button,Empty,ErrorMessage,Field,Modal,Panel} from '@/components/ui';
 import {api,message} from '@/lib/client';
-import {money,percent} from '@/lib/format';
+import {money,percent,formatLocale} from '@/lib/format';
 import {useLanguage,type MessageKey} from '@/lib/i18n';
 import {localTradeDate} from '@/lib/trade-date';
 import {accountsScopeKey} from '@/lib/scope';
@@ -28,7 +28,7 @@ const nowLocal=()=>{const d=new Date(),pad=(n:number)=>String(n).padStart(2,'0')
 const toInput=(wallClock:string)=>wallClock.slice(0,16).replace(' ','T');
 const pct=(value:string|number|null)=>value===null||value===''?'':String(Number(value));
 const signed=(value:number,currency:string)=>`${value>0?'+':''}${money(value,currency)}`;
-const stageColor=(stage:string)=>stage==='funded'?'#36b88f':stage==='breached'?'#ed7186':'#4c8dff';
+const stageColor=(stage:string)=>stage==='funded'?'var(--profit)':stage==='breached'?'var(--loss)':'var(--primary)';
 
 /** Pick the account to show: the single selected one, else the first with stages, else a challenge/funded one. */
 function defaultAccount(accounts:TradingAccount[],scopeIds:string[]){
@@ -108,8 +108,8 @@ function Stepper({data,active,t,currency}:{data:Data;active:AccountStage;t:Trans
  const rule=(phase:number|null)=>data.account.rules.find(r=>r.phaseNumber===phase);
  const steps=[
   ...Array.from({length:data.phaseCount},(_,i)=>{const key=`phase_${i+1}`,stage=stageFor(key),target=stage?.profitTargetPct??rule(i+1)?.profitTarget??null;
-   return {key,title:stageName(key,t),detail:target?fill(t('stages.stepTarget'),{value:`${pct(target)}%`}):'',done:reachedFunded||(activePhase!==null&&i+1<activePhase)||Boolean(stage&&stage.endedAt&&active.stage!=='breached'&&(activePhase??99)>i+1),current:active.stage===key};}),
-  {key:'funded',title:t('stages.funded'),detail:stageFor('funded')?.profitSplitPct?fill(t('stages.stepSplit'),{value:`${pct(stageFor('funded')!.profitSplitPct)}%`}):'',done:reachedFunded&&active.stage!=='funded',current:active.stage==='funded'},
+   return {key,title:stageName(key,t),detail:target?fill(t('stages.stepTarget'),{value:percent(Number(target))}):'',done:reachedFunded||(activePhase!==null&&i+1<activePhase)||Boolean(stage&&stage.endedAt&&active.stage!=='breached'&&(activePhase??99)>i+1),current:active.stage===key};}),
+  {key:'funded',title:t('stages.funded'),detail:stageFor('funded')?.profitSplitPct?fill(t('stages.stepSplit'),{value:percent(Number(stageFor('funded')!.profitSplitPct))}):'',done:reachedFunded&&active.stage!=='funded',current:active.stage==='funded'},
   {key:'withdrawals',title:t('stages.withdrawals'),detail:data.withdrawn.count?fill(t('stages.stepWithdrawals'),{count:data.withdrawn.count,amount:money(data.withdrawn.received,currency)}):t('stages.stepNoWithdrawals'),done:data.withdrawn.count>0,current:false},
  ];
  return <ol className={`stage-stepper ${active.stage==='breached'?'is-breached':''}`}>{steps.map((step,i)=><li key={step.key} className={step.current?'current':step.done?'done':''} aria-current={step.current?'step':undefined}>
@@ -122,7 +122,7 @@ function Banner({active,ledger,actionLabel,t,formatDate}:{active:AccountStage;le
  if(active.stage==='breached')return <p className="stage-banner danger">{fill(t('stages.bannerBreached'),{date:formatDate(active.startedAt)})}</p>;
  if(ledger?.loss.breached)return <p className="stage-banner danger">{t('stages.bannerLimit')}</p>;
  if(active.stage==='funded')return <p className="stage-banner">{t('stages.bannerFunded')}</p>;
- if(ledger?.target?.reached&&actionLabel)return <p className="stage-banner">{fill(t('stages.bannerReached'),{reached:percent(ledger.target.reachedPct),target:`${pct(ledger.target.targetPct)}%`,action:actionLabel})}</p>;
+ if(ledger?.target?.reached&&actionLabel)return <p className="stage-banner">{fill(t('stages.bannerReached'),{reached:percent(ledger.target.reachedPct),target:percent(Number(ledger.target.targetPct)),action:actionLabel})}</p>;
  return null;
 }
 
@@ -139,7 +139,7 @@ function StageChart({data,t,currency}:{data:Data;t:Translate;currency:string}){
  return <div className="chart stage-chart" role="img" aria-label={t('stages.chart')}><ResponsiveContainer width="100%" height="100%"><LineChart data={rows} margin={{top:24,right:16,bottom:4,left:0}}>
   <CartesianGrid vertical={false} stroke="var(--chart-grid)" strokeDasharray="3 5"/>
   <XAxis dataKey="x" type="number" domain={[0,Math.max(rows.length-1,1)]} hide/>
-  <YAxis stroke="var(--text-faint)" fontSize={11} tickLine={false} axisLine={false} width={64} domain={['auto','auto']} tickFormatter={v=>new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:1}).format(Number(v))}/>
+  <YAxis stroke="var(--text-faint)" fontSize={11} tickLine={false} axisLine={false} width={64} domain={['auto','auto']} tickFormatter={v=>new Intl.NumberFormat(formatLocale(),{notation:'compact',maximumFractionDigits:1}).format(Number(v))}/>
   {starts.map(s=><ReferenceLine key={s.x} x={s.x} stroke="var(--border-strong)" strokeDasharray="3 4" label={{value:s.label,position:'insideTopLeft',fill:'var(--text-faint)',fontSize:11}}/>)}
   <ReferenceLine y={Number(data.stages[0]?.startingBalance)} stroke="var(--border-strong)" strokeDasharray="2 4"/>
   <Tooltip contentStyle={{background:'var(--surface-raised)',border:'1px solid var(--border)',borderRadius:10,fontSize:12,color:'var(--text)'}} labelFormatter={(_,payload)=>String(payload?.[0]?.payload?.label??'')} formatter={value=>money(Number(value),currency)}/>
@@ -160,8 +160,8 @@ function History({data,t,currency,formatDate,onDelete}:{data:Data;t:Translate;cu
  });
  for(const w of data.withdrawals){
   const stage=data.stages.find(s=>s.id===w.stageId),split=stage?.profitSplitPct;
-  const head=split?fill(t('stages.historyWithdrawal'),{received:money(Number(w.amountReceived),currency),split:`${pct(split)}%`,gross:money(Number(w.grossProfitWithdrawn),currency)}):fill(t('stages.historyWithdrawalNoSplit'),{received:money(Number(w.amountReceived),currency),gross:money(Number(w.grossProfitWithdrawn),currency)});
-  items.push({at:w.withdrawnAt,text:`${head} · ${fill(t(w.resetsBalance?'stages.historyReset':'stages.historyReduced'),{balance:money(Number(w.balanceAfter),currency)})}`,color:'#f5a524',withdrawalId:w.id});
+  const head=split?fill(t('stages.historyWithdrawal'),{received:money(Number(w.amountReceived),currency),split:percent(Number(split)),gross:money(Number(w.grossProfitWithdrawn),currency)}):fill(t('stages.historyWithdrawalNoSplit'),{received:money(Number(w.amountReceived),currency),gross:money(Number(w.grossProfitWithdrawn),currency)});
+  items.push({at:w.withdrawnAt,text:`${head} · ${fill(t(w.resetsBalance?'stages.historyReset':'stages.historyReduced'),{balance:money(Number(w.balanceAfter),currency)})}`,color:'var(--warning)',withdrawalId:w.id});
  }
  items.sort((a,b)=>b.at.localeCompare(a.at));
  return <ul className="stage-history">{items.map(item=><li key={`${item.at}-${item.text}`}><i style={{background:item.color}}/><span>{item.text}</span><time>{formatDate(item.at)}</time>{item.withdrawalId&&<button type="button" className="icon-button" aria-label={t('stages.deleteWithdrawal')} onClick={()=>onDelete(item.withdrawalId!)}><Trash2 size={14}/></button>}</li>)}</ul>;
@@ -172,7 +172,7 @@ function RulesCard({active,ledger,t,currency,onEdit}:{active:AccountStage;ledger
   [t('stages.target'),active.profitTargetPct?`${percent(Number(active.profitTargetPct))}`:t('stages.noTarget')],
   [t('stages.maxLoss'),percent(Number(active.maxLossPct))],
   [t('stages.dailyLoss'),active.dailyLossPct?`${percent(Number(active.dailyLossPct))}${ledger?.daily?` · ${fill(t('stages.dailyLeft'),{value:money(Math.max(0,ledger.daily.room),currency)})}`:''}`:'—'],
-  active.stage==='funded'&&active.profitSplitPct?[t('stages.split'),`${pct(active.profitSplitPct)}%`]:[t('stages.drawdown'),t(`account.drawdown.${active.drawdownType}` as MessageKey)],
+  active.stage==='funded'&&active.profitSplitPct?[t('stages.split'),percent(Number(active.profitSplitPct))]:[t('stages.drawdown'),t(`account.drawdown.${active.drawdownType}` as MessageKey)],
  ];
  if(ledger&&active.stage!=='breached')rows.push([t('stages.room'),fill(t('stages.roomValue'),{value:money(Math.max(0,ledger.loss.room),currency),pct:percent(ledger.loss.roomPctOfSize,1)})]);
  return <Panel className="stage-rules" title={t('stages.rules')} actions={onEdit&&<button type="button" className="text-link" onClick={onEdit}><Pencil size={13}/>{t('stages.editRules')}</button>}><dl className="stat-list">{rows.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl><div style={{height:12}}/></Panel>;
@@ -245,7 +245,7 @@ function WithdrawalForm({data,active,ledger,onDone,onCancel}:{data:Data;active:A
  }
  return <form className="form-stack stage-form" onSubmit={submit}>
   <ErrorMessage error={error}/>
-  <p className="muted stage-form-intro">{split?fill(t('stages.withdrawIntro'),{profit:money(profit,currency),split:`${pct(split)}%`,received:money(profit*split/100,currency)}):fill(t('stages.withdrawIntroNoSplit'),{profit:money(profit,currency)})}</p>
+  <p className="muted stage-form-intro">{split?fill(t('stages.withdrawIntro'),{profit:money(profit,currency),split:percent(Number(split)),received:money(profit*split/100,currency)}):fill(t('stages.withdrawIntroNoSplit'),{profit:money(profit,currency)})}</p>
   <Field label={t('stages.withdrawDate')}><input type="datetime-local" required value={values.withdrawnAt} onChange={e=>setValues(v=>({...v,withdrawnAt:e.target.value}))}/></Field>
   <Field label={`${t('stages.amountReceived')} (${currency})`}><input type="number" required min="0" step="0.01" value={values.amountReceived} onChange={e=>setValues(v=>({...v,amountReceived:e.target.value}))}/></Field>
   <Field label={`${t('stages.grossWithdrawn')} (${currency})`}><input type="number" required min="0.01" step="0.01" value={values.grossProfitWithdrawn} onChange={e=>setValues(v=>({...v,grossProfitWithdrawn:e.target.value,amountReceived:split&&e.target.value?(Number(e.target.value)*split/100).toFixed(2):v.amountReceived}))}/></Field>

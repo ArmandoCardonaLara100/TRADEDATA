@@ -5,7 +5,7 @@ import {useRouter} from 'next/navigation';
 import {PlayCircle,Plus,TriangleAlert} from 'lucide-react';
 import {Button,Empty,ErrorMessage,Field,Modal,PageHeading,Panel} from '@/components/ui';
 import {api,message} from '@/lib/client';
-import {money,number} from '@/lib/format';
+import {money,number,formatR} from '@/lib/format';
 import {useLanguage,type MessageKey} from '@/lib/i18n';
 import {localTradeDate} from '@/lib/trade-date';
 import {D} from '@/lib/calculations/decimal';
@@ -22,7 +22,7 @@ import {itemsToConfirm,type LossHit} from '@/lib/session-plan';
 
 type Translate=(key:MessageKey)=>string;
 const signed=(value:number,currency='USD')=>`${value>0?'+':''}${money(value,currency)}`;
-const signedR=(value:number|null)=>value===null?'—':`${value>0?'+':''}${number(value,2)}R`;
+const signedR=(value:number|null)=>value===null?'—':`${formatR(value)}`;
 
 /** Point value for an instrument: the user's saved spec, else a known default. */
 function pointValueFor(symbol:string,entry:number|null,specs:SessionData['specs']){
@@ -190,7 +190,7 @@ function RecordTrade({data,session,rules,accounts,onSaved}:{data:SessionData;ses
    <Field label={t('session.stop')}><input inputMode="decimal" required value={stop} onChange={ev=>setStop(ev.target.value.replace(',','.'))}/></Field>
    <Field label={t('session.target')}><input inputMode="decimal" value={target} onChange={ev=>setTarget(ev.target.value.replace(',','.'))}/></Field>
   </div>
-  <div className="record-summary"><span>{t('session.plannedRR')} <strong>{rr===null?'—':`${number(rr,2)}R`}</strong></span><label>{t('session.entryTime')} <input type="time" value={time} onChange={ev=>setTime(ev.target.value)}/></label></div>
+  <div className="record-summary"><span>{t('session.plannedRR')} <strong>{rr===null?'—':`${formatR(rr,{signed:false})}`}</strong></span><label>{t('session.entryTime')} <input type="time" value={time} onChange={ev=>setTime(ev.target.value)}/></label></div>
   {levelsBad&&<p className="field-error">{t('session.levelsInvalid')}</p>}
   {!point.value&&symbol&&<Field label={fill(t('session.pointValue'),{currency:accounts[0]?.currency||'USD'})} hint={fill(t('session.pointValueHint'),{symbol:normalizeSymbol(symbol)})}><input inputMode="decimal" value={manualPoint} onChange={ev=>setManualPoint(ev.target.value.replace(',','.'))}/></Field>}
   <fieldset className="session-fieldset"><legend>{t('session.executedOn')}</legend><div className="record-accounts">{accounts.map(a=>{const row=rows[a.id],lots=Number(row?.lots||0),risk=pv&&e&&s?riskOfLots(lots,e,s,pv):null;return <div key={a.id} className={`record-account ${row?.on?'on':''}`}>

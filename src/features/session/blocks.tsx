@@ -5,7 +5,7 @@ import {Check,ImagePlus,Link2,LoaderCircle,X} from 'lucide-react';
 import {InstrumentLabel} from '@/components/instrument-icon';
 import {message} from '@/lib/client';
 import {MAX_EVIDENCE_BYTES} from '@/lib/evidence';
-import {signedMoney} from '@/lib/format';
+import {signedMoney,formatR,formatLocale} from '@/lib/format';
 import {useLanguage,type MessageKey} from '@/lib/i18n';
 import type {AnswerValue,Answers,Block,InstrumentAnswer,PlanItem} from '@/lib/session-templates';
 import {RULE_BOUNDS,ruleOption,ruleParts,ruleText} from '@/lib/session-plan';
@@ -156,11 +156,11 @@ function PlanChecklist({items,mode,onChange,accountNames}:{items:PlanItem[];mode
 export function SessionSummaryCard({auto,preview}:{auto?:AutoData;preview?:boolean}){
  const {t}=useLanguage(),p=auto?.performance;
  if(preview||!p)return <div className="block-placeholder">{t('templates.autoFilled')}</div>;
- const time=(iso?:string|null)=>iso?new Date(iso).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):'—';
+ const time=(iso?:string|null)=>iso?new Date(iso).toLocaleTimeString(formatLocale(), {hour:'2-digit',minute:'2-digit'}):'—';
  return <div className="session-summary-card">
   <div><span>{t('templates.schedule')}</span><strong>{time(auto?.startedAt)} – {time(auto?.endedAt)}</strong></div>
   <div><span>{t('friendView.trades')}</span><strong>{p.trades}</strong><small>{fill(t('templates.winsLosses'),{wins:p.wins,losses:p.losses})}</small></div>
-  <div><span>{t('journal.result')}</span><strong className={(p.totalR??p.netUsd)>=0?'positive':'negative'}>{p.totalR===null?'—':`${p.totalR>0?'+':''}${p.totalR.toFixed(2)}R`}</strong><small>{signedMoney(p.netUsd,auto?.currency||'USD')}</small></div>
+  <div><span>{t('journal.result')}</span><strong className={(p.totalR??p.netUsd)>=0?'positive':'negative'}>{p.totalR===null?'—':`${formatR(p.totalR)}`}</strong><small>{signedMoney(p.netUsd,auto?.currency||'USD')}</small></div>
   <div><span>{t('templates.rules')}</span><strong className={auto?.violations?.length?'warning-text':''}>{auto?.violations?.length?fill(t('templates.broken'),{count:auto.violations.length}):t('templates.allKept')}</strong></div>
  </div>;
 }

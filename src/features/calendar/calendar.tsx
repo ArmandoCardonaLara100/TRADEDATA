@@ -12,7 +12,7 @@ import {aggregateCalendarDays, type CalendarDay} from '@/lib/analytics/calendar'
 import {classify} from '@/lib/analytics/journal';
 import {D} from '@/lib/calculations/decimal';
 import {api} from '@/lib/client';
-import {number, signedMoney} from '@/lib/format';
+import {number,signedMoney,formatR,percent} from '@/lib/format';
 import {useLanguage, type MessageKey} from '@/lib/i18n';
 import {trackAnalytics,useAnalyticsView} from '@/lib/analytics/client';
 import {useWorkspace} from '@/features/workspace/context';
@@ -188,7 +188,7 @@ export function Calendar() {
           <div className="calendar-trade-head"><div><strong className="inline-instrument"><InstrumentIcon instrumentId={trade.instrumentId} symbol={trade.symbol} size={18}/>{trade.symbol||t('calendar.unspecified')}</strong><span>{multi&&<><AccountDot color={owner.color}/>{owner.name} · </>}#{trade.sequence} · {t(outcomeKeys[outcome])}{trade.tradeTime?` · ${trade.tradeTime.slice(0,5)}`:''}</span></div><strong className={trade.pnl===null?'':Number(trade.pnl)>=0?'positive':'negative'}>{trade.pnl===null?'—':signedMoney(Number(trade.pnl),owner.currency)}</strong></div>
           {trade.pnl!==null&&<p>{t('journal.grossResult')}: {signedMoney(Number(trade.grossPnl??trade.pnl),owner.currency)} · {t('journal.commission')}: {signedMoney(Number(trade.commission||0),owner.currency)} · {t('journal.netResult')}: {signedMoney(Number(trade.pnl),owner.currency)}</p>}
           {(trade.strategy||trade.session||trade.direction)&&<p>{[trade.strategy,trade.session,trade.direction?t(trade.direction==='long'?'calendar.long':'calendar.short'):null].filter(Boolean).join(' · ')}</p>}
-          {(trade.riskPercent||trade.rewardRisk||trade.duration!==null)&&<p>{[trade.riskPercent?`${t('calendar.risk')} ${number(Number(trade.riskPercent)*100)}%`:null,trade.rewardRisk?`${t('calendar.plannedR')} ${number(Number(trade.rewardRisk))}R`:null,trade.duration!==null?`${number(trade.duration)} ${t('calendar.minutes')}`:null].filter(Boolean).join(' · ')}</p>}
+          {(trade.riskPercent||trade.rewardRisk||trade.duration!==null)&&<p>{[trade.riskPercent?`${t('calendar.risk')} ${percent(Number(trade.riskPercent)*100)}`:null,trade.rewardRisk?`${t('calendar.plannedR')} ${formatR(Number(trade.rewardRisk),{signed:false})}`:null,trade.duration!==null?`${number(trade.duration)} ${t('calendar.minutes')}`:null].filter(Boolean).join(' · ')}</p>}
           {trade.notes&&<p className="calendar-trade-notes">{trade.notes}</p>}
           {trade.evidenceUrl&&<a className="text-link" href={trade.evidenceUrl} target="_blank" rel="noopener noreferrer">{t('calendar.evidence')}</a>}
         </article>;
