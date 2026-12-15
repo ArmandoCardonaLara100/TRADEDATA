@@ -354,11 +354,20 @@ export async function listSessions(userId:string,params:URLSearchParams){
   loadSessionTrades(db,userId,ids),
  ]);
  check(instrumentRows.error);check(accountRows.error);
+ const {accounts}=await loadAccountsAndGroups(db,userId),byId=new Map(accounts.map(a=>[a.id,a]));
  let sessions:SessionSummary[]=(data||[]).map(raw=>{
   const item=sessionDto(raw as Record<string,unknown>,(instrumentRows.data||[]) as Record<string,unknown>[],(accountRows.data||[]) as Record<string,unknown>[]);
   const own=trades.filter(t=>t.sessionId===item.id),closed=own.filter(t=>t.pnl!==null);
-  return {...item,ideas:new Set(own.map(t=>t.ideaId)).size,executions:own.length,netUsd:closed.length?closed.reduce((sum,t)=>sum+Number(t.pnl),0):null};
+  // Rules the journal can check for a past session (the news window needs that day's calendar: not counted here).
+  const rules=normalizeRules(item.rules),checked=(['maxTrades','stopAfterLosses','allowedSetups','riskPct'] as const).filter(k=>rules[k].enabled&&(k!=='allowedSetups'||rules.allowedSetups.value.length>0));
+  const status=sessionStatus(own,accounts,rules,new Map(accounts.map(a=>[a.id,Number(a.initialBalance)])));
+  const broken=[...new Set(status.violations.map(v=>v.rule))].filter(r=>(checked as readonly string[]).includes(r));
+  const units=buildUnits(own,byId,'idea'),withR=units.filter(u=>u.r!==null);
+  return {...item,ideas:new Set(own.map(t=>t.ideaId)).size,executions:own.length,netUsd:closed.length?closed.reduce((sum,t)=>sum+Number(t.pnl),0):null,
+   totalR:withR.length?withR.reduce((n,u)=>n+u.r!,0):null,rulesChecked:checked.length,rulesBroken:broken};
  });
+ const onlyAccount=params.get('account');if(onlyAccount)sessions=sessions.filter(s=>s.accounts.some(x=>x.accountId===onlyAccount));
+ if(params.get('broken')==='1')sessions=sessions.filter(s=>(s.rulesBroken?.length??0)>0);
  if(q){const needle=q.toLowerCase();sessions=sessions.filter(s=>[s.notes,s.intention,s.scenarios,s.wentWell,s.toImprove,...s.instruments.flatMap(i=>[i.symbol,i.levels])].some(v=>v.toLowerCase().includes(needle)));}
  return {sessions:sessions.slice((page-1)*size,page*size),total:sessions.length,page,pageSize:size};
 }
@@ -790,6 +799,13 @@ export async function listInsightUnits(userId:string,params:URLSearchParams){
  const bounds=periodBounds(period,validDay(params.get('today'))),trades=(await loadTrades(db,userId,accounts.map(a=>a.id))).filter(t=>inPeriod(t,bounds));
  return {units:buildUnits(trades,new Map(accounts.map(a=>[a.id,a])),countBy).map(toInsightUnit),countBy,accounts:accounts.length,period};
 }
+/** The most recent month with a dated trade in the scope (the calendar opens there), or null. */
+export async function latestTradeMonth(userId:string,params:URLSearchParams){
+ const db=await supabaseServer(),{scope}=await scopeFor(db,userId,params);
+ if(!scope.accountIds.length)return null;
+ const {data,error}=await db.from('trade_records').select('date').eq('user_id',userId).in('accountId',scope.accountIds).not('date','is',null).order('date',{ascending:false}).limit(1).maybeSingle();check(error);
+ return data?.date?String(data.date).slice(0,7):null;
+}
 export async function listCalendarTrades(userId:string,params:URLSearchParams,month:string):Promise<Trade[]> {
  const bounds=calendarMonthBounds(month);
  if(!bounds)throw new HttpError(422,'Choose a valid calendar month.');
@@ -837,15 +853,17 @@ export interface FullTourState {status:'completed'|'skipped';lastStep:number;ver
 export interface NavState {descriptions:boolean|null;rail:boolean;closed:string[]}
 /** Journal filters the user left set (redesign step 4), restored on their next visit. */
 export interface JournalFilters {outcome?:string;symbol?:string;side?:string;setup?:string;from?:string;to?:string;account?:string}
-export interface GuideState {welcomeSeen:boolean;tours:Record<string,'done'|'skipped'>;tips:boolean;checklistHidden:boolean;full:FullTourState|null;nav:NavState;overviewHidden:boolean|null;journalFilters:JournalFilters}
-export const defaultGuide=():GuideState=>({welcomeSeen:false,tours:{},tips:true,checklistHidden:false,full:null,nav:{descriptions:null,rail:false,closed:[]},overviewHidden:null,journalFilters:{}});
+export interface GuideState {welcomeSeen:boolean;tours:Record<string,'done'|'skipped'>;tips:boolean;checklistHidden:boolean;full:FullTourState|null;nav:NavState;overviewHidden:boolean|null;journalFilters:JournalFilters;statsTab:StatsTab|null}
+export type StatsTab='summary'|'instrument'|'time'|'setup'|'risk';
+const STATS_TABS:StatsTab[]=['summary','instrument','time','setup','risk'];
+export const defaultGuide=():GuideState=>({welcomeSeen:false,tours:{},tips:true,checklistHidden:false,full:null,nav:{descriptions:null,rail:false,closed:[]},overviewHidden:null,journalFilters:{},statsTab:null});
 const NAV_SECTIONS=new Set(['trading','tools','community','account']);
 function journalFiltersDto(raw:unknown):JournalFilters{const f=(raw&&typeof raw==='object'?raw:{}) as Record<string,unknown>;const out:JournalFilters={};
  for(const k of ['outcome','symbol','side','setup','from','to','account'] as const){const v=f[k];if(typeof v==='string'&&v&&v.length<=80)out[k]=v;}return out;}
 function navDto(raw:unknown):NavState{const n=(raw&&typeof raw==='object'?raw:{}) as Partial<NavState>;return {descriptions:typeof n.descriptions==='boolean'?n.descriptions:null,rail:n.rail===true,closed:Array.isArray(n.closed)?[...new Set(n.closed.filter(x=>typeof x==='string'&&NAV_SECTIONS.has(x)))]:[]};}
 function guideDto(raw:unknown):GuideState{const g=(raw&&typeof raw==='object'?raw:{}) as Partial<GuideState>;const tours=g.tours&&typeof g.tours==='object'?Object.fromEntries(Object.entries(g.tours).filter(([k,v])=>/^[a-z_-]{1,30}$/.test(k)&&(v==='done'||v==='skipped'))):{};const f=g.full as Partial<FullTourState>|null|undefined;
  const full=f&&(f.status==='completed'||f.status==='skipped')&&Number.isInteger(f.lastStep)&&Number.isInteger(f.version)?{status:f.status,lastStep:Number(f.lastStep),version:Number(f.version)}:null;
- return {welcomeSeen:g.welcomeSeen===true,tours,tips:g.tips!==false,checklistHidden:g.checklistHidden===true,full,nav:navDto(g.nav),overviewHidden:typeof g.overviewHidden==='boolean'?g.overviewHidden:null,journalFilters:journalFiltersDto(g.journalFilters)};}
+ return {welcomeSeen:g.welcomeSeen===true,tours,tips:g.tips!==false,checklistHidden:g.checklistHidden===true,full,nav:navDto(g.nav),overviewHidden:typeof g.overviewHidden==='boolean'?g.overviewHidden:null,journalFilters:journalFiltersDto(g.journalFilters),statsTab:STATS_TABS.includes(g.statsTab as StatsTab)?g.statsTab as StatsTab:null};}
 /** Facts for the "Getting started" checklist. */
 async function guideProgress(db:Db,userId:string){
  const [templates,closed,trades]=await Promise.all([

@@ -90,7 +90,8 @@ export interface TradingSession {
 /** Pre-market completed = session open; session completed = closed; post-market completed = reviewed. */
 export type SessionState='premarket_completed'|'session_completed'|'postmarket_completed';
 /** A session in the history list, with its trade count and result. */
-export type SessionSummary=TradingSession&{ideas:number;executions:number;netUsd:number|null};
+/** A session in the history: trades, money, realized R and the journal-checkable rules (checked count, broken rule keys). */
+export type SessionSummary=TradingSession&{ideas:number;executions:number;netUsd:number|null;totalR?:number|null;rulesChecked?:number;rulesBroken?:string[]};
 export interface InstrumentSpec {symbol:string;pointValue:string;lotStep:string}
 export type NotificationType='friend_request'|'friend_activity'|'reminder'|'news_alert'|'risk_alert'|'platform';
 export interface AppNotification {id:string;type:NotificationType;payload:Record<string,unknown>;link:string;readAt:string|null;createdAt:string}

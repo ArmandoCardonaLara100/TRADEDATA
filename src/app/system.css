@@ -120,3 +120,83 @@ button.r-est{border:1px solid color-mix(in srgb,var(--warning) 35%,transparent);
 .instrument-cell{display:inline-flex;flex-direction:column;align-items:flex-start;line-height:1.25}
 .mobile-date{display:none;font-size:11px;color:var(--muted);font-weight:400}
 @media(max-width:767px){.journal-table .col-date{display:none}.journal-table .mobile-date{display:block}.journal-table .instrument-button img,.journal-table .instrument-button .instrument-icon{width:20px;height:20px}}
+
+/* Estadísticas (redesign step 5) */
+.stats-tabs{display:flex;gap:4px;overflow-x:auto;margin:4px 0 20px;padding:4px;border:1px solid var(--border);border-radius:12px;background:var(--card);scrollbar-width:thin}
+.stats-tabs button{flex:0 0 auto;border:0;background:transparent;color:var(--text-2);font-weight:600;font-size:13px;padding:8px 14px;border-radius:8px;white-space:nowrap}
+.stats-tabs button.selected{background:var(--primary-bg);color:var(--primary-text)}
+.stats-tabs button:hover:not(.selected){background:var(--card-raised);color:var(--text)}
+.stats-panel{display:flex;flex-direction:column;gap:20px}
+.stat-grid.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+@media(max-width:900px){.stat-grid.two{grid-template-columns:1fr}}
+.works-list{list-style:none;margin:0;padding:0 20px 20px;display:grid;gap:10px}
+.works-list li{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:var(--card-raised)}
+.works-list p{flex:1 1 260px;color:var(--text);font-size:14px;font-variant-numeric:tabular-nums}
+.works-sample{font-size:12px;color:var(--muted)}
+.works-small{font-size:11px;font-weight:650;color:var(--warning);background:var(--warning-bg);border-radius:5px;padding:2px 6px}
+.breakdown-table{width:100%}
+.breakdown-table th[scope=row]{font-weight:600;color:var(--text);text-align:left}
+.breakdown-table thead th{white-space:nowrap}
+.sort-button{border:0;background:none;padding:0;color:inherit;font:inherit;cursor:pointer}
+.pnl-cell{display:inline-flex;align-items:center;justify-content:flex-end;gap:8px;min-width:150px;width:100%}
+.pnl-bar{display:block;height:6px;border-radius:3px;max-width:70px;flex:0 1 auto}
+.pnl-bar.up{background:var(--profit)}.pnl-bar.down{background:var(--loss)}
+.weekday-bars{list-style:none;margin:0;padding:4px 20px 20px;display:grid;gap:10px}
+.weekday-bars li{display:grid;grid-template-columns:48px 1fr minmax(150px,auto);align-items:center;gap:12px;font-size:13px}
+.weekday-name{color:var(--text-2)}
+.weekday-track{height:10px;border-radius:5px;background:var(--card-raised);overflow:hidden}
+.weekday-bar{display:block;height:100%;border-radius:5px}
+.weekday-bar.up{background:var(--profit)}.weekday-bar.down{background:var(--loss)}
+.weekday-value{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.heatmap{border-collapse:separate;border-spacing:3px;margin:0 16px 16px}
+.heatmap th{font-size:11px;font-weight:600;color:var(--muted);padding:2px 6px}
+.heatmap td{min-width:56px;height:34px;text-align:center;font-size:11px;font-weight:600;border-radius:6px;font-variant-numeric:tabular-nums}
+.heatmap td.empty{background:transparent;border:1px dashed var(--border)}
+.heatmap td.up{background:var(--profit-bg);color:var(--profit)}
+.heatmap td.down{background:var(--loss-bg);color:var(--loss)}
+.heatmap td.neutral{background:var(--card-raised);color:var(--text-2)}
+.streak-dots{list-style:none;margin:0;padding:4px 20px 20px;display:flex;flex-wrap:wrap;gap:6px}
+.streak-dots li{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700}
+.streak-dots li.win{background:var(--profit);color:var(--on-status)}
+.streak-dots li.loss{background:var(--loss);color:var(--on-status)}
+.streak-dots li.breakeven{background:var(--card-raised);color:var(--text-2);border:1px solid var(--border)}
+@media(max-width:580px){.weekday-bars li{grid-template-columns:40px 1fr;}.weekday-value{grid-column:1/-1;text-align:left}}
+
+/* Calendario (redesign step 5): summary on top, Monday weeks with a week total, tinted days, session dot. */
+.calendar-summary-top{margin-bottom:20px}
+.calendar-summary-top .calendar-summary-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;padding:0 20px 20px;margin:0}
+.calendar-summary-top dd{font-size:16px;font-weight:700;font-variant-numeric:tabular-nums;margin:2px 0 0}
+.calendar-summary-top dt{font-size:12px;color:var(--muted)}
+@media(max-width:1100px){.calendar-summary-top .calendar-summary-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:580px){.calendar-summary-top .calendar-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.calendar-layout.single{display:block}
+.calendar-weekdays.with-week,.calendar-grid.with-week{grid-template-columns:repeat(7,minmax(0,1fr)) minmax(72px,.9fr)}
+.calendar-week-head{color:var(--muted)}
+.calendar-week-total{display:flex;flex-direction:column;justify-content:center;align-items:flex-end;gap:2px;padding:8px;border-radius:10px;background:var(--card-raised);font-variant-numeric:tabular-nums;min-width:0}
+.calendar-week-total small{font-size:10px;color:var(--muted)}
+.calendar-week-total strong{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.calendar-day.profit{background:var(--profit-bg)}
+.calendar-day.loss{background:var(--loss-bg)}
+.calendar-session-dot{position:absolute;top:8px;right:8px;width:7px;height:7px;border-radius:50%;background:var(--primary);display:block}
+.calendar-day{position:relative}
+.calendar-legend i.session{background:var(--primary);border-radius:50%}
+.calendar-drawer{width:min(440px,100vw);overflow-y:auto}
+.calendar-drawer .help-drawer-head p{font-size:12px;margin-top:2px}
+.calendar-trade-open{float:right;font-size:12px;border:0;background:none;cursor:pointer}
+.calendar-session-plan,.calendar-session-close{font-size:13px;color:var(--text)}
+.calendar-session-rules{font-size:13px;font-weight:600;color:var(--text-2)}
+.calendar-session-rules.broken{color:var(--loss)}
+@media(max-width:767px){.calendar-weekdays.with-week,.calendar-grid.with-week{grid-template-columns:repeat(7,minmax(0,1fr))}.calendar-week-head{display:none}.calendar-week-total{grid-column:1/-1;flex-direction:row;justify-content:space-between;align-items:center;padding:6px 10px}}
+
+/* Sesiones operativas: cards with accounts, rules respected (broken in --loss), day P&L and R, calendar link. */
+article.session-card{display:flex;flex-direction:column;gap:8px;padding:0;overflow:hidden}
+.session-card-main{display:flex;flex-direction:column;gap:8px;width:100%;padding:16px 16px 4px;border:0;background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer}
+.session-card-accounts{font-size:12px;color:var(--text-2)}
+.session-card-rules{font-size:13px;font-weight:600;color:var(--text-2)}
+.session-card-rules.broken{color:var(--loss)}
+.session-card.has-broken{border-color:color-mix(in srgb,var(--loss) 40%,var(--border))}
+.session-card-mood{font-size:12px;color:var(--muted)}
+.session-card-numbers{display:inline-flex;gap:10px;align-items:baseline;font-variant-numeric:tabular-nums}
+.session-card-calendar{padding:0 16px 14px;font-size:12px}
+.check-filter{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--text-2);white-space:nowrap}
+@media(max-width:580px){.calendar-grid.with-week .calendar-day{padding:4px 2px;min-width:0}.calendar-grid.with-week .calendar-day-result{font-size:9px;letter-spacing:-.3px;white-space:nowrap;overflow:visible;text-overflow:clip;max-width:none}}

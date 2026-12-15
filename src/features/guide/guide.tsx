@@ -15,7 +15,7 @@ import {fill} from '@/features/workspace/account-scope';
 export type FullTourState={status:'completed'|'skipped';lastStep:number;version:number};
 export type NavState={descriptions:boolean|null;rail:boolean;closed:string[]};
 export type JournalFilters={outcome?:string;symbol?:string;side?:string;setup?:string;from?:string;to?:string;account?:string};
-export type GuideState={welcomeSeen:boolean;tours:Record<string,'done'|'skipped'>;tips:boolean;checklistHidden:boolean;full?:FullTourState|null;nav?:NavState;overviewHidden?:boolean|null;journalFilters?:JournalFilters};
+export type GuideState={welcomeSeen:boolean;tours:Record<string,'done'|'skipped'>;tips:boolean;checklistHidden:boolean;full?:FullTourState|null;nav?:NavState;overviewHidden?:boolean|null;journalFilters?:JournalFilters;statsTab?:'summary'|'instrument'|'time'|'setup'|'risk'|null};
 type GuidePatch=Partial<Omit<GuideState,'nav'>>&{nav?:Partial<NavState>};
 export const NO_NAV:NavState={descriptions:null,rail:false,closed:[]};
 type GuideContext={guide:GuideState;update:(patch:GuidePatch)=>void;reset:()=>void;startTour:(module?:HelpModule|null)=>void;startFullTour:()=>void;openHelp:(focus?:'r')=>void;showOverview:()=>void;module:HelpModule|null;touring:boolean};
