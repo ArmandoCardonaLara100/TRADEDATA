@@ -1,28 +1,24 @@
 import {D,sum} from '../calculations/decimal';
 import type {CountBy,Trade,TradingAccount} from '@/types/trading';
 import {buildUnits,executionRisk} from './multi-account';
+import {initialRisk,type RiskTrade} from './risk';
 
 /**
- * R-multiple rules, shared by Overview, Statistics, Journal and Calendar.
+ * R-multiple rules, shared by Overview, Statistics, Journal and Calendar. 1 R and realized R are
+ * defined once in ./risk (stop-based, else recorded risk %, else the account default = "estimated").
  *
- *   R of an account position = net P&L ($, after commission) / initial risk ($)
- *   initial risk = account starting balance x risk % recorded on the trade
- *
- * - When the trade has no risk %, the account's default risk % is used and the
- *   position is marked "estimated".
- * - When neither exists, the position has no R. It is never counted as 0R:
- *   it is left out of R totals and reported as "missing".
+ * - When neither a stop, a recorded risk nor a default exists, the position has no R. It is never
+ *   counted as 0R: it is left out of R totals and reported as "missing".
  * - Total R sums R; Average R divides by the positions (or trades) with R.
- * - Per account: R of each position uses that account's own money and risk.
- *   Per trade (shared on several accounts): the trade's R is the average of its
- *   accounts' R, so one decision counts once.
+ * - Per trade shared on several accounts: the trade's R is the average of its accounts' R, so one
+ *   decision counts once.
  */
 type AccountLike=Pick<TradingAccount,'id'|'name'|'initialBalance'|'breakEvenBand'|'defaultRiskPercent'>;
+/** 'trade': measured from the stop or recorded on the trade; 'default': estimated with the account default. */
 export type RSource='trade'|'default'|'none';
-
-const positive=(v:string|null|undefined)=>{try{return v!==null&&v!==undefined&&String(v).trim()!==''&&new D(v).gt(0);}catch{return false;}};
-export function rSource(trade:Pick<Trade,'riskPercent'>,account:Pick<TradingAccount,'defaultRiskPercent'>):RSource{
- return positive(trade.riskPercent)?'trade':positive(account.defaultRiskPercent)?'default':'none';
+export function rSource(trade:RiskTrade,account:Pick<TradingAccount,'initialBalance'|'defaultRiskPercent'>):RSource{
+ const source=initialRisk(trade,account).source;
+ return source==='stop'||source==='recorded'?'trade':source;
 }
 
 export interface RAuditRow{accountId:string;closed:number;netUsd:number;r:number|null;averageRiskUsd:number|null;withRisk:number;estimated:number;missing:number;missingUsd:number}

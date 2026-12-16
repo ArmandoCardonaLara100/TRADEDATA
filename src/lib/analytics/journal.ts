@@ -1,5 +1,6 @@
 import { D, mean, ratio, sum } from '../calculations/decimal';
 import type { Outcome, Trade, TradingAccount } from '@/types/trading';
+import { plannedR as plannedRFor, realizedR as realizedRFor } from './risk';
 
 export function classify(pnl: string | number | null, band: string | number): Outcome {
  if (pnl === null) return 'open';
@@ -26,14 +27,19 @@ export function calculateWinningRiskReward(
  }
 }
 
-/** Optional overrides for combined (multi-account) analytics; defaults keep workbook parity. */
+/** Optional overrides for combined (multi-account) analytics. */
 export interface AnalyticsOptions {
  outcome?: (trade: Trade) => Exclude<Outcome,'open'>;
  realizedR?: (trade: Trade) => number | null;
+ /** Equity just before the first trade in view (a filtered period): drawdown starts from it. Defaults to the starting balance. */
+ openingEquity?: string | number;
 }
 
-/** H/I/J use initial capital, not peak equity. See docs/IMPLEMENTATION.md. */
-export function calculateAnalytics(trades: Trade[], account: Pick<TradingAccount,'initialBalance'|'breakEvenBand'|'baselineBreakEven'|'riskMetric'>&{defaultRiskPercent?:string|null}, options: AnalyticsOptions = {}) {
+/**
+ * Account statistics. Returns are on starting capital; drawdown is peak-to-trough on equity
+ * (redesign step 4: replaces the workbook's "points of starting capital"). See docs/IMPLEMENTATION.md.
+ */
+export function calculateAnalytics(trades: Trade[], account: Pick<TradingAccount,'initialBalance'|'breakEvenBand'|'baselineBreakEven'|'riskMetric'>&{defaultRiskPercent?:string|null;riskBalance?:string}, options: AnalyticsOptions = {}) {
  const initial = new D(account.initialBalance);
  if (!initial.isFinite() || initial.lte(0)) throw new Error('Initial balance must be positive.');
  const ordered = [...trades].sort((a,b)=>a.sequence-b.sequence);
@@ -46,13 +52,18 @@ export function calculateAnalytics(trades: Trade[], account: Pick<TradingAccount
  const net = sum(completed.map(t=>t.pnl!));
  const totalGrossResult=sum(completed.map(t=>t.grossPnl??t.pnl!)).toNumber();
  const totalCommissions=sum(completed.map(t=>t.commission||'0')).toNumber();
- let cumulative = new D(0), peak = new D(0), maxDrawdown = new D(0);
+ // Drawdown % = (equity − previous equity peak) ÷ previous equity peak × 100, over the trades in view,
+ // starting from the equity just before them. The money amount is kept for the recovery factor.
+ const opening = options.openingEquity!==undefined&&new D(options.openingEquity).gt(0) ? new D(options.openingEquity) : initial;
+ let cumulative = new D(0), peakEquity = opening, maxDrawdown = new D(0), maxDrawdownAmount = new D(0);
  const equity = [{sequence:0, label:'Start', balance:initial.toNumber(), pnl:0, growth:0, drawdown:0, date:null as string|null}];
  for (const trade of completed) {
   cumulative = cumulative.plus(trade.pnl!);
-  peak = D.max(peak, cumulative);
-  const drawdown = cumulative.minus(peak).div(initial).times(100);
-  maxDrawdown = D.min(maxDrawdown,drawdown);
+  const current = opening.plus(cumulative);
+  peakEquity = D.max(peakEquity, current);
+  const amount = current.minus(peakEquity);
+  const drawdown = peakEquity.gt(0) ? amount.div(peakEquity).times(100) : new D(0);
+  maxDrawdown = D.min(maxDrawdown,drawdown);maxDrawdownAmount = D.min(maxDrawdownAmount,amount);
   equity.push({sequence:trade.sequence,label:`#${trade.sequence}`,balance:initial.plus(cumulative).toNumber(),pnl:Number(trade.pnl),growth:cumulative.div(initial).times(100).toNumber(),drawdown:drawdown.toNumber(),date:trade.date});
  }
  const positive = completed.filter(t=>new D(t.pnl!).gt(0));
@@ -61,9 +72,9 @@ export function calculateAnalytics(trades: Trade[], account: Pick<TradingAccount
  const realizedR = options.realizedR
   ? completed.flatMap(t=>{const r=options.realizedR!(t);return r===null?[]:[r];})
   : completed.flatMap(t=>{
-     // Same rule as the R module: the trade's risk %, else the account default; without either there is no R.
-     const risk=t.riskPercent&&new D(t.riskPercent).gt(0)?t.riskPercent:account.defaultRiskPercent&&new D(account.defaultRiskPercent).gt(0)?account.defaultRiskPercent:null;
-     return risk?[new D(t.pnl!).div(initial.times(risk)).toNumber()]:[];
+     // The one definition of R (./risk): stop, else recorded risk %, else the account default; without any there is no R.
+     const r=realizedRFor(t,{initialBalance:account.riskBalance??account.initialBalance,defaultRiskPercent:account.defaultRiskPercent??null});
+     return r===null?[]:[r];
     });
  let currentWin=0,currentLoss=0,maxWin=0,maxLoss=0;
  const winStreaks:number[]=[],lossStreaks:number[]=[];
@@ -91,7 +102,8 @@ export function calculateAnalytics(trades: Trade[], account: Pick<TradingAccount
   netProfit:net.toNumber(),totalGrossResult,totalCommissions,balance:initial.plus(net).toNumber(),roi:net.div(initial).times(100).toNumber(),
   winTotal:totalOf(wins),lossTotal:totalOf(losses),breakEvenTotal:totalOf(breakEven),
   averageWin,averageLoss:mean(losses.map(t=>t.pnl!)),averageBreakEven:mean(breakEven.map(t=>t.pnl!)),
-  averagePlannedR:mean(ordered.flatMap(t=>t.rewardRisk===null?[]:[t.rewardRisk])),
+  // Planned R only from a valid stop and take profit (./risk); null when no trade has one, so it is hidden.
+  averagePlannedR:(()=>{const v=ordered.flatMap(t=>{const p=plannedRFor(t);return p===null?[]:[p];});return v.length?v.reduce((a,b)=>a+b,0)/v.length:null;})(),
   averageDuration:mean(ordered.flatMap(t=>t.duration===null?[]:[t.duration])),
   worksheetRisk:account.riskMetric==='average-win'?(averageWin===null?null:ratio(averageWin,60)):mean(ordered.flatMap(t=>t.rewardRisk===null?[]:[t.rewardRisk])),
   worksheetBreakEvenCount,worksheetBreakEvenAverage:ratio(totalOf(breakEven),worksheetBreakEvenCount),
@@ -99,7 +111,10 @@ export function calculateAnalytics(trades: Trade[], account: Pick<TradingAccount
   largestWin:positive.length?Math.max(...positive.map(t=>Number(t.pnl))):null,
   largestLoss:negative.length?Math.min(...negative.map(t=>Number(t.pnl))):null,
   averageR:mean(realizedR),totalR:sum(realizedR).toNumber(),maxDrawdown:maxDrawdown.toNumber(),
-  currentDrawdown:equity.at(-1)!.drawdown,recoveryFactor:ratio(net.toNumber(),maxDrawdown.abs().div(100).times(initial).toNumber()),
+  maxDrawdownAmount:maxDrawdownAmount.toNumber(),
+  currentDrawdown:equity.at(-1)!.drawdown,recoveryFactor:ratio(net.toNumber(),maxDrawdownAmount.abs().toNumber()),
+  // Payoff ratio: average winning trade ÷ |average losing trade| (always positive).
+  payoffRatio:(()=>{const w=averageWin,l=mean(losses.map(t=>t.pnl!));return w===null||l===null||l===0?null:Math.abs(w/l);})(),
   maxWinStreak:maxWin,maxLossStreak:maxLoss,averageWinStreak:mean(winStreaks),averageLossStreak:mean(lossStreaks),
   equity,bySymbol:[...grouped.values()],monthly:[...monthly.values()].sort((a,b)=>a.month.localeCompare(b.month)),
   undated:completed.filter(t=>!t.date).length,

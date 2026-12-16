@@ -94,6 +94,14 @@ export function stageLedger(stage:AccountStage,trades:Trade[],withdrawals:Withdr
 }
 export type StageLedger=ReturnType<typeof stageLedger>;
 
+/**
+ * The account as one phase's statistics see it: returns and drawdown start at the phase's balance, but 1 R keeps
+ * the account's own starting balance, so a trade has the same R here, in the journal and in the calendar.
+ */
+export const stageAccount=<T extends Pick<TradingAccount,'initialBalance'>>(account:T,stage:Pick<AccountStage,'startingBalance'>)=>({...account,initialBalance:stage.startingBalance,riskBalance:account.initialBalance});
+/** Net result before a period starts: the drawdown of a filtered view begins from that equity. */
+export const netBefore=(trades:Trade[],from:string|null)=>from?sum(trades.filter(t=>t.pnl!==null&&t.date&&t.date<from).map(t=>t.pnl!)).toNumber():0;
+
 /** Everything the account page needs: every stage's ledger, the active one, totals. */
 export function accountStages(account:Pick<TradingAccount,'initialBalance'|'breakEvenBand'|'baselineBreakEven'|'riskMetric'>,trades:Trade[],stages:AccountStage[],withdrawals:Withdrawal[],today?:string){
  const ordered=sortStages(stages),byStage=tradesByStage(trades,ordered);
@@ -104,7 +112,7 @@ export function accountStages(account:Pick<TradingAccount,'initialBalance'|'brea
   withdrawn:{gross:sum(withdrawals.map(w=>w.grossProfitWithdrawn)).toNumber(),received:sum(withdrawals.map(w=>w.amountReceived)).toNumber(),count:withdrawals.length},
   statistics:(stageId:string|null)=>{
    const stage=ordered.find(s=>s.id===stageId);
-   return stage?calculateAnalytics(byStage.get(stage.id)!,{...account,initialBalance:stage.startingBalance}):calculateAnalytics(trades,account);
+   return stage?calculateAnalytics(byStage.get(stage.id)!,stageAccount(account,stage)):calculateAnalytics(trades,account);
   },
  };
 }

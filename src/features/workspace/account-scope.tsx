@@ -8,6 +8,7 @@ import {useLanguage,type MessageKey} from '@/lib/i18n';
 import {accountsScopeKey} from '@/lib/scope';
 import type {AccountGroup,CountBy,Period,TradingAccount,Units} from '@/types/trading';
 import {useWorkspace} from './context';
+import {InfoTip} from '@/components/info-tip';
 import {accountTypeKey} from './account-rules-summary';
 
 export const OPEN_SCOPE_EVENT='tradedata:open-scope-picker';
@@ -141,9 +142,8 @@ function GroupDialog({group,initialIds,onClose}:{group?:AccountGroup;initialIds:
 
 /** "Showing" chips plus count-by, units and period controls for scoped pages. */
 /** Small (i) with an explanation on hover, focus or tap. */
-export function InfoTip({label,text}:{label:string;text:string}){
- return <span className="info-tip" tabIndex={0} role="button" aria-label={label}><Info size={13}/><span className="info-tip-text" role="tooltip">{text}</span></span>;
-}
+// The shared (i) tooltip (hover, focus and tap; never clipped).
+export {InfoTip};
 export function ScopeBar({units:showUnits=true,period:showPeriod=true,explain=true,stage:showStage=false}:{units?:boolean;period?:boolean;explain?:boolean;stage?:boolean}){
  const {scopedAccounts,countBy,units,period,setCountBy,setUnits,setPeriod,mixedCurrency,loading,stages,stage,setStage}=useWorkspace(),{t}=useLanguage();
  const multi=scopedAccounts.length>1;

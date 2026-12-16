@@ -75,3 +75,48 @@ tbody tr:hover>td{background:color-mix(in srgb,var(--card-raised) 70%,transparen
 
 /* Text on profit/loss fills: white in light, dark in dark (the bright dark-theme green fails with white). */
 .button.danger,.stage-stepper li.done .stage-step-index,.stage-stepper li.breached .stage-step-index,.session-step.done>span,.button.begin-session{color:var(--on-status)}
+
+/* (i) metric tooltips (components/info-tip.tsx): a button with a popover at the end of <body>. */
+button.info-tip{border:0;background:transparent;padding:2px;margin-left:4px;border-radius:50%;color:var(--muted);cursor:help;display:inline-flex;vertical-align:middle;line-height:0}
+button.info-tip:hover,button.info-tip[aria-expanded=true]{color:var(--link)}
+.info-pop{position:fixed;z-index:90;display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-radius:10px;background:var(--card-raised);border:1px solid var(--border);box-shadow:0 12px 32px color-mix(in srgb,var(--shade) 18%,transparent);color:var(--text);font-size:12px;font-weight:400;line-height:1.5;text-transform:none;letter-spacing:0;white-space:normal;text-align:left}
+.info-pop.above{transform:translateY(-100%)}
+.info-pop-example{color:var(--text-2);font-variant-numeric:tabular-nums}
+
+/* Resumen: small-sample note under the KPIs, "¿Qué es la R?" link, the R answer in the help drawer. */
+.small-sample-note{margin:-8px 0 20px;font-size:12px;color:var(--muted)}
+.what-is-r{margin-top:12px;font-size:12px;border:0;background:none;padding:0;cursor:pointer}
+.help-answer{padding:12px 14px;border-radius:10px;background:var(--primary-bg);color:var(--text)}
+.help-answer h3{font-size:14px;margin-bottom:4px}
+.help-answer p{color:var(--text);font-size:13px}
+.stat-list dt{display:flex;align-items:center}
+
+/* Diario: filters, summary strip, skeleton rows, realized R with "est.", notes icon. */
+.journal-filters{flex-wrap:wrap;gap:8px}
+.journal-filters .filter-control{min-width:0}
+.journal-filters .date-filter{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2)}
+.journal-filters .date-filter .filter-control{width:auto}
+.journal-summary{margin:0;padding:10px 20px;border-top:1px solid var(--border);border-bottom:1px solid var(--border);background:var(--card-raised);font-size:13px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
+.journal-table .nowrap,.journal-table td.numeric{white-space:nowrap}
+.realized-r{display:inline-flex;align-items:center;gap:4px}
+button.r-est{border:1px solid color-mix(in srgb,var(--warning) 35%,transparent);background:var(--warning-bg);color:var(--warning);font-size:10px;font-weight:650;line-height:1;padding:2px 5px;border-radius:5px;cursor:help}
+.notes-button{width:30px;height:30px}
+.is-refreshing{opacity:.6;transition:opacity .15s}
+.skeleton-table td{padding-top:14px;padding-bottom:14px}
+.skeleton{display:block;height:12px;border-radius:6px;background:linear-gradient(90deg,var(--card-raised),color-mix(in srgb,var(--border) 60%,var(--card-raised)),var(--card-raised));background-size:200% 100%;animation:skeleton 1.4s ease-in-out infinite}
+@keyframes skeleton{from{background-position:200% 0}to{background-position:-200% 0}}
+@media(prefers-reduced-motion:reduce){.skeleton{animation:none}.is-refreshing{transition:none}}
+@media(max-width:767px){.journal-filters{display:grid;grid-template-columns:1fr 1fr}.journal-filters .search-box{grid-column:1/-1}.journal-filters .date-filter{flex-direction:column;align-items:stretch}.journal-filters .date-filter .filter-control{width:100%}.journal-summary{padding:10px 12px}}
+.trade-risk{margin-top:16px}
+.trade-risk h3{font-size:14px;margin-bottom:8px}
+.trade-risk dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0}
+.trade-risk dt{font-size:12px;color:var(--muted)}
+.trade-risk dd{margin:2px 0 0;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+.trade-provenance{margin-top:12px}
+@media(max-width:580px){.trade-risk dl{grid-template-columns:1fr 1fr}}
+.journal-filters .search-box,.journal-filters .search-box input{width:100%}
+@media(max-width:767px){.journal-table :is(.col-num,.col-dir,.col-setup,.col-notes,.col-open){display:none}.journal-table th,.journal-table td{padding-left:8px;padding-right:8px}}
+.trade-prices dl{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}
+.instrument-cell{display:inline-flex;flex-direction:column;align-items:flex-start;line-height:1.25}
+.mobile-date{display:none;font-size:11px;color:var(--muted);font-weight:400}
+@media(max-width:767px){.journal-table .col-date{display:none}.journal-table .mobile-date{display:block}.journal-table .instrument-button img,.journal-table .instrument-button .instrument-icon{width:20px;height:20px}}

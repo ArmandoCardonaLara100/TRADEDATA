@@ -15,6 +15,8 @@ export interface Trade {
  session: string; tags: string; sourceRow: number | null; version: number;
  ideaId: string;
  /** Planned levels and size (trading sessions); null on older trades. */
+ /** Value of a 1.0 price move for 1 lot, attached by the server from the user's instrument values (R from the stop). */
+ pointValue?: number | null;
  entryPrice?: string | null; stopPrice?: string | null; targetPrice?: string | null; exitPrice?: string | null; lots?: string | null; sessionId?: string | null;
  /** Catalog instrument; null for historical symbols that are not in the catalog. */
  instrumentId?: string | null;
