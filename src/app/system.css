@@ -212,3 +212,5 @@ article.session-card{display:flex;flex-direction:column;gap:8px;padding:0;overfl
 /* Phones: the day keeps its number of trades in short form; screen readers still get the full text. */
 .count-short{display:none}
 @media(max-width:580px){.calendar-day-count{display:block}.count-short{display:inline}.count-full{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
+/* A notice that reports a failure never looks like a success. */
+.notice.is-error{background:var(--loss-bg);border-color:color-mix(in srgb,var(--loss) 45%,var(--border));color:var(--loss)}.notice.is-error svg{color:var(--loss)}

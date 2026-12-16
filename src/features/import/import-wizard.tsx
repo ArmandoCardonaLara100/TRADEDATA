@@ -174,7 +174,9 @@ export function ImportWizard(){
  /** Undo from the message: works after leaving this page; if the finished import is still on screen, it starts over. */
  async function undoFromToast(id:string){
   try{const {removed,kept}=await undoImportJob(id);notify(undoneText(removed,kept));if(currentImport.current===id)startOver();await refresh();}
-  catch(e){notify(e instanceof ApiError&&(e.status===422||e.status===404)?t('jimport.toast.cannotUndo'):importError(e));}
+  catch(e){
+   if(e instanceof ApiError&&(e.status===422||e.status===404))notify(t('jimport.toast.cannotUndo'),null,'error');
+   else notify(t('jimport.toast.undoFailed'),{label:t('jimport.toast.retry'),run:()=>undoFromToast(id)},'error');}
  }
  async function undo(){
   setBusy('undo');setError('');

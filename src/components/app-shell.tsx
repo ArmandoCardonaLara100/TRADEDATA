@@ -3,7 +3,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import {usePathname} from 'next/navigation';
 import {createContext,useContext,useEffect,useRef,useState} from 'react';
-import {Menu,MoreHorizontal,Upload,Check,X,ArrowUpRight,PlayCircle} from 'lucide-react';
+import {Menu,MoreHorizontal,Upload,Check,X,ArrowUpRight,PlayCircle,TriangleAlert} from 'lucide-react';
 import {LegalLinks} from '@/components/legal-links';
 import {useWorkspace} from '@/features/workspace/context';
 import {AccountDialog} from '@/features/workspace/account-dialog';
@@ -50,7 +50,7 @@ export function AppShell({children,user,fullAdmin=false}:{children:React.ReactNo
 
 function Shell({children,user,fullAdmin}:{children:React.ReactNode;user:ShellUser;fullAdmin:boolean}){
  const pathname=usePathname(),{t,language}=useLanguage(),g=useGuide();
- const {error,notice,noticeAction,notify,loading}=useWorkspace() as ReturnType<typeof useWorkspace>&{noticeAction?:{label:string;run:()=>void}|null};
+ const {error,notice,noticeAction,noticeTone,notify,loading}=useWorkspace();
  // A confirmation is plain text in the language it was raised in: dismiss it when the language changes.
  useEffect(()=>{notify('');},[language,notify]);
  const [drawer,setDrawer]=useState(false),[drawerByTour,setDrawerByTour]=useState(false),[more,setMore]=useState(false),[newAccount,setNewAccount]=useState(false),[editAccount,setEditAccount]=useState<TradingAccount|null>(null),[importOpen,setImportOpen]=useState(false),[deleteTarget,setDeleteTarget]=useState<TradingAccount|null>(null),[logoutError,setLogoutError]=useState(''),[logoutBusy,setLogoutBusy]=useState(false);
@@ -106,7 +106,7 @@ function Shell({children,user,fullAdmin}:{children:React.ReactNode;user:ShellUse
    </header>
    {loading&&<div className="loading-line" aria-label={t('common.updatingAccount')}/>}
    <main id="main" className="main-content">{showQuoteTicker&&<QuoteTicker/>}<ErrorMessage error={error||logoutError}/>
-    {notice&&<div className="notice" role="status"><Check size={17}/><span>{notice}</span>{noticeAction&&<button type="button" className="text-link notice-action" onClick={()=>{const run=noticeAction.run;notify('');void run();}}>{noticeAction.label}</button>}<button className="icon-button" onClick={()=>notify('')} aria-label={t('common.dismissNotification')}><X size={16}/></button></div>}
+    {notice&&<div className={`notice ${noticeTone==='error'?'is-error':''}`} role={noticeTone==='error'?'alert':'status'}>{noticeTone==='error'?<TriangleAlert size={17}/>:<Check size={17}/>}<span>{notice}</span>{noticeAction&&<button type="button" className="text-link notice-action" onClick={()=>{const run=noticeAction.run;notify('');void run();}}>{noticeAction.label}</button>}<button className="icon-button" onClick={()=>notify('')} aria-label={t('common.dismissNotification')}><X size={16}/></button></div>}
     {children}</main>
    <footer className="app-footer"><span>TRADEDATA <span className="footer-dot">·</span> {t('common.footerMotto')}</span><LegalLinks className="legal-links shell-footer-legal"/><button onClick={()=>setImportOpen(true)}><Upload size={13}/>{t('app.import')}<ArrowUpRight size={13}/></button></footer>
   </div>
