@@ -60,7 +60,7 @@ export const previewChange=(accountId:string,request:ChangeRequest)=>api<PhaseCh
 export const confirmChange=(accountId:string,request:ChangeRequest,token:string,keep:string[]=[])=>api<PhaseChange>(`/api/accounts/${accountId}/stages/change`,{method:'POST',body:JSON.stringify({...request,confirm:true,token,keep})});
 
 /** Every trade the change would move, with the choice to leave some where they are. */
-export function ChangePreview({accountId,request,initial,currency,danger,onDone,onCancel}:{accountId:string;request:ChangeRequest;initial:PhaseChange;currency:string;danger?:boolean;onDone:()=>void;onCancel:()=>void}){
+export function ChangePreview({accountId,request,initial,currency,danger,first,onDone,onCancel}:{accountId:string;first?:boolean;request:ChangeRequest;initial:PhaseChange;currency:string;danger?:boolean;onDone:()=>void;onCancel:()=>void}){
  const {t}=useLanguage(),[preview,setPreview]=useState(initial),[keep,setKeep]=useState<string[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState(''),[changed,setChanged]=useState(false);
  const groups=new Map<string,PhaseMove[]>();
  for(const move of preview.moves){const key=`${move.from}>${move.to}`;groups.set(key,[...(groups.get(key)||[]),move]);}
@@ -72,7 +72,7 @@ export function ChangePreview({accountId,request,initial,currency,danger,onDone,
    else setError(phaseError(e,t));
   }finally{setBusy(false);}
  }
- return <Modal open onOpenChange={open=>{if(!open&&!busy)onCancel();}} title={t('phase.previewTitle')} description={preview.boundaryAt?fill(t('phase.boundary'),{date:formatDate(preview.boundaryAt,{timeZone:preview.zone,withTime:true}),zone:preview.zone}):t('phase.undoHint')}>
+ return <Modal open onOpenChange={open=>{if(!open&&!busy)onCancel();}} title={t('phase.previewTitle')} description={preview.boundaryAt?fill(t(first?'phase.startsAt':'phase.boundary'),{date:formatDate(preview.boundaryAt,{timeZone:preview.zone,withTime:true}),zone:preview.zone}):t('phase.undoHint')}>
   <div className="phase-preview">
    <ErrorMessage error={error}/>
    {changed&&<p className="info-note" role="status">{t('phase.changed')}</p>}

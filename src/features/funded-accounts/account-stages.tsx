@@ -244,7 +244,7 @@ function StageForm({mode,data,onDone,onCancel}:{mode:'advance'|'funded'|'lost'|'
   {mode!=='edit'&&<Field label={t('stages.note')}><input maxLength={500} value={values.note} placeholder={t('stages.optional')} onChange={e=>set({note:e.target.value})}/></Field>}
   {mode!=='edit'&&mode!=='start'&&<p className="info-note">{t('stages.keepTrades')}</p>}
   <div className="dialog-actions"><Button type="button" variant="secondary" onClick={onCancel}>{t('app.cancel')}</Button><Button loading={busy} variant={lost&&mode!=='edit'?'danger':'primary'}>{t('phase.review')}</Button></div>
-  {preview&&<ChangePreview accountId={data.account.id} request={preview.request} initial={preview.result} currency={data.account.currency} danger={lost&&mode!=='edit'} onDone={()=>{setPreview(null);onDone();}} onCancel={()=>setPreview(null)}/>}
+  {preview&&<ChangePreview accountId={data.account.id} request={preview.request} initial={preview.result} currency={data.account.currency} danger={lost&&mode!=='edit'} first={!picks} onDone={()=>{setPreview(null);onDone();}} onCancel={()=>setPreview(null)}/>}
  </form>;
 }
 
