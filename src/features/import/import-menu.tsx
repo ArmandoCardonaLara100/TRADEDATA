@@ -4,6 +4,7 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {ChevronDown,FileSpreadsheet,History,Landmark,Trash2,Undo2,Upload} from 'lucide-react';
 import {Button,ErrorMessage} from '@/components/ui';
+import {undoImportJob} from '@/lib/import/undo';
 import {api,message} from '@/lib/client';
 import {useLanguage,type MessageKey} from '@/lib/i18n';
 import {useWorkspace} from '@/features/workspace/context';
@@ -37,7 +38,7 @@ export function ImportHistory(){
  async function undo(job:Job){
   if(!window.confirm(t('jimport.undoConfirm')))return;
   setBusy(job.id);setError('');
-  try{let removed=0,kept=0;for(let i=0;i<200;i++){const r=await api<{removed:number;kept:number;remaining:number}>(`/api/imports/${job.id}/undo`,{method:'POST'});removed+=r.removed;kept+=r.kept;if(r.remaining===0)break;}
+  try{const {removed,kept}=await undoImportJob(job.id);
    notify(kept?fill(t('jimport.undoneKept'),{removed,kept}):fill(t('jimport.undone'),{removed}));await Promise.all([load(),refresh()]);}
   catch(e){setError(message(e));}finally{setBusy('');}
  }

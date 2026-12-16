@@ -62,7 +62,7 @@ describe('migration on existing data',()=>{
   expect(rows).toEqual({ideas:18,trades:18,max:1,orphans:0,crossOwner:0});
  });
  test('accounts receive stable, distinct colors per user',async()=>{
-  const colors=(await h.db.query<{color:string}>('select color from public.account_records where user_id=$1 order by "createdAt"',[a])).rows.map(r=>r.color);
+  const colors=(await h.db.query<{color:string}>('select color from public.account_records where user_id=$1 order by "createdAt",id',[a])).rows.map(r=>r.color); // the migration's own order: accounts can share a millisecond
   expect(colors).toEqual(['#4c8dff','#36b88f','#f5a524','#a78bfa']);
  });
 });

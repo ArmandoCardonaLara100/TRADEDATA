@@ -1189,12 +1189,16 @@ export async function createImportJob(userId:string,raw:unknown){
  if(ext==='xls')throw new HttpError(422,'Excel 97–2003 files (.xls) can’t be read. In Excel choose File → Save As → Excel Workbook (.xlsx), then upload that file.');
  if(input.size>MAX_UPLOAD_BYTES)throw new HttpError(413,'Files can be up to 50 MB.');
  const db=await supabaseServer();
- const previous=await db.from('import_jobs').select('id,file_name,imported_at').eq('user_id',userId).eq('file_sha256',input.sha256).eq('status','imported').order('imported_at',{ascending:false}).limit(1);check(previous.error);
+ // Earlier imports of this exact file, with the account each went to (the dialog compares account ids).
+ const previous=await db.from('import_jobs').select('id,file_name,imported_at,account_id').eq('user_id',userId).eq('file_sha256',input.sha256).eq('status','imported').order('imported_at',{ascending:false}).limit(20);check(previous.error);
  const job=await db.from('import_jobs').insert({source:input.source,file_name:input.fileName,file_sha256:input.sha256,file_bytes:input.size}).select('id').single();check(job.error);
  const path=`${userId}/${job.data!.id}/source.${ext}`;
  const upload=await db.storage.from(IMPORT_BUCKET).createSignedUploadUrl(path);
  if(upload.error||!upload.data)throw new HttpError(500,'The upload could not be prepared.');
- return {jobId:job.data!.id,path,token:upload.data.token,alreadyImported:previous.data?.[0]?{fileName:previous.data[0].file_name,importedAt:previous.data[0].imported_at}:null};
+ const names=previous.data?.length?new Map(((await db.from('trading_accounts').select('id,name').eq('user_id',userId)).data||[]).map(a=>[a.id as string,a.name as string])):new Map<string,string>();
+ const imports=(previous.data||[]).map(p=>({accountId:(p.account_id as string|null)??null,accountName:p.account_id?names.get(p.account_id as string)??'':'',importedAt:p.imported_at as string}));
+ return {jobId:job.data!.id,path,token:upload.data.token,lastAccountId:previous.data?.length?await lastImportAccount(db,userId,job.data!.id):null,
+  alreadyImported:previous.data?.[0]?{fileName:previous.data[0].file_name,importedAt:previous.data[0].imported_at,imports}:null};
 }
 
 /** Step 2a: read the uploaded file, keep every row, and suggest where each column goes. */

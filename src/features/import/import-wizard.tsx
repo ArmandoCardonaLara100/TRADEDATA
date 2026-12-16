@@ -20,7 +20,8 @@ import type {FieldCards} from '@/lib/import/review';
 import type {NumberFormat} from '@/lib/import/normalize';
 import {ReviewValues,type AutoRow,type ProblemRow,type Symbol} from './review-values';
 import {TargetAccount} from './target-account';
-import {resolveImportTarget} from '@/lib/import/target';
+import {relevantPreviousImport,resolveImportTarget,type PreviousImport} from '@/lib/import/target';
+import {undoImportJob} from '@/lib/import/undo';
 import {RefreshCw} from 'lucide-react';
 
 type Account={id:string;name:string;initialBalance:string;defaultRiskPercent:string|null;currency:string};
@@ -35,10 +36,10 @@ const zones=()=>{try{return (Intl as unknown as {supportedValuesOf:(k:string)=>s
 
 /** "Bring your journal to TradeData": choose and upload, match columns, review and import. */
 export function ImportWizard(){
- const {t,language}=useLanguage(),{scope,refresh,notify}=useWorkspace();
+ const {t,language}=useLanguage(),{scope,refresh,notify,accounts:allAccounts}=useWorkspace();
  const [step,setStep]=useState<1|2|3|4|5>(1),[error,setError]=useState(''),[busy,setBusy]=useState<''|'upload'|'parse'|'review'|'import'|'undo'>('');
  const [source,setSource]=useState<SourceKey>('csv'),[file,setFile]=useState<File|null>(null),[workbook,setWorkbook]=useState(false);
- const [already,setAlready]=useState<{jobId:string;path:string;token:string;fileName:string;importedAt:string}|null>(null);
+ const [already,setAlready]=useState<{jobId:string;path:string;token:string;fileName:string;importedAt:string;previous:{accountName:string;sameAccount:boolean}|null;target:{id:string;name:string}|null}|null>(null);
  const [analysis,setAnalysis]=useState<Analysis|null>(null),[columns,setColumns]=useState<ColumnMatch[]>([]);
  const [accountId,setAccountId]=useState(''),[dateOrder,setDateOrder]=useState<DateOrder>('auto'),[fromZone,setFromZone]=useState(browserZone()),toZone=useMemo(browserZone,[]);
  const [symbols,setSymbols]=useState<Symbol[]>([]),[aliases,setAliases]=useState<Record<string,string>>({}),[picking,setPicking]=useState<string|null>(null);
@@ -57,7 +58,9 @@ export function ImportWizard(){
  // Singular wording when the count is 1.
  const n=(key:string,count:number,extra:Record<string,string|number>={})=>count===1?t(`${key}1` as MessageKey):fill(t(key as MessageKey),{count,...extra});
  const src=sourceByKey(source)!,sourceName=(k:SourceKey)=>k==='csv'?t('jimport.anyCsv'):k==='other'?t('jimport.other'):sourceByKey(k)!.name;
- const jobId=analysis?.job.id??'';
+ const jobId=analysis?.job.id??'',currentImport=useRef('');
+ const undoneText=(removed:number,kept:number)=>kept?fill(t('jimport.undoneKept'),{removed,kept}):fill(t('jimport.undone'),{removed});
+ const startOver=()=>{currentImport.current='';setResult(null);setStep(1);setAnalysis(null);setFile(null);};
  // "Import from my broker" and other links can open the wizard on a source (?source=metatrader).
  useEffect(()=>{const k=new URLSearchParams(window.location.search).get('source');if(k&&sourceByKey(k as SourceKey)?.enabled)setSource(k as SourceKey);},[]);
 
@@ -73,12 +76,19 @@ export function ImportWizard(){
  async function start(){
   if(!file)return;setBusy('upload');setError('');
   try{
-   const created=await api<{jobId:string;path:string;token:string;alreadyImported:{fileName:string;importedAt:string}|null}>('/api/imports',{method:'POST',body:JSON.stringify({source,fileName:file.name,size:file.size,sha256:await sha256(file)})});
-   if(created.alreadyImported){setAlready({...created,...created.alreadyImported});setBusy('');return;}
+   const created=await api<{jobId:string;path:string;token:string;lastAccountId:string|null;alreadyImported:{fileName:string;importedAt:string;imports:PreviousImport[]}|null}>('/api/imports',{method:'POST',body:JSON.stringify({source,fileName:file.name,size:file.size,sha256:await sha256(file)})});
+   if(created.alreadyImported){
+    // Where the trades will go (resolved as the import does) and where this file went before, compared by account id.
+    const target=resolveImportTarget({topBar:scope.accountIds,lastUsed:created.lastAccountId,accounts:allAccounts});
+    const previous=relevantPreviousImport(created.alreadyImported.imports,target?.id);
+    setAlready({...created,...created.alreadyImported,importedAt:previous?.importedAt??created.alreadyImported.importedAt,previous:previous?{accountName:previous.accountName,sameAccount:previous.sameAccount}:null,
+     target:target?{id:target.id,name:allAccounts.find(a=>a.id===target.id)?.name??''}:null});setBusy('');return;}
    await upload(created.jobId,created.path,created.token);
   }catch(e){setError(importError(e));setBusy('');}
  }
  async function upload(id:string,path:string,token:string){
+  // The destination named in the "already imported" dialog is the one this import keeps.
+  const fromDialog=already?.target?.id??null;
   setBusy('upload');setAlready(null);
   try{
    const {error:upErr}=await supabaseBrowser().storage.from(BUCKET).uploadToSignedUrl(path,token,file!,{contentType:file!.type||'text/csv'});
@@ -90,7 +100,7 @@ export function ImportWizard(){
    if(a.metatrader)setFromZone('Europe/Athens');
    // The destination, resolved once for this import: one account selected in the top bar, else the previous
    // import's account; with neither, the trader chooses (never an arbitrary one). Created/picked accounts come later.
-   setCreatedAccount(null);setAccountId(resolveImportTarget({topBar:scope.accountIds,lastUsed:a.lastAccountId,accounts:a.accounts})?.id??'');
+   setCreatedAccount(null);setAccountId((fromDialog&&a.accounts.some(x=>x.id===fromDialog)?fromDialog:null)??resolveImportTarget({topBar:scope.accountIds,lastUsed:a.lastAccountId,accounts:a.accounts})?.id??'');
    setStep(2);
   }catch(e){setError(importError(e));}finally{setBusy('');}
  }
@@ -155,16 +165,28 @@ export function ImportWizard(){
   if(!summary)return;setBusy('import');setError('');setRetry(null);setProgress({done:0,total:summary.ready});
   // Retrying is safe: only rows not yet saved as trades are imported.
   try{let done=0,outcome:Outcome|null=null;for(let i=0;i<200;i++){const r=await api<{imported:number;remaining:number;outcome?:Outcome}>(`/api/imports/${jobId}/commit`,{method:'POST'});done+=r.imported;setProgress({done,total:summary.ready});if(r.remaining===0){outcome=r.outcome??null;break;}}
-   setResult({imported:done,outcome});setStep(5);await refresh();}
+   setResult({imported:done,outcome});setStep(5);await refresh();
+   // "4 operaciones importadas en 2.1. Deshacer": this import (its id), undone exactly as from the import history.
+   const id=jobId;currentImport.current=id;
+   notify(fill(t('jimport.toast.imported'),{count:outcome?.imported??done,account:selectedAccount?.name??''}),{label:t('jimport.toast.undo'),run:()=>undoFromToast(id)});}
   catch(e){setError(`${t('jimport.err.notImported')} ${importError(e)}`);setRetry({run:()=>void runImport()});}finally{setBusy('');}
+ }
+ /** Undo from the message: works after leaving this page; if the finished import is still on screen, it starts over. */
+ async function undoFromToast(id:string){
+  try{const {removed,kept}=await undoImportJob(id);notify(undoneText(removed,kept));if(currentImport.current===id)startOver();await refresh();}
+  catch(e){
+   if(e instanceof ApiError&&(e.status===422||e.status===404))notify(t('jimport.toast.cannotUndo'),null,'error');
+   else notify(t('jimport.toast.undoFailed'),{label:t('jimport.toast.retry'),run:()=>undoFromToast(id)},'error');}
  }
  async function undo(){
   setBusy('undo');setError('');
-  try{let removed=0,kept=0;for(let i=0;i<200;i++){const r=await api<{removed:number;kept:number;remaining:number}>(`/api/imports/${jobId}/undo`,{method:'POST'});removed+=r.removed;kept+=r.kept;if(r.remaining===0)break;}
-   notify(kept?fill(t('jimport.undoneKept'),{removed,kept}):fill(t('jimport.undone'),{removed}));setResult(null);setStep(1);setAnalysis(null);setFile(null);await refresh();}
+  try{const {removed,kept}=await undoImportJob(jobId);notify(undoneText(removed,kept));startOver();await refresh();}
   catch(e){setError(importError(e));}finally{setBusy('');}
  }
  const selectedAccount=analysis?.accounts.find(a=>a.id===accountId);
+ // "«archivo» se importó el 11 dic 2026 en 6. Solo se saltan las operaciones que ya estén en la cuenta donde importas ahora (2.1)."
+ const alreadyText=(a:NonNullable<typeof already>)=>{const where=a.previous?.accountName?fill(t('jimport.alreadyIn'),{account:a.previous.accountName}):'';
+  return `${fill(t('jimport.alreadyWhen'),{name:a.fileName,date:formatDate(a.importedAt),where})} ${a.target?fill(t('jimport.alreadyScope'),{account:a.target.name}):t('jimport.alreadyScopeLater')}`;};
  // Amounts in the app's language (Spanish 1050,00 · English 1,050.00), like the review screen.
  const target=analysis?<TargetAccount accounts={analysis.accounts} accountId={accountId} source={analysis.job.source as SourceKey} sourceName={sourceName(analysis.job.source as SourceKey)} busy={busy!==''}
   onChange={id=>changeTarget(id)} onCreated={a=>{setAnalysis(x=>x?{...x,accounts:[...x.accounts.filter(y=>y.id!==a.id),a]}:x);changeTarget(a.id,true);void refresh();notify(t('jimport.account.created'));}}/>:null;
@@ -288,7 +310,8 @@ export function ImportWizard(){
     <a className="text-link" href={`/api/imports/${jobId}/report?lang=${language==='es'?'es':'en'}`} download><Download size={14}/> {t('jimport.report')}</a></div>}
    <div className="dialog-actions"><Button variant="secondary" loading={busy==='undo'} onClick={()=>{if(window.confirm(t('jimport.undoConfirm')))void undo();}}>{t('jimport.undo')}</Button><Link className="button primary" href="/journal">{t('jimport.viewJournal')}</Link></div></div>}
 
-  <Modal open={Boolean(already)} onOpenChange={v=>{if(!v)void cancelAlready();}} title={t('jimport.alreadyTitle')} description={already?fill(t('jimport.alreadyText'),{name:already.fileName,date:fmtDate(already.importedAt?.slice(0,10)??null)}):''}>
+  <Modal open={Boolean(already)} onOpenChange={v=>{if(!v)void cancelAlready();}} title={t('jimport.alreadyTitle')} description={already?alreadyText(already):''}>
+   {already?.previous?.sameAccount&&already.target&&<p className="warning-text import-already-same" role="alert">{fill(t('jimport.alreadySame'),{account:already.target.name})}</p>}
    <div className="dialog-actions"><Button variant="secondary" onClick={()=>void cancelAlready()}>{t('jimport.cancel')}</Button><Button onClick={()=>already&&void upload(already.jobId,already.path,already.token)}>{t('jimport.continueAnyway')}</Button></div></Modal>
   <Modal open={picking!==null} onOpenChange={v=>{if(!v)setPicking(null);}} title={picking?fill(t('jimport.pickTitle'),{raw:picking}):''} wide>
    <InstrumentBrowser onPick={i=>{if(picking){const next={...aliases,[picking]:i.id};setAliases(next);if(step===3)void review({aliases:next});}setPicking(null);}}/></Modal>
