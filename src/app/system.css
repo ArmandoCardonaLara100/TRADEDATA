@@ -57,13 +57,13 @@ tbody tr:hover>td{background:color-mix(in srgb,var(--card-raised) 70%,transparen
 .dialog-content,.help-drawer,.tour-card,.scope-popover,.bell-popover,.export-menu-list,.shell-more-panel,.info-tip-text,.saved-value-menu{background:var(--card);border-color:var(--border);color:var(--text)}
 
 /* Quote ticker: calm (136 s per loop, half the original speed), readable text, a visible 6 px dot between quotes
-   with 16 px on each side. Reduced motion: one static quote (globals.css), without a trailing dot. */
+   with 16 px on each side. Reduced motion: one static quote (globals.css), without a trailing dot or faded edges. */
 .quote-ticker{color:var(--text-2);box-shadow:none}
 .quote-ticker>svg{color:var(--primary)}
 .quote-ticker-track{animation-duration:136s}
 .quote-ticker-group span{gap:16px;padding-right:16px;font-weight:500;font-size:11px;color:var(--text-2)}
 .quote-ticker-group span:after{content:'';flex:0 0 6px;width:6px;height:6px;border-radius:50%;background:var(--primary)}
-@media(prefers-reduced-motion:reduce){.quote-ticker-track{animation:none}.quote-ticker-group span:after{display:none}}
+@media(prefers-reduced-motion:reduce){.quote-ticker-track{animation:none}.quote-ticker-group span:after{display:none}.quote-ticker-viewport{mask-image:none}}
 
 /* Direction is not a result: neutral chips, not profit green / loss red. */
 .direction-chip.long{color:var(--primary-text);background:var(--primary-bg)}
