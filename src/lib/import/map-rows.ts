@@ -102,7 +102,7 @@ export function mapRow(headers:string[],cells:string[],o:MapOptions,fix:RowFix={
  else{const w=parseDateTime(openRaw,fix.date?'mdy':o.dateOrder);
   if(!w)flag('bad_date','openTime',openRaw,undefined,impossibleDate(openRaw,fix.date?'mdy':o.dateOrder));
   else{const clock=!w.time&&one('openClock')?parseClock(one('openClock')):null;const local=convertWallTime({...w,time:w.time??clock?.time??null,offsetMinutes:w.offsetMinutes??clock?.offset??null},o.fromZone,o.toZone);date=local.date;time=local.time;}}
- let duration:number|null=null;
+ let duration:number|null=null,closedAt:string|null=null;
  // A close column, or the end of a Notion date range ("start → end"). Closing before opening is an error.
  const closeRaw=fix.closeTime!==undefined?fix.closeTime:(one('closeTime')||(openRaw.includes('→')?openRaw.split('→')[1].trim():''));
  if(date&&time&&closeRaw){
@@ -110,7 +110,7 @@ export function mapRow(headers:string[],cells:string[],o:MapOptions,fix:RowFix={
   else{const c=parseDateTime(closeRaw,o.dateOrder);
    if(!c)flag('bad_date','closeTime',closeRaw);
    else if(c.time){const cl=convertWallTime(c,o.fromZone,o.toZone);if(cl.time){const mins=(Date.parse(`${cl.date}T${cl.time}Z`)-Date.parse(`${date}T${time}Z`))/60000;
-    if(mins<0)flag('close_before_open','closeTime',closeRaw);else if(mins<1e7)duration=Math.round(mins);}}}
+    if(mins<0)flag('close_before_open','closeTime',closeRaw);else if(mins<1e7){duration=Math.round(mins);closedAt=`${cl.date} ${cl.time}`;}}}}
  }
  // Instrument. A built-in alias ("ORO" → XAUUSD) is an automatic, undoable correction.
  const rawSymbol=(fix.symbol??one('instrument')).trim();
@@ -222,7 +222,7 @@ export function mapRow(headers:string[],cells:string[],o:MapOptions,fix:RowFix={
  // Planned R:R from the levels (entry, stop, target), the same calculation as trades recorded in a session.
  const levelsRR=side&&entry!==null&&stop!==null?plannedRewardRisk(side,entry,stop,target):null;
  const plannedFromLevels=levelsRR!==null&&levelsRR>0&&levelsRR<=1000?String(Math.round(levelsRR*10000)/10000):null;
- const shared={date,tradeTime:time,symbol,...(resolved?{instrumentId:resolved.instrumentId}:{}),direction:side??'',rewardRisk:planned&&Number(planned)>0&&Number(planned)<=1000?planned:plannedFromLevels,duration,
+ const shared={date,tradeTime:time,symbol,...(resolved?{instrumentId:resolved.instrumentId}:{}),direction:side??'',...(closedAt?{closedAt}:{}),rewardRisk:planned&&Number(planned)>0&&Number(planned)<=1000?planned:plannedFromLevels,duration,
   notes,feelings:'',strategy:cleanText(one('setup'),80),setupGrade:'',mindset,session:cleanText(one('session'),40),tags:[...new Set(tags)].join(', ').slice(0,250),
   entryPrice:entry!==null&&entry>0?String(entry):null,exitPrice:exit!==null&&exit>0?String(exit):null,stopPrice:stop!==null&&stop>0?String(stop):null,targetPrice:target!==null&&target>0?String(target):null,
   evidenceUrl:links[0]??'',additionalEvidenceUrls:links.slice(1)};

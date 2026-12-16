@@ -3,7 +3,7 @@ import {fill} from '@/lib/message-format';
 import {ResponsiveContainer,AreaChart,Area,XAxis,YAxis,CartesianGrid,Tooltip,PieChart,Pie,Cell,BarChart,Bar,ReferenceLine,LineChart,Line,Legend} from 'recharts';
 import type {Analytics} from '@/lib/analytics/journal';
 import type {SimulationResult} from '@/types/trading';
-import {money,number,percent,formatLocale} from '@/lib/format';
+import {money,number,percent,formatLocale,formatR} from '@/lib/format';
 import {useLanguage} from '@/lib/i18n';
 // Theme tokens (src/app/theme.css): charts repaint when the theme changes, without a reload.
 const colors={blue:'var(--primary)',green:'var(--profit)',red:'var(--loss)',muted:'var(--muted)'},axis={stroke:'var(--muted)',fontSize:12,tickLine:false,axisLine:false,style:{fontVariantNumeric:'tabular-nums'}},tooltip={background:'var(--card-raised)',border:'1px solid var(--border)',borderRadius:10,color:'var(--text)',fontSize:13,boxShadow:'0 8px 30px color-mix(in srgb,var(--shade) 13%,transparent)'};
@@ -20,4 +20,17 @@ export function DistributionChart({result}:{result:SimulationResult}){const {t}=
 export function MultiCurveChart({data,series,format}:{data:Record<string,number|string|null>[];series:{key:string;name:string;color:string;total?:boolean}[];format:(value:number)=>string}){
  const {t}=useLanguage();
  return <div className="chart multi-curve-chart" role="img" aria-label={t('overview.curve')}><ResponsiveContainer width="100%" height="100%"><LineChart data={startLabel(data,t)} margin={{top:12,right:12,bottom:2,left:0}} accessibilityLayer><CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 5"/><XAxis dataKey="label" {...axis} minTickGap={48} dy={10}/><YAxis {...axis} width={66} domain={['auto','auto']} tickFormatter={value=>format(Number(value))}/><ReferenceLine y={0} stroke="var(--border-strong)" strokeDasharray="3 4"/><Tooltip contentStyle={tooltip} cursor={{stroke:'var(--border-strong)'}} formatter={value=>format(Number(value))}/>{series.map(s=><Line key={s.key} type="linear" dataKey={s.key} name={s.name} stroke={s.color} strokeWidth={s.total?2.6:1.6} dot={false} isAnimationActive={false}/>)}</LineChart></ResponsiveContainer></div>;
+}
+
+/** Statistics → Rachas y riesgo: realized R added up trade by trade (theme tokens, tabular labels). */
+export function RCurveChart({points,label}:{points:{n:number;r:number}[];label:string}){
+ const {t}=useLanguage();
+ return <div className="chart medium-chart" role="img" aria-label={label}><ResponsiveContainer width="100%" height="100%"><LineChart data={[{n:0,r:0},...points]} margin={{top:12,right:16,bottom:18,left:4}}>
+  <CartesianGrid stroke="var(--border)" vertical={false}/>
+  <XAxis {...axis} dataKey="n" allowDecimals={false} label={{value:t('stats.tradeAxis'),position:'insideBottom',offset:-10,fill:'var(--muted)',fontSize:12}}/>
+  <YAxis {...axis} width={56} tickFormatter={value=>formatR(Number(value))}/>
+  <ReferenceLine y={0} stroke="var(--input-border)"/>
+  <Tooltip contentStyle={tooltip} labelFormatter={value=>`${t('stats.tradeAxis')} ${value}`} formatter={value=>[formatR(Number(value)),t('stats.rAxis')]}/>
+  <Line type="monotone" dataKey="r" stroke="var(--primary)" strokeWidth={2} dot={{r:3,fill:'var(--primary)'}} isAnimationActive={false}/>
+ </LineChart></ResponsiveContainer></div>;
 }

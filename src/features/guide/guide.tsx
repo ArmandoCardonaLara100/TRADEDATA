@@ -14,10 +14,11 @@ import {fill} from '@/features/workspace/account-scope';
 
 export type FullTourState={status:'completed'|'skipped';lastStep:number;version:number};
 export type NavState={descriptions:boolean|null;rail:boolean;closed:string[]};
-export type GuideState={welcomeSeen:boolean;tours:Record<string,'done'|'skipped'>;tips:boolean;checklistHidden:boolean;full?:FullTourState|null;nav?:NavState;overviewHidden?:boolean|null};
+export type JournalFilters={outcome?:string;symbol?:string;side?:string;setup?:string;from?:string;to?:string;account?:string};
+export type GuideState={welcomeSeen:boolean;tours:Record<string,'done'|'skipped'>;tips:boolean;checklistHidden:boolean;full?:FullTourState|null;nav?:NavState;overviewHidden?:boolean|null;journalFilters?:JournalFilters;statsTab?:'summary'|'instrument'|'time'|'setup'|'risk'|null};
 type GuidePatch=Partial<Omit<GuideState,'nav'>>&{nav?:Partial<NavState>};
 export const NO_NAV:NavState={descriptions:null,rail:false,closed:[]};
-type GuideContext={guide:GuideState;update:(patch:GuidePatch)=>void;reset:()=>void;startTour:(module?:HelpModule|null)=>void;startFullTour:()=>void;openHelp:()=>void;showOverview:()=>void;module:HelpModule|null;touring:boolean};
+type GuideContext={guide:GuideState;update:(patch:GuidePatch)=>void;reset:()=>void;startTour:(module?:HelpModule|null)=>void;startFullTour:()=>void;openHelp:(focus?:'r')=>void;showOverview:()=>void;module:HelpModule|null;touring:boolean};
 const Ctx=createContext<GuideContext|null>(null);
 export const useGuide=()=>useContext(Ctx);
 const fallback:GuideState={welcomeSeen:true,tours:{},tips:false,checklistHidden:true,full:null};
@@ -39,7 +40,7 @@ const track=(event:'tour_started'|'tour_step_viewed'|'tour_skipped'|'tour_comple
 export function GuideProvider({children}:{children:ReactNode}){
  const ws=useWorkspace(),pathname=usePathname(),router=useRouter(),module=moduleForPath(pathname);
  const [guide,setGuide]=useState<GuideState>(()=>(ws as unknown as {guide?:GuideState}).guide??fallback);
- const [tour,setTour]=useState<ActiveTour|null>(null),[help,setHelp]=useState(false),[finished,setFinished]=useState(false),pendingFull=useRef(false);
+ const [tour,setTour]=useState<ActiveTour|null>(null),[help,setHelp]=useState(false),[helpFocus,setHelpFocus]=useState<'r'|null>(null),[finished,setFinished]=useState(false),pendingFull=useRef(false);
  const {language,t}=useLanguage(),lang=language==='es'?'es':'en';
  const update=useCallback((patch:GuidePatch)=>{setGuide(g=>({...g,...patch,tours:{...g.tours,...(patch.tours||{})},nav:{...NO_NAV,...g.nav,...(patch.nav||{})}}));void api('/api/preferences',{method:'PATCH',body:JSON.stringify({guide:patch})}).catch(()=>{});},[]);
  const reset=useCallback(()=>{setGuide(g=>({...g,tours:{},tips:true,checklistHidden:false}));void api('/api/preferences',{method:'PATCH',body:JSON.stringify({guide:{tours:{},tips:true,checklistHidden:false,replaceTours:true}})}).catch(()=>{});},[]);
@@ -72,13 +73,13 @@ export function GuideProvider({children}:{children:ReactNode}){
  const showOverview=useCallback(()=>{update({overviewHidden:false});
   if(pathname==='/dashboard'||document.querySelector('[data-tour="import-menu"]')){setTimeout(()=>document.getElementById('overview-card')?.scrollIntoView({block:'start',behavior:reducedMotion()?'auto':'smooth'}),60);return;}
   router.push('/dashboard#overview-card');},[update,pathname,router]);
- const value=useMemo(()=>({guide,update,reset,startTour,startFullTour,openHelp:()=>setHelp(true),showOverview,module,touring:Boolean(tour)}),[guide,update,reset,startTour,startFullTour,showOverview,module,tour]);
+ const value=useMemo(()=>({guide,update,reset,startTour,startFullTour,openHelp:(focus?:'r')=>{setHelpFocus(focus??null);setHelp(true);},showOverview,module,touring:Boolean(tour)}),[guide,update,reset,startTour,startFullTour,showOverview,module,tour]);
  return <Ctx.Provider value={value}>{children}
   {!guide.welcomeSeen&&!bannerApplies&&<Welcome onExplore={()=>update({welcomeSeen:true})} onTour={()=>{update({welcomeSeen:true});setTimeout(()=>startFullTour(),50);}}/>}
   {guide.welcomeSeen&&!tour&&<TipPrompt/>}
   {tour&&<TourOverlay key={tour.key} tourKey={tour.key} full={tour.key===FULL_TOUR_KEY} steps={tour.steps} index={tour.index} onIndex={i=>setTour(x=>x?{...x,index:i}:x)} onFinish={finish}/>}
   {finished&&<TourFinished onClose={()=>setFinished(false)}/>}
-  {help&&<HelpDrawer onClose={()=>setHelp(false)}/>}
+  {help&&<HelpDrawer focus={helpFocus} onClose={()=>setHelp(false)}/>}
  </Ctx.Provider>;
 }
 
@@ -168,11 +169,12 @@ export function FullTourBanner(){
   <div className="tour-banner-actions"><Button variant="ghost" onClick={()=>g.update({welcomeSeen:true,full:{status:'skipped',lastStep:0,version:FULL_TOUR_VERSION}})}>{t('tour.banner.later')}</Button><Button onClick={()=>{g.update({welcomeSeen:true});g.startFullTour();}}><Compass size={15}/>{t('tour.banner.start')}</Button></div></section>;
 }
 
-function HelpDrawer({onClose}:{onClose:()=>void}){
+function HelpDrawer({onClose,focus}:{onClose:()=>void;focus?:'r'|null}){
  const g=useGuide()!,{t,language}=useLanguage(),topic=g.module?helpFor(language==='es'?'es':'en',g.module):null,[open,setOpen]=useState(0);
  useEffect(()=>{const key=(e:KeyboardEvent)=>{if(e.key==='Escape')onClose();};window.addEventListener('keydown',key);return ()=>window.removeEventListener('keydown',key);},[onClose]);
  return <><div className="drawer-scrim" onClick={onClose}/><aside className="help-drawer" role="dialog" aria-modal="true" aria-label={t('guide.help')}>
   <div className="help-drawer-head"><h2>{t('guide.help')}{topic?` · ${topic.title}`:''}</h2><button type="button" className="icon-button" aria-label={t('common.closeDialog')} onClick={onClose}><X size={18}/></button></div>
+  {focus==='r'&&<section className="help-answer" aria-labelledby="help-r-title"><h3 id="help-r-title">{t('help.r.title')}</h3><p>{t('help.r.text')}</p></section>}
   <p className="muted">{t('guide.helpIntro')}</p>
   {topic?<div className="help-faq">{topic.faq.map((f,i)=><div key={f.q} className={`help-item ${open===i?'open':''}`}><button type="button" aria-expanded={open===i} onClick={()=>setOpen(open===i?-1:i)}><span>{f.q}</span><ChevronDown size={15}/></button>{open===i&&<p>{f.a}</p>}</div>)}</div>:<p className="muted">{t('guide.noTopic')}</p>}
   <Link className="text-link" href="/help" onClick={onClose}>{t('guide.helpCenter')}</Link>
@@ -186,7 +188,7 @@ function HelpDrawer({onClose}:{onClose:()=>void}){
 }
 
 /** Topbar "?" button. */
-export function HelpButton(){const g=useGuide(),{t}=useLanguage();if(!g)return null;return <button type="button" data-tour="help-button" className="icon-button help-button" aria-label={t('guide.help')} title={t('guide.help')} onClick={g.openHelp}><CircleHelp size={18}/></button>;}
+export function HelpButton(){const g=useGuide(),{t}=useLanguage();if(!g)return null;return <button type="button" data-tour="help-button" className="icon-button help-button" aria-label={t('guide.help')} title={t('guide.help')} onClick={()=>g.openHelp()}><CircleHelp size={18}/></button>;}
 
 /** First steps, on the overview, until finished or hidden. */
 export function GettingStarted(){

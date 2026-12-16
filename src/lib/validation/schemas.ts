@@ -63,10 +63,16 @@ export const tradeIdeaSchema=z.object({
 });
 const wallClock=z.string().trim().regex(/^\d{4}-\d{2}-\d{2}[ T]([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/,'Use a date and time.').transform(v=>v.replace('T',' '));
 const optionalPct=z.preprocess(v=>v===''||v===undefined?null:v,decimal(0.00000001,100).nullable());
+/** A phase change: first previewed, then confirmed with the preview's token. The boundary is a trade or a date and time. */
+export const phaseChangeSchema=z.object({
+ action:z.enum(['start','transition','edit','undo']),confirm:z.boolean().default(false),token:z.string().regex(/^[0-9a-f]{32}$/).nullable().default(null),
+ keep:z.array(z.uuid()).max(5000).default([]),data:z.unknown().optional(),
+});
+export const movePhaseSchema=z.object({stageId:z.uuid()});
 /** Rules and start of an account stage (phase 1, phase 2, funded, breached). */
 export const stageSchema=z.object({
  stage:z.string().regex(/^(phase_([1-9]|1[0-9]|20)|funded|breached)$/).optional(),
- startedAt:wallClock,startingBalance:decimal(0.01,1e12),
+ startedAt:wallClock.optional(),boundaryTradeId:z.uuid().nullable().optional(),startingBalance:decimal(0.01,1e12),
  profitTargetPct:optionalPct,maxLossPct:decimal(0.00000001,100),dailyLossPct:optionalPct,
  drawdownType:z.enum(['static','trailing']).default('static'),profitSplitPct:optionalPct,
  templateId:z.preprocess(v=>v===''?null:v,z.string().regex(/^[a-z0-9-]{2,60}$/).nullable()).optional(),note:z.string().trim().max(500).default(''),
