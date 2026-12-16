@@ -3,6 +3,9 @@ import {calculateAnalytics} from '@/lib/analytics/journal';
 import {initialRisk,plannedR,realizedR} from '@/lib/analytics/risk';
 import {rSource} from '@/lib/analytics/r-multiple';
 import {formatR,money,percent,setFormatLanguage,signedMoney} from '@/lib/format';
+import {scopedAnalytics} from '@/lib/analytics/multi-account';
+import {netBefore,stageAccount,tradesByStage} from '@/lib/analytics/stages';
+import type {AccountStage} from '@/types/trading';
 import {ACCOUNT_2_1,TRADES_2_1} from './fixtures/account-2-1';
 
 setFormatLanguage('es');
@@ -72,5 +75,30 @@ describe('account 2.1 acceptance values',()=>{
   expect(p.maxDrawdown).toBeCloseTo((6900-7150)/7150*100,10);
   const fromStart=calculateAnalytics(TRADES_2_1.slice(3),ACCOUNT_2_1,{openingEquity:7150});
   expect(fromStart.maxDrawdown).toBeCloseTo(-250/7150*100,10);
+ });
+});
+
+describe('R and drawdown inside a phase',()=>{
+ const phase=(id:string,stageOrder:number,startedAt:string)=>({id,accountId:ACCOUNT_2_1.id,stage:`phase_${stageOrder}`,stageOrder,startedAt,endedAt:null,startingBalance:'5000'}) as AccountStage;
+ const p1=phase('p1',1,'2026-11-01 00:00:00'),p2=phase('p2',2,'2026-11-15 12:00:00');
+ // Saved phases decide: trade 2 passed phase 1, so it stays there.
+ const trades=TRADES_2_1.map((t,i)=>({...t,phaseId:i<2?'p1':'p2'})),second=tradesByStage(trades,[p1,p2]).get('p2')!;
+ test('each phase starts at its own balance and peak-to-trough drawdown stays inside it',()=>{
+  expect(second.map(t=>t.sequence)).toEqual([3,4]);
+  const a=scopedAnalytics(second,[stageAccount(ACCOUNT_2_1,p2)],'idea');
+  expect(a.equity.map(p=>p.balance)).toEqual([5000,5400,5150]);
+  expect(a.maxDrawdown).toBeCloseTo(-250/5400*100,10);
+ });
+ test('a trade has the same R in its phase as in the journal, estimated or not',()=>{
+  const noStop=second.map(t=>({...t,stopPrice:null}));
+  const inPhase=scopedAnalytics(noStop,[stageAccount(ACCOUNT_2_1,p2)],'idea').totalR;
+  expect(inPhase).toBeCloseTo(noStop.reduce((n,t)=>n+realizedR(t,ACCOUNT_2_1)!,0),10);
+  expect(scopedAnalytics(second,[stageAccount(ACCOUNT_2_1,p2)],'idea').totalR).toBeCloseTo(1,10);
+ });
+ test('a period inside a phase opens at that phase\u2019s equity, without the other phases',()=>{
+  expect(netBefore(second,'2026-11-25')).toBe(400);
+  expect(netBefore(second,null)).toBe(0);
+  const last=second.filter(t=>t.date!>='2026-11-25');
+  expect(scopedAnalytics(last,[stageAccount(ACCOUNT_2_1,p2)],'idea',5000+netBefore(second,'2026-11-25')).maxDrawdown).toBeCloseTo(-250/5400*100,10);
  });
 });

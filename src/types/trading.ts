@@ -20,7 +20,12 @@ export interface Trade {
  entryPrice?: string | null; stopPrice?: string | null; targetPrice?: string | null; exitPrice?: string | null; lots?: string | null; sessionId?: string | null;
  /** Catalog instrument; null for historical symbols that are not in the catalog. */
  instrumentId?: string | null;
+ /** Exact instants in UTC; closedAt is null when the closing time is unknown. */
+ openedAt?: string | null; closedAt?: string | null; savedAt?: string | null;
+ /** Phase of the account this trade counts in. 'review': the user must confirm it. */
+ phaseId?: string | null; phaseStatus?: PhaseStatus;
 }
+export type PhaseStatus = 'auto' | 'manual' | 'review';
 export interface SavedInstrument {id:string;name:string;createdAt:string;updatedAt:string;}
 export interface SavedStrategy {id:string;name:string;}
 export interface TradingAccount {
@@ -39,6 +44,8 @@ export interface AccountStage {
  startedAt: string; endedAt: string | null; startingBalance: string;
  profitTargetPct: string | null; maxLossPct: string; dailyLossPct: string | null;
  drawdownType: DrawdownType; profitSplitPct: string | null; templateId: string | null; note: string;
+ /** Exact boundaries in UTC, and the trades that set them. */
+ startsAt?: string | null; endsAt?: string | null; startedAfterTradeId?: string | null; endedByTradeId?: string | null;
 }
 export interface Withdrawal {
  id: string; accountId: string; stageId: string; withdrawnAt: string; date: string;

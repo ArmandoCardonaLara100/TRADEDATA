@@ -690,7 +690,7 @@ export type Database = {
         Relationships: []
       }
       account_stage_records: {
-        Row: { account_id: string | null; daily_loss_pct: string | null; drawdown_type: string | null; ended_at: string | null; id: string | null; max_loss_pct: string | null; note: string | null; profit_split_pct: string | null; profit_target_pct: string | null; stage: string | null; stage_order: number | null; started_at: string | null; starting_balance: string | null; template_id: string | null; user_id: string | null }
+        Row: { account_id: string | null; daily_loss_pct: string | null; drawdown_type: string | null; ended_at: string | null; id: string | null; max_loss_pct: string | null; note: string | null; profit_split_pct: string | null; profit_target_pct: string | null; stage: string | null; stage_order: number | null; started_at: string | null; starting_balance: string | null; template_id: string | null; user_id: string | null; starts_at: string | null; ends_at: string | null; boundary_zone: string | null; started_after_trade_id: string | null; ended_by_trade_id: string | null }
         Relationships: []
       }
       withdrawal_records: {
@@ -815,6 +815,11 @@ export type Database = {
         Row: {
           exitPrice: string | null
           instrumentId: string | null
+          openedAt: string | null
+          closedAt: string | null
+          phaseId: string | null
+          phaseStatus: string | null
+          savedAt: string | null
           entryPrice: string | null
           lots: string | null
           sessionId: string | null
@@ -954,6 +959,8 @@ export type Database = {
       record_withdrawal: { Args: { p_account_id: string; p_data: Json }; Returns: string }
       start_account_stages: { Args: { p_account_id: string; p_data: Json }; Returns: string }
       transition_account_stage: { Args: { p_account_id: string; p_data: Json }; Returns: string }
+      change_account_phase: { Args: { p_account_id: string; p_action: string; p_data: Json; p_confirm?: boolean; p_keep?: string[]; p_token?: string | null }; Returns: Json }
+      move_trade_to_phase: { Args: { p_trade_id: string; p_stage_id: string }; Returns: Json }
       undo_last_stage: { Args: { p_account_id: string }; Returns: string }
       update_active_stage: { Args: { p_account_id: string; p_data: Json }; Returns: string }
       link_trade_executions: { Args: { p_trade_ids: string[] }; Returns: string }

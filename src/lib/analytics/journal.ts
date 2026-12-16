@@ -39,7 +39,7 @@ export interface AnalyticsOptions {
  * Account statistics. Returns are on starting capital; drawdown is peak-to-trough on equity
  * (redesign step 4: replaces the workbook's "points of starting capital"). See docs/IMPLEMENTATION.md.
  */
-export function calculateAnalytics(trades: Trade[], account: Pick<TradingAccount,'initialBalance'|'breakEvenBand'|'baselineBreakEven'|'riskMetric'>&{defaultRiskPercent?:string|null}, options: AnalyticsOptions = {}) {
+export function calculateAnalytics(trades: Trade[], account: Pick<TradingAccount,'initialBalance'|'breakEvenBand'|'baselineBreakEven'|'riskMetric'>&{defaultRiskPercent?:string|null;riskBalance?:string}, options: AnalyticsOptions = {}) {
  const initial = new D(account.initialBalance);
  if (!initial.isFinite() || initial.lte(0)) throw new Error('Initial balance must be positive.');
  const ordered = [...trades].sort((a,b)=>a.sequence-b.sequence);
@@ -73,7 +73,7 @@ export function calculateAnalytics(trades: Trade[], account: Pick<TradingAccount
   ? completed.flatMap(t=>{const r=options.realizedR!(t);return r===null?[]:[r];})
   : completed.flatMap(t=>{
      // The one definition of R (./risk): stop, else recorded risk %, else the account default; without any there is no R.
-     const r=realizedRFor(t,{initialBalance:account.initialBalance,defaultRiskPercent:account.defaultRiskPercent??null});
+     const r=realizedRFor(t,{initialBalance:account.riskBalance??account.initialBalance,defaultRiskPercent:account.defaultRiskPercent??null});
      return r===null?[]:[r];
     });
  let currentWin=0,currentLoss=0,maxWin=0,maxLoss=0;
