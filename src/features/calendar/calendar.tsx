@@ -184,7 +184,7 @@ export function Calendar() {
             else out.push(day?<button type="button" key={date} className={`calendar-day ${day.closed?day.state:'neutral'}`} aria-label={label} onClick={()=>{setSelectedDate(date);trackAnalytics('calendar','calendar_day_opened');}}>
               <span className={`calendar-day-number ${date===todayKey?'today':''}`}>{Number(date.slice(-2))}</span>{dot}
               <span className="calendar-day-result">{day.closed?dayAmount(day):t('calendar.incomplete')}</span>
-              <span className="calendar-day-count">{fill(t('calendar.tradesCount'),{count:countOf(day.trades)})}</span>
+              <span className="calendar-day-count"><span className="count-full">{fill(t('calendar.tradesCount'),{count:countOf(day.trades)})}</span><span className="count-short" aria-hidden="true">{countOf(day.trades)} op.</span></span>
             </button>:<div className="calendar-day no-trades" key={date} aria-label={label}><span className={`calendar-day-number ${date===todayKey?'today':''}`}>{Number(date.slice(-2))}</span></div>);
             }
             if(index%7===6){

@@ -185,7 +185,7 @@ button.r-est{border:1px solid color-mix(in srgb,var(--warning) 35%,transparent);
 .calendar-legend i.session{background:var(--primary);border-radius:50%}
 .calendar-drawer{width:min(440px,100vw);overflow-y:auto}
 .calendar-drawer .help-drawer-head p{font-size:12px;margin-top:2px}
-.calendar-trade-open{float:right;font-size:12px;border:0;background:none;cursor:pointer}
+.calendar-trade-open{display:flex;width:fit-content;margin:0 0 6px auto;font-size:12px;border:0;background:none;cursor:pointer}
 .calendar-session-plan,.calendar-session-close{font-size:13px;color:var(--text)}
 .calendar-session-rules{font-size:13px;font-weight:600;color:var(--text-2)}
 .calendar-session-rules.broken{color:var(--loss)}
@@ -203,3 +203,12 @@ article.session-card{display:flex;flex-direction:column;gap:8px;padding:0;overfl
 .session-card-calendar{padding:0 16px 14px;font-size:12px}
 .check-filter{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--text-2);white-space:nowrap}
 @media(max-width:580px){.calendar-grid.with-week .calendar-day{padding:4px 2px;min-width:0}.calendar-grid.with-week .calendar-day-result{font-size:9px;letter-spacing:-.3px;white-space:nowrap;overflow:visible;text-overflow:clip;max-width:none}}
+
+/* Sentence case for month titles ("Noviembre de 2026"), not every word. */
+.calendar-toolbar h2{text-transform:none}.calendar-toolbar h2::first-letter{text-transform:uppercase}
+/* The hour table keeps the same inner margin on both sides and scrolls inside it. */
+.table-scroll:has(>.heatmap){padding:0 16px 16px}.table-scroll>.heatmap{margin:0;padding:0}
+@media(max-width:767px){.journal-toolbar.journal-filters>select.filter-control{padding-left:9px;padding-right:4px;font-size:12px}}
+/* Phones: the day keeps its number of trades in short form; screen readers still get the full text. */
+.count-short{display:none}
+@media(max-width:580px){.calendar-day-count{display:block}.count-short{display:inline}.count-full{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
