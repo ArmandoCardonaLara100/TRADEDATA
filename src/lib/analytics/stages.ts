@@ -99,6 +99,16 @@ export type StageLedger=ReturnType<typeof stageLedger>;
  * the account's own starting balance, so a trade has the same R here, in the journal and in the calendar.
  */
 export const stageAccount=<T extends Pick<TradingAccount,'initialBalance'>>(account:T,stage:Pick<AccountStage,'startingBalance'>)=>({...account,initialBalance:stage.startingBalance,riskBalance:account.initialBalance});
+/** The stage in force on a local day, or null. On a boundary day, the one that ended. */
+export const stageOnDay=(stages:AccountStage[],accountId:string,day:string)=>sortStages(stages.filter(s=>s.accountId===accountId)).find(s=>s.startedAt.slice(0,10)<=day&&(s.endedAt===null||s.endedAt.slice(0,10)>=day))??null;
+/** Balance that session risk limits are measured on: the stage in force that day, else the account's starting balance. */
+export const riskBases=(accounts:Pick<TradingAccount,'id'|'initialBalance'>[],stages:AccountStage[],day:string)=>new Map(accounts.map(a=>[a.id,Number(stageOnDay(stages,a.id,day)?.startingBalance??a.initialBalance)]));
+/** Trades of one phase when a phase is selected (single account), else all of them. */
+export function inStage(trades:Trade[],stages:AccountStage[],stageId:string|null|undefined){
+ const stage=stages.find(s=>s.id===stageId);if(!stage)return trades;
+ const own=stages.filter(s=>s.accountId===stage.accountId);
+ return tradesByStage(trades.filter(t=>t.accountId===stage.accountId),own).get(stage.id)!;
+}
 /** Net result before a period starts: the drawdown of a filtered view begins from that equity. */
 export const netBefore=(trades:Trade[],from:string|null)=>from?sum(trades.filter(t=>t.pnl!==null&&t.date&&t.date<from).map(t=>t.pnl!)).toNumber():0;
 

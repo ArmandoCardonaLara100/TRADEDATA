@@ -7,6 +7,8 @@ import {fill} from '@/lib/message-format';
 import {metricMessages} from '@/lib/metric-messages';
 import {formatR,setFormatLanguage} from '@/lib/format';
 import {ACCOUNT_2_1,TRADES_2_1} from './fixtures/account-2-1';
+import {inStage,riskBases} from '@/lib/analytics/stages';
+import type {AccountStage,Trade} from '@/types/trading';
 
 setFormatLanguage('es');
 const units=buildUnits(TRADES_2_1.map((t,i)=>({...t,tradeTime:['09:31','14:05','08:15','15:40'][i]})),new Map([[ACCOUNT_2_1.id,ACCOUNT_2_1]]),'idea').map(toInsightUnit);
@@ -69,5 +71,24 @@ describe('market sessions (approved definition)',()=>{
   expect(marketSession({session:'',date:'2026-01-15',time:'08:30'},'Europe/London')).toBe('london');
   expect(marketSession({session:'',date:'2026-07-15',time:'08:30'},'Europe/London')).toBe('london');
   expect(zonedInstant('2026-07-15','08:30','Europe/London').toISOString()).toBe('2026-07-15T07:30:00.000Z');
+ });
+});
+
+describe('phases in statistics and sessions',()=>{
+ const stage=(id:string,accountId:string,order:number,startedAt:string,endedAt:string|null,startingBalance:string)=>({id,accountId,stage:`phase_${order}`,stageOrder:order,startedAt,endedAt,startingBalance}) as AccountStage;
+ const stages=[stage('p1','a',1,'2026-11-01 00:00:00','2026-11-15 12:00:00','5000'),stage('p2','a',2,'2026-11-15 12:00:00',null,'10000'),stage('q1','b',1,'2026-11-01 00:00:00',null,'2500')];
+ const trade=(id:string,accountId:string,phaseId:string|null)=>({id,accountId,phaseId,date:'2026-11-15',tradeTime:null,duration:null,pnl:'1',sequence:1}) as Trade;
+ test('a selected phase keeps only its own trades; no phase keeps them all',()=>{
+  const trades=[trade('1','a','p1'),trade('2','a','p2'),trade('3','b','q1')];
+  expect(inStage(trades,stages,'p1').map(t=>t.id)).toEqual(['1']);
+  expect(inStage(trades,stages,'p2').map(t=>t.id)).toEqual(['2']);
+  expect(inStage(trades,stages,null)).toHaveLength(3);
+  expect(inStage(trades,stages,'unknown')).toHaveLength(3);
+ });
+ test('session risk is measured on the phase in force that day, else on the account',()=>{
+  const accounts=[{id:'a',initialBalance:'5000'},{id:'c',initialBalance:'700'}];
+  expect([...riskBases(accounts,stages,'2026-11-10')]).toEqual([['a',5000],['c',700]]);
+  expect(riskBases(accounts,stages,'2026-11-20').get('a')).toBe(10000);
+  expect(riskBases(accounts,stages,'2026-11-15').get('a')).toBe(5000); // boundary day: the phase that ended
  });
 });

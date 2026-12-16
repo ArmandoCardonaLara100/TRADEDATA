@@ -115,6 +115,9 @@ button.r-est{border:1px solid color-mix(in srgb,var(--warning) 35%,transparent);
 .trade-provenance{margin-top:12px}
 @media(max-width:580px){.trade-risk dl{grid-template-columns:1fr 1fr}}
 .journal-filters .search-box,.journal-filters .search-box input{width:100%}
+/* Each select is as wide as its longest option; in the compact grid it fills its cell. */
+.journal-toolbar.journal-filters>select.filter-control{width:auto;max-width:100%;flex:0 1 auto}
+@media(max-width:767px){.journal-toolbar.journal-filters>select.filter-control{width:100%}}
 @media(max-width:767px){.journal-table :is(.col-num,.col-dir,.col-setup,.col-notes,.col-open){display:none}.journal-table th,.journal-table td{padding-left:8px;padding-right:8px}}
 .trade-prices dl{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}
 .instrument-cell{display:inline-flex;flex-direction:column;align-items:flex-start;line-height:1.25}

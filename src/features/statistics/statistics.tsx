@@ -52,15 +52,15 @@ function BreakdownTable({rows,keyLabel,currency,label}:{rows:BreakdownRow[];keyL
 
 export function Statistics(){
  useAnalyticsView('statistics','statistics_viewed');
- const {account,analytics:a,scopedAccounts,overview,scopeQuery,period,countBy,timezone}=useWorkspace() as ReturnType<typeof useWorkspace>&{timezone?:string},{t}=useLanguage(),scopeLabel=useScopeLabel(),multi=scopedAccounts.length>1;
+ const {account,analytics:a,scopedAccounts,overview,scopeQuery,period,countBy,stage,timezone}=useWorkspace() as ReturnType<typeof useWorkspace>&{timezone?:string},{t}=useLanguage(),scopeLabel=useScopeLabel(),multi=scopedAccounts.length>1;
  const guide=useGuide(),[tab,setTab]=useState<Tab>(guide?.guide.statsTab??'summary'),tabRefs=useRef<(HTMLButtonElement|null)[]>([]);
  const choose=(next:Tab)=>{setTab(next);guide?.update({statsTab:next});};
  const onTabKey=(e:KeyboardEvent,index:number)=>{const dir=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;if(!dir)return;e.preventDefault();const next=(index+dir+TABS.length)%TABS.length;choose(TABS[next]);tabRefs.current[next]?.focus();};
- // The trades behind every tab: same scope and period as the account selector and the period control.
+ // The trades behind every tab: same scope, period and phase as the account selector and the period control.
  const [units,setUnits]=useState<InsightUnit[]|null>(null),[error,setError]=useState('');
  useEffect(()=>{if(!account)return;const abort=new AbortController();setUnits(null);setError('');
-  api<{units:InsightUnit[]}>(`/api/insights?${scopeQuery}&period=${period}&countBy=${countBy}&today=${localTradeDate()}`,{signal:abort.signal}).then(r=>setUnits(r.units)).catch(e=>{if(!abort.signal.aborted)setError(message(e));});
-  return ()=>abort.abort();},[account,scopeQuery,period,countBy]);
+  api<{units:InsightUnit[]}>(`/api/insights?${scopeQuery}&period=${period}&countBy=${countBy}&today=${localTradeDate()}${stage?`&stage=${stage}`:''}`,{signal:abort.signal}).then(r=>setUnits(r.units)).catch(e=>{if(!abort.signal.aborted)setError(message(e));});
+  return ()=>abort.abort();},[account,scopeQuery,period,countBy,stage]);
  const list=useMemo(()=>units??[],[units]);
  const zone=timezone||Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
  if(!account||!a)return <><PageHeading eyebrow={t('page.statisticsEyebrow')} title={t('page.statisticsTitle')}/><Panel><Empty title={t('statistics.noData')} description={t('statistics.noDataText')} action={<Link href="/dashboard" className="button primary">{t('statistics.openOverview')}</Link>}/></Panel></>;

@@ -26,7 +26,7 @@ import {auditR,rSource} from '@/lib/analytics/r-multiple';
 import type {Answers} from '@/lib/session-templates';
 import {accountBreakdown,chronological,closestToLimit,combinedCurve,ideaOutcome,inPeriod,latestIdeas,periodBounds,scopedAnalytics,suggestExecutionLinks,summarizeScope} from '../analytics/multi-account';
 import {resolveScope,type ResolvedScope} from '../scope';
-import {accountStages,netBefore,stageAccount,phaseTrades,stageLedger,tradesByStage,nextStages,stagePhase,tradeMoment} from '../analytics/stages';
+import {accountStages,inStage,riskBases,stageOnDay,netBefore,stageAccount,phaseTrades,stageLedger,tradesByStage,nextStages,stagePhase,tradeMoment} from '../analytics/stages';
 import {normalizeRules,normalizeSymbol,sessionStatus} from '../analytics/session';
 import {dailyLossHits,dailyLossLimits,itemsToConfirm,planItems,totalLossRules} from '../session-plan';
 import {toInsightUnit} from '../analytics/what-works';
@@ -356,13 +356,13 @@ export async function listSessions(userId:string,params:URLSearchParams){
   loadSessionTrades(db,userId,ids),
  ]);
  check(instrumentRows.error);check(accountRows.error);
- const {accounts}=await loadAccountsAndGroups(db,userId),byId=new Map(accounts.map(a=>[a.id,a]));
+ const {accounts,stages}=await loadAccountsAndGroups(db,userId),byId=new Map(accounts.map(a=>[a.id,a]));
  let sessions:SessionSummary[]=(data||[]).map(raw=>{
   const item=sessionDto(raw as Record<string,unknown>,(instrumentRows.data||[]) as Record<string,unknown>[],(accountRows.data||[]) as Record<string,unknown>[]);
   const own=trades.filter(t=>t.sessionId===item.id),closed=own.filter(t=>t.pnl!==null);
   // Rules the journal can check for a past session (the news window needs that day's calendar: not counted here).
   const rules=normalizeRules(item.rules),checked=(['maxTrades','stopAfterLosses','allowedSetups','riskPct'] as const).filter(k=>rules[k].enabled&&(k!=='allowedSetups'||rules.allowedSetups.value.length>0));
-  const status=sessionStatus(own,accounts,rules,new Map(accounts.map(a=>[a.id,Number(a.initialBalance)])));
+  const status=sessionStatus(own,accounts,rules,riskBases(accounts,stages,item.localDate));
   const broken=[...new Set(status.violations.map(v=>v.rule))].filter(r=>(checked as readonly string[]).includes(r));
   const units=buildUnits(own,byId,'idea'),withR=units.filter(u=>u.r!==null);
   return {...item,ideas:new Set(own.map(t=>t.ideaId)).size,executions:own.length,netUsd:closed.length?closed.reduce((sum,t)=>sum+Number(t.pnl),0):null,
@@ -386,7 +386,7 @@ export async function getSessionDetail(userId:string,id:string){
  const session=sessionDto(data as Record<string,unknown>,(instrumentRows.data||[]) as Record<string,unknown>[],(accountRows.data||[]) as Record<string,unknown>[]);
  // Performance and broken rules come from the journal; nothing is re-typed by the user.
  const {accounts,stages,withdrawals}=await loadAccountsAndGroups(db,userId),rules=normalizeRules(session.rules);
- const status=sessionStatus(trades,accounts,rules,new Map(accounts.map(a=>[a.id,Number(a.initialBalance)])));
+ const status=sessionStatus(trades,accounts,rules,riskBases(accounts,stages,session.localDate));
  const planBlocks=session.template?.plan??null,planAnswers=session.planAnswers??{};
  // Ticked plan items the journal can't check are asked at close ("Did you respect: …?").
  const confirm=planBlocks?itemsToConfirm(planBlocks,planAnswers):[];
@@ -399,7 +399,7 @@ export async function getSessionDetail(userId:string,id:string){
   const sessionAccounts=accounts.filter(a=>session.accounts.some(x=>x.accountId===a.id)),limits=dailyLossLimits(planBlocks,planAnswers),totals=totalLossRules(planBlocks,planAnswers);
   if(limits.length||totals.length){
    const all=await loadTrades(db,userId,accounts.map(a=>a.id)),day=session.localDate;
-   const stageOn=(accountId:string)=>stages.filter(st=>st.accountId===accountId).find(st=>st.startedAt.slice(0,10)<=day&&(st.endedAt===null||st.endedAt.slice(0,10)>=day))??null;
+   const stageOn=(accountId:string)=>stageOnDay(stages,accountId,day);
    const riskBase=(a:TradingAccount)=>Number(stageOn(a.id)?.startingBalance??a.initialBalance);
    for(const hit of dailyLossHits(limits,sessionAccounts.map(a=>({accountId:a.id,name:a.name,currency:a.currency,riskBase:riskBase(a),
     todayNet:all.filter(t=>t.accountId===a.id&&t.pnl!==null&&t.date===day).reduce((total,t)=>total+Number(t.pnl),0)}))))
@@ -674,13 +674,13 @@ export async function removeAccount(userId:string,id:string){
  await removeEvidenceFiles(paths);
 }
 async function scopeFor(db:Db,userId:string,params:URLSearchParams){
- const {accounts,groups}=await loadAccountsAndGroups(db,userId);
+ const {accounts,groups,stages}=await loadAccountsAndGroups(db,userId);
  const requested=params.get('scope')||params.get('accountId');
  if(!requested)throw new HttpError(422,'Choose an account scope.');
  // A single requested account that is not the user's is a 404, never a silent fallback.
  if(!requested.includes(':')&&requested!=='all'&&requested!=='funded'&&!accounts.some(a=>a.id===requested))throw new HttpError(404,'Trading account not found.');
  const scope=resolveScope(requested,accounts,groups);
- return {scope,accounts:accounts.filter(a=>scope.accountIds.includes(a.id))};
+ return {scope,accounts:accounts.filter(a=>scope.accountIds.includes(a.id)),stages};
 }
 /**
  * Journal list for a scope. Rows are filtered in SQL (search, dates), then
@@ -796,9 +796,11 @@ export async function getAgenda(userId:string,params:URLSearchParams){
 }
 /** Closed units for "¿Qué te funciona?" in the scope and period; grouping happens on the client. */
 export async function listInsightUnits(userId:string,params:URLSearchParams){
- const db=await supabaseServer(),{accounts}=await scopeFor(db,userId,params);
+ const db=await supabaseServer(),{accounts,stages}=await scopeFor(db,userId,params);
  const countBy:CountBy=params.get('countBy')==='execution'?'execution':'idea',period:Period=isPeriod(params.get('period'))?params.get('period') as Period:'all';
- const bounds=periodBounds(period,validDay(params.get('today'))),trades=(await loadTrades(db,userId,accounts.map(a=>a.id))).filter(t=>inPeriod(t,bounds));
+ const bounds=periodBounds(period,validDay(params.get('today'))),lifetime=await loadTrades(db,userId,accounts.map(a=>a.id));
+ // A selected phase applies to one account, exactly as in the workspace.
+ const trades=(accounts.length===1?inStage(lifetime,stages.filter(s=>s.accountId===accounts[0].id),params.get('stage')):lifetime).filter(t=>inPeriod(t,bounds));
  return {units:buildUnits(trades,new Map(accounts.map(a=>[a.id,a])),countBy).map(toInsightUnit),countBy,accounts:accounts.length,period};
 }
 /** The most recent month with a dated trade in the scope (the calendar opens there), or null. */
