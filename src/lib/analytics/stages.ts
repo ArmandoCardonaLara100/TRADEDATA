@@ -5,9 +5,11 @@ import type {AccountStage,Trade,TradingAccount,Withdrawal} from '@/types/trading
 /**
  * Account stages (phase 1, phase 2, funded, breached) and withdrawals.
  *
- * - A trade belongs to the stage whose window contains its date and time
- *   (wall clock, like the journal). Trades before the first stage, or
- *   without a date, belong to the first stage. Nothing is ever moved.
+ * - A trade belongs to the stage saved on it ("phaseId"), which the database assigns from its
+ *   closing time when it is created or imported and only changes when the user confirms it.
+ *   Without a saved stage (data read before that column existed) the same rule is applied here:
+ *   the trade that ended a stage belongs to it; at or before a boundary, to the stage that ended;
+ *   strictly after it, to the next. Trades without a date belong to the first stage.
  * - Each stage starts at its own starting balance. A withdrawal that resets
  *   the balance re-anchors it (and the trailing peak) at the stage's starting
  *   balance; otherwise the withdrawn profit is subtracted.
@@ -16,12 +18,21 @@ const normalize=(value:string)=>{const [date,time='00:00:00']=value.trim().split
 export function tradeMoment(trade:Pick<Trade,'date'|'tradeTime'>){return trade.date?normalize(`${trade.date} ${trade.tradeTime||'00:00:00'}`):null;}
 export const sortStages=(stages:AccountStage[])=>[...stages].sort((a,b)=>a.stageOrder-b.stageOrder);
 
-export function stageOfTrade(trade:Pick<Trade,'date'|'tradeTime'>,stages:AccountStage[]){
- const ordered=sortStages(stages),moment=tradeMoment(trade);
+/** Closing moment (wall clock) when the duration is known, else the recorded time. */
+function closingMoment(trade:Pick<Trade,'date'|'tradeTime'|'duration'|'pnl'>){
+ const moment=tradeMoment(trade);
+ if(!moment||!trade.tradeTime||trade.pnl===null||trade.duration===null||trade.duration===undefined)return moment;
+ return new Date(Date.parse(`${moment.replace(' ','T')}Z`)+Number(trade.duration)*60000).toISOString().slice(0,19).replace('T',' ');
+}
+export function stageOfTrade(trade:Pick<Trade,'id'|'date'|'tradeTime'|'duration'|'pnl'|'phaseId'>,stages:AccountStage[]){
+ const ordered=sortStages(stages);
  if(!ordered.length)return null;
+ const saved=ordered.find(s=>s.id===trade.phaseId)??ordered.find(s=>s.endedByTradeId===trade.id);
+ if(saved)return saved;
+ const moment=closingMoment(trade);
  if(!moment)return ordered[0];
  let found=ordered[0];
- for(const stage of ordered)if(normalize(stage.startedAt)<=moment)found=stage;
+ for(const stage of ordered.slice(1))if(normalize(stage.startedAt)<moment)found=stage;
  return found;
 }
 export function tradesByStage(trades:Trade[],stages:AccountStage[]){
@@ -29,6 +40,15 @@ export function tradesByStage(trades:Trade[],stages:AccountStage[]){
  for(const trade of trades){const stage=stageOfTrade(trade,stages);if(stage)map.get(stage.id)!.push(trade);}
  return map;
 }
+
+/** The account's trades, newest first by closing time, with the phase each one counts in. */
+export function phaseTrades(trades:Trade[],stages:AccountStage[]){
+ const at=(t:Trade)=>t.closedAt??t.openedAt??null;
+ return trades.map(t=>({id:t.id,sequence:t.sequence,symbol:t.symbol,direction:t.direction,pnl:t.pnl,date:t.date,time:t.tradeTime,at:at(t),closeKnown:Boolean(t.closedAt),
+  futureDated:Boolean(t.openedAt&&t.savedAt&&Date.parse(t.openedAt)>Date.parse(t.savedAt)+3600000),stageId:stageOfTrade(t,stages)?.id??null,status:t.phaseStatus??'auto' as const}))
+  .sort((a,b)=>(b.at?Date.parse(b.at):b.date?Date.parse(`${b.date}T00:00:00Z`):0)-(a.at?Date.parse(a.at):a.date?Date.parse(`${a.date}T00:00:00Z`):0)||b.sequence-a.sequence);
+}
+export type PhaseTrade=ReturnType<typeof phaseTrades>[number];
 
 export interface LedgerPoint {at:string|null;balance:number;kind:'start'|'trade'|'withdrawal';label:string}
 /** Running balance of one stage, its limits and the money taken out. */
