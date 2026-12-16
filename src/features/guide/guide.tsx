@@ -2,19 +2,23 @@
 import {createContext,useCallback,useContext,useEffect,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import Link from 'next/link';
 import {usePathname,useRouter} from 'next/navigation';
-import {ArrowRight,Check,ChevronDown,CircleHelp,Compass,X} from 'lucide-react';
+import {ArrowRight,Check,ChevronDown,CircleHelp,Compass,LayoutGrid,X} from 'lucide-react';
 import {Button,Modal} from '@/components/ui';
 import {api} from '@/lib/client';
 import {useLanguage,type MessageKey} from '@/lib/i18n';
 import {trackAnalytics} from '@/lib/analytics/client';
-import {FULL_TOUR,FULL_TOUR_KEY,FULL_TOUR_VERSION,stepBox} from '@/lib/full-tour';
+import {FULL_TOUR,FULL_TOUR_KEY,FULL_TOUR_VERSION,revealTour,stepBox} from '@/lib/full-tour';
 import {helpFor,moduleForPath,type HelpModule} from '@/lib/help-content';
 import {useWorkspace} from '@/features/workspace/context';
 import {fill} from '@/features/workspace/account-scope';
 
 export type FullTourState={status:'completed'|'skipped';lastStep:number;version:number};
-export type GuideState={welcomeSeen:boolean;tours:Record<string,'done'|'skipped'>;tips:boolean;checklistHidden:boolean;full?:FullTourState|null};
-type GuideContext={guide:GuideState;update:(patch:Partial<GuideState>)=>void;reset:()=>void;startTour:(module?:HelpModule|null)=>void;startFullTour:()=>void;openHelp:()=>void;module:HelpModule|null;touring:boolean};
+export type NavState={descriptions:boolean|null;rail:boolean;closed:string[]};
+export type JournalFilters={outcome?:string;symbol?:string;side?:string;setup?:string;from?:string;to?:string;account?:string};
+export type GuideState={welcomeSeen:boolean;tours:Record<string,'done'|'skipped'>;tips:boolean;checklistHidden:boolean;full?:FullTourState|null;nav?:NavState;overviewHidden?:boolean|null;journalFilters?:JournalFilters;statsTab?:'summary'|'instrument'|'time'|'setup'|'risk'|null};
+type GuidePatch=Partial<Omit<GuideState,'nav'>>&{nav?:Partial<NavState>};
+export const NO_NAV:NavState={descriptions:null,rail:false,closed:[]};
+type GuideContext={guide:GuideState;update:(patch:GuidePatch)=>void;reset:()=>void;startTour:(module?:HelpModule|null)=>void;startFullTour:()=>void;openHelp:(focus?:'r')=>void;showOverview:()=>void;module:HelpModule|null;touring:boolean};
 const Ctx=createContext<GuideContext|null>(null);
 export const useGuide=()=>useContext(Ctx);
 const fallback:GuideState={welcomeSeen:true,tours:{},tips:false,checklistHidden:true,full:null};
@@ -36,9 +40,9 @@ const track=(event:'tour_started'|'tour_step_viewed'|'tour_skipped'|'tour_comple
 export function GuideProvider({children}:{children:ReactNode}){
  const ws=useWorkspace(),pathname=usePathname(),router=useRouter(),module=moduleForPath(pathname);
  const [guide,setGuide]=useState<GuideState>(()=>(ws as unknown as {guide?:GuideState}).guide??fallback);
- const [tour,setTour]=useState<ActiveTour|null>(null),[help,setHelp]=useState(false),[finished,setFinished]=useState(false),pendingFull=useRef(false);
+ const [tour,setTour]=useState<ActiveTour|null>(null),[help,setHelp]=useState(false),[helpFocus,setHelpFocus]=useState<'r'|null>(null),[finished,setFinished]=useState(false),pendingFull=useRef(false);
  const {language,t}=useLanguage(),lang=language==='es'?'es':'en';
- const update=useCallback((patch:Partial<GuideState>)=>{setGuide(g=>({...g,...patch,tours:{...g.tours,...(patch.tours||{})}}));void api('/api/preferences',{method:'PATCH',body:JSON.stringify({guide:patch})}).catch(()=>{});},[]);
+ const update=useCallback((patch:GuidePatch)=>{setGuide(g=>({...g,...patch,tours:{...g.tours,...(patch.tours||{})},nav:{...NO_NAV,...g.nav,...(patch.nav||{})}}));void api('/api/preferences',{method:'PATCH',body:JSON.stringify({guide:patch})}).catch(()=>{});},[]);
  const reset=useCallback(()=>{setGuide(g=>({...g,tours:{},tips:true,checklistHidden:false}));void api('/api/preferences',{method:'PATCH',body:JSON.stringify({guide:{tours:{},tips:true,checklistHidden:false,replaceTours:true}})}).catch(()=>{});},[]);
  const startTour=useCallback((m?:HelpModule|null)=>{const target=m??module;if(!target)return;const topic=helpFor(lang,target);if(!topic?.tour.length)return;
   setHelp(false);setFinished(false);setTour({key:target,module:target,index:0,steps:topic.tour.map(s=>({targets:[s.target],title:s.title,text:s.text}))});},[module,lang]);
@@ -60,18 +64,22 @@ export function GuideProvider({children}:{children:ReactNode}){
    update({full:{status,lastStep:step,version:FULL_TOUR_VERSION},...(how==='done'?{tours:{overview:'done'}}:{})});
    if(how==='done'){track('tour_completed',FULL_TOUR_KEY,step);setFinished(true);}else if(how==='skipped')track('tour_skipped',FULL_TOUR_KEY,step);else track('tour_import_clicked',FULL_TOUR_KEY,step);
   }else if(tour.module)update({tours:{[tour.module]:how==='done'?'done':'skipped'}});
-  setTour(null);
+  setTour(null);revealTour([]);
   if(how==='import')router.push('/journal/import');
  };
  // A new trader sees one welcome only: the Resumen banner (it applies until the full tour is finished or skipped, or the first trade exists).
  const bannerApplies=!guide.full&&(((ws as unknown as {recent?:unknown[]}).recent?.length)??0)===0;
- const value=useMemo(()=>({guide,update,reset,startTour,startFullTour,openHelp:()=>setHelp(true),module,touring:Boolean(tour)}),[guide,update,reset,startTour,startFullTour,module,tour]);
+ // "Volver a mostrar ¿Qué incluye TradeData?": shown again (even if it no longer applies) and scrolled into view on Resumen.
+ const showOverview=useCallback(()=>{update({overviewHidden:false});
+  if(pathname==='/dashboard'||document.querySelector('[data-tour="import-menu"]')){setTimeout(()=>document.getElementById('overview-card')?.scrollIntoView({block:'start',behavior:reducedMotion()?'auto':'smooth'}),60);return;}
+  router.push('/dashboard#overview-card');},[update,pathname,router]);
+ const value=useMemo(()=>({guide,update,reset,startTour,startFullTour,openHelp:(focus?:'r')=>{setHelpFocus(focus??null);setHelp(true);},showOverview,module,touring:Boolean(tour)}),[guide,update,reset,startTour,startFullTour,showOverview,module,tour]);
  return <Ctx.Provider value={value}>{children}
   {!guide.welcomeSeen&&!bannerApplies&&<Welcome onExplore={()=>update({welcomeSeen:true})} onTour={()=>{update({welcomeSeen:true});setTimeout(()=>startFullTour(),50);}}/>}
   {guide.welcomeSeen&&!tour&&<TipPrompt/>}
   {tour&&<TourOverlay key={tour.key} tourKey={tour.key} full={tour.key===FULL_TOUR_KEY} steps={tour.steps} index={tour.index} onIndex={i=>setTour(x=>x?{...x,index:i}:x)} onFinish={finish}/>}
   {finished&&<TourFinished onClose={()=>setFinished(false)}/>}
-  {help&&<HelpDrawer onClose={()=>setHelp(false)}/>}
+  {help&&<HelpDrawer focus={helpFocus} onClose={()=>setHelp(false)}/>}
  </Ctx.Provider>;
 }
 
@@ -105,14 +113,16 @@ function TourOverlay({tourKey,full,steps,index,onIndex,onFinish}:{tourKey:string
  // Where focus was, to give it back when the tour closes.
  useEffect(()=>{const before=document.activeElement as HTMLElement|null;return ()=>{if(before&&document.contains(before))before.focus();};},[]);
  useLayoutEffect(()=>{
-  const first=stepBox(step.targets,Boolean(step.all));
-  if(first)first.first.scrollIntoView({block:'center',behavior:reducedMotion()?'auto':'smooth'});
-  else if(!missed.current.has(index)){missed.current.add(index);console.warn('tour_target_missing',{tour:tourKey,step:index+1,targets:step.targets});track('tour_target_missing',tourKey,index+1);}
+  // A menu item may sit in a folded section or, on a phone, in the closed drawer: the shell shows it first.
+  revealTour(step.targets);
+  const locate=()=>{const first=stepBox(step.targets,Boolean(step.all));
+   if(first)first.first.scrollIntoView({block:'center',behavior:reducedMotion()?'auto':'smooth'});
+   else if(!missed.current.has(index)){missed.current.add(index);console.warn('tour_target_missing',{tour:tourKey,step:index+1,targets:step.targets});track('tour_target_missing',tourKey,index+1);}};
   // Re-measured on scroll, resize and while the page settles; a target that disappears falls back to the centered card.
   const measure=()=>{setBox(stepBox(step.targets,Boolean(step.all)));setVw(window.innerWidth);setVh(window.innerHeight);};
-  measure();const timer=setTimeout(measure,reducedMotion()?0:380),poll=setInterval(measure,600);
+  measure();const found=setTimeout(()=>{locate();measure();},120),timer=setTimeout(measure,reducedMotion()?150:420),poll=setInterval(measure,600);
   window.addEventListener('resize',measure);window.addEventListener('scroll',measure,true);
-  return ()=>{clearTimeout(timer);clearInterval(poll);window.removeEventListener('resize',measure);window.removeEventListener('scroll',measure,true);};
+  return ()=>{clearTimeout(found);clearTimeout(timer);clearInterval(poll);window.removeEventListener('resize',measure);window.removeEventListener('scroll',measure,true);};
  },[step,index,tourKey]);
  useEffect(()=>{if(full&&!viewed.current.has(index)){viewed.current.add(index);track('tour_step_viewed',tourKey,index+1);}},[full,index,tourKey]);
  useEffect(()=>{card.current?.querySelector<HTMLElement>('.tour-card-actions .button.primary')?.focus({preventScroll:true});},[index]);
@@ -124,13 +134,15 @@ function TourOverlay({tourKey,full,steps,index,onIndex,onFinish}:{tourKey:string
  const pad=8,docked=vw<640,width=Math.min(380,vw-32);
  // Beside the target when there is room, otherwise below or above it; centered without a target; docked at the bottom on phones.
  let style:React.CSSProperties;
+ // Docked at the bottom on phones, or at the top when the target is in the lower half (a menu item at the end of the drawer).
+ const dockTop=docked&&Boolean(box)&&box!.top+box!.height/2>vh/2;
  if(docked)style={};
  else if(!box)style={top:Math.max(16,vh/2-120),left:Math.max(16,vw/2-width/2),width};
  else if(box.right+width+28<vw)style={top:Math.min(Math.max(16,box.top),vh-260),left:box.right+16,width};
  else{const below=box.bottom+12+220<vh;style={top:below?box.bottom+12:Math.max(16,box.top-232),left:Math.max(16,Math.min(vw-width-16,box.left)),width};}
  return <div className={`tour-layer ${box?'':'dimmed'}`} role="dialog" aria-modal="true" aria-labelledby="tour-title" aria-describedby="tour-text">
   {box&&<div className="tour-spotlight" style={{top:box.top-pad,left:box.left-pad,width:box.width+pad*2,height:box.height+pad*2}}/>}
-  <div ref={card} className={`tour-card ${docked?'docked':''} ${box?'':'centered'}`} style={style}>
+  <div ref={card} className={`tour-card ${docked?'docked':''} ${dockTop?'docked-top':''} ${box?'':'centered'}`} style={style}>
    <span className="eyebrow">{fill(t('tour.step'),{n:index+1,total:steps.length})}</span>
    <div className="tour-progress" role="progressbar" aria-label={t('tour.progress')} aria-valuemin={1} aria-valuemax={steps.length} aria-valuenow={index+1}><div style={{width:`${(index+1)/steps.length*100}%`}}/></div>
    <strong id="tour-title">{step.title}</strong><p id="tour-text">{step.text}</p>
@@ -157,24 +169,26 @@ export function FullTourBanner(){
   <div className="tour-banner-actions"><Button variant="ghost" onClick={()=>g.update({welcomeSeen:true,full:{status:'skipped',lastStep:0,version:FULL_TOUR_VERSION}})}>{t('tour.banner.later')}</Button><Button onClick={()=>{g.update({welcomeSeen:true});g.startFullTour();}}><Compass size={15}/>{t('tour.banner.start')}</Button></div></section>;
 }
 
-function HelpDrawer({onClose}:{onClose:()=>void}){
+function HelpDrawer({onClose,focus}:{onClose:()=>void;focus?:'r'|null}){
  const g=useGuide()!,{t,language}=useLanguage(),topic=g.module?helpFor(language==='es'?'es':'en',g.module):null,[open,setOpen]=useState(0);
  useEffect(()=>{const key=(e:KeyboardEvent)=>{if(e.key==='Escape')onClose();};window.addEventListener('keydown',key);return ()=>window.removeEventListener('keydown',key);},[onClose]);
  return <><div className="drawer-scrim" onClick={onClose}/><aside className="help-drawer" role="dialog" aria-modal="true" aria-label={t('guide.help')}>
   <div className="help-drawer-head"><h2>{t('guide.help')}{topic?` · ${topic.title}`:''}</h2><button type="button" className="icon-button" aria-label={t('common.closeDialog')} onClick={onClose}><X size={18}/></button></div>
+  {focus==='r'&&<section className="help-answer" aria-labelledby="help-r-title"><h3 id="help-r-title">{t('help.r.title')}</h3><p>{t('help.r.text')}</p></section>}
   <p className="muted">{t('guide.helpIntro')}</p>
   {topic?<div className="help-faq">{topic.faq.map((f,i)=><div key={f.q} className={`help-item ${open===i?'open':''}`}><button type="button" aria-expanded={open===i} onClick={()=>setOpen(open===i?-1:i)}><span>{f.q}</span><ChevronDown size={15}/></button>{open===i&&<p>{f.a}</p>}</div>)}</div>:<p className="muted">{t('guide.noTopic')}</p>}
   <Link className="text-link" href="/help" onClick={onClose}>{t('guide.helpCenter')}</Link>
   <div className="help-drawer-foot">
    {topic&&<Button variant="secondary" className="full-width" onClick={()=>g.startTour()}>{fill(t('guide.replay'),{count:topic.tour.length})}</Button>}
    <Button className="full-width" onClick={()=>g.startFullTour()}><Compass size={15}/>{t('tour.full')}</Button>
+   <Button variant="secondary" className="full-width" onClick={()=>{onClose();g.showOverview();}}><LayoutGrid size={15}/>{t('overviewCard.restore')}</Button>
    <label className="switch-row"><span>{t('guide.tipsToggle')}</span><input type="checkbox" checked={g.guide.tips} onChange={e=>g.update({tips:e.target.checked})}/></label>
   </div>
  </aside></>;
 }
 
 /** Topbar "?" button. */
-export function HelpButton(){const g=useGuide(),{t}=useLanguage();if(!g)return null;return <button type="button" data-tour="help-button" className="icon-button help-button" aria-label={t('guide.help')} title={t('guide.help')} onClick={g.openHelp}><CircleHelp size={18}/></button>;}
+export function HelpButton(){const g=useGuide(),{t}=useLanguage();if(!g)return null;return <button type="button" data-tour="help-button" className="icon-button help-button" aria-label={t('guide.help')} title={t('guide.help')} onClick={()=>g.openHelp()}><CircleHelp size={18}/></button>;}
 
 /** First steps, on the overview, until finished or hidden. */
 export function GettingStarted(){

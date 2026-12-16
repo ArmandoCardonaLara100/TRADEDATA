@@ -1,4 +1,5 @@
 'use client';
+import {formatR,formatDate,formatLocale,number,percent,signedMoney,formatDateRange} from '@/lib/format';
 import {useEffect,useMemo,useRef,useState,type ClipboardEvent,type DragEvent} from 'react';
 import Link from 'next/link';
 import {Check,ChevronDown,CircleCheck,Download,FileSpreadsheet,Upload} from 'lucide-react';
@@ -21,7 +22,6 @@ import {ReviewValues,type AutoRow,type ProblemRow,type Symbol} from './review-va
 import {TargetAccount} from './target-account';
 import {relevantPreviousImport,resolveImportTarget,type PreviousImport} from '@/lib/import/target';
 import {undoImportJob} from '@/lib/import/undo';
-import {localMoney,localNumber,localPercent,localR,type Lang} from '@/lib/format';
 import {RefreshCw} from 'lucide-react';
 
 type Account={id:string;name:string;initialBalance:string;defaultRiskPercent:string|null;currency:string};
@@ -58,7 +58,9 @@ export function ImportWizard(){
  // Singular wording when the count is 1.
  const n=(key:string,count:number,extra:Record<string,string|number>={})=>count===1?t(`${key}1` as MessageKey):fill(t(key as MessageKey),{count,...extra});
  const src=sourceByKey(source)!,sourceName=(k:SourceKey)=>k==='csv'?t('jimport.anyCsv'):k==='other'?t('jimport.other'):sourceByKey(k)!.name;
- const jobId=analysis?.job.id??'';
+ const jobId=analysis?.job.id??'',currentImport=useRef('');
+ const undoneText=(removed:number,kept:number)=>kept?fill(t('jimport.undoneKept'),{removed,kept}):fill(t('jimport.undone'),{removed});
+ const startOver=()=>{currentImport.current='';setResult(null);setStep(1);setAnalysis(null);setFile(null);};
  // "Import from my broker" and other links can open the wizard on a source (?source=metatrader).
  useEffect(()=>{const k=new URLSearchParams(window.location.search).get('source');if(k&&sourceByKey(k as SourceKey)?.enabled)setSource(k as SourceKey);},[]);
 
@@ -165,43 +167,38 @@ export function ImportWizard(){
   try{let done=0,outcome:Outcome|null=null;for(let i=0;i<200;i++){const r=await api<{imported:number;remaining:number;outcome?:Outcome}>(`/api/imports/${jobId}/commit`,{method:'POST'});done+=r.imported;setProgress({done,total:summary.ready});if(r.remaining===0){outcome=r.outcome??null;break;}}
    setResult({imported:done,outcome});setStep(5);await refresh();
    // "4 operaciones importadas en 2.1. Deshacer": this import (its id), undone exactly as from the import history.
-   const id=jobId,account=selectedAccount?.name??'',imported=outcome?.imported??done;
-   notify(fill(t(imported===1?'jimport.toast.imported1':'jimport.toast.imported'),{count:localNumber(imported,lang),account}),{label:t('jimport.toast.undo'),run:async()=>{
-    try{const {removed,kept}=await undoImportJob(id);await refresh();notify(kept?fill(t('jimport.undoneKept'),{removed,kept}):fill(t('jimport.undone'),{removed}));}
-    catch{notify(t('jimport.toast.cannotUndo'));}}});}
+   const id=jobId;currentImport.current=id;
+   notify(fill(t('jimport.toast.imported'),{count:outcome?.imported??done,account:selectedAccount?.name??''}),{label:t('jimport.toast.undo'),run:()=>undoFromToast(id)});}
   catch(e){setError(`${t('jimport.err.notImported')} ${importError(e)}`);setRetry({run:()=>void runImport()});}finally{setBusy('');}
+ }
+ /** Undo from the message: works after leaving this page; if the finished import is still on screen, it starts over. */
+ async function undoFromToast(id:string){
+  try{const {removed,kept}=await undoImportJob(id);notify(undoneText(removed,kept));if(currentImport.current===id)startOver();await refresh();}
+  catch(e){notify(e instanceof ApiError&&(e.status===422||e.status===404)?t('jimport.toast.cannotUndo'):importError(e));}
  }
  async function undo(){
   setBusy('undo');setError('');
-  try{const {removed,kept}=await undoImportJob(jobId);
-   notify(kept?fill(t('jimport.undoneKept'),{removed,kept}):fill(t('jimport.undone'),{removed}));setResult(null);setStep(1);setAnalysis(null);setFile(null);await refresh();}
+  try{const {removed,kept}=await undoImportJob(jobId);notify(undoneText(removed,kept));startOver();await refresh();}
   catch(e){setError(importError(e));}finally{setBusy('');}
  }
  const selectedAccount=analysis?.accounts.find(a=>a.id===accountId);
- // Numbers in the app's language (shared formatters): Spanish 1050,00 · 1,5% · +2,0R.
- const lang:Lang=language==='es'?'es':'en';
+ // "«archivo» se importó el 11 dic 2026 en 6. Solo se saltan las operaciones que ya estén en la cuenta donde importas ahora (2.1)."
+ const alreadyText=(a:NonNullable<typeof already>)=>{const where=a.previous?.accountName?fill(t('jimport.alreadyIn'),{account:a.previous.accountName}):'';
+  return `${fill(t('jimport.alreadyWhen'),{name:a.fileName,date:formatDate(a.importedAt),where})} ${a.target?fill(t('jimport.alreadyScope'),{account:a.target.name}):t('jimport.alreadyScopeLater')}`;};
+ // Amounts in the app's language (Spanish 1050,00 · English 1,050.00), like the review screen.
  const target=analysis?<TargetAccount accounts={analysis.accounts} accountId={accountId} source={analysis.job.source as SourceKey} sourceName={sourceName(analysis.job.source as SourceKey)} busy={busy!==''}
   onChange={id=>changeTarget(id)} onCreated={a=>{setAnalysis(x=>x?{...x,accounts:[...x.accounts.filter(y=>y.id!==a.id),a]}:x);changeTarget(a.id,true);void refresh();notify(t('jimport.account.created'));}}/>:null;
  // R from a real stop vs R estimated with the account's default risk (never shown as if it were planned).
- const defaultRisk=selectedAccount?.defaultRiskPercent?localPercent(Number(selectedAccount.defaultRiskPercent)*100,lang):null;
- const rLabel=(x:Summary)=>{if(x.netR===null)return t('jimport.kpi.noR');const r=localR(x.netR,lang);
+ const defaultRisk=selectedAccount?.defaultRiskPercent?percent(Number(selectedAccount.defaultRiskPercent)*100):null;
+ const rLabel=(x:Summary)=>{if(x.netR===null)return t('jimport.kpi.noR');const r=`${formatR(x.netR)}`;
   const estimated=Math.min(x.estimated,x.ready),fromStop=x.ready-estimated;
   if(estimated===0)return fill(t('jimport.kpi.rStop'),{r});
   if(fromStop===0)return fill(t('jimport.kpi.rEstimated'),{r,risk:defaultRisk??'—'});
   return fill(t('jimport.kpi.rMixed'),{r,stop:fromStop,estimated,risk:defaultRisk??'—'});};
  // Step 4: "4 operaciones a 1.1 · 3–28 nov 2026" (the trades that will really be imported, approved duplicates included).
- const range=(from:string|null,to:string|null)=>{if(!from||!to)return '';
-  const es=language==='es',p=(x:string)=>{const d=new Date(`${x}T12:00:00Z`);return {day:d.getUTCDate(),year:d.getUTCFullYear(),
-   month:new Intl.DateTimeFormat(es?'es-MX':'en-US',{month:'short',timeZone:'UTC'}).format(d).replace('.','')};};
-  const a=p(from),b=p(to),dash='–';
-  if(from===to)return es?`${a.day} ${a.month} ${a.year}`:`${a.month} ${a.day}, ${a.year}`;
-  if(a.year===b.year&&a.month===b.month)return es?`${a.day}${dash}${b.day} ${a.month} ${a.year}`:`${a.month} ${a.day}${dash}${b.day}, ${a.year}`;
-  if(a.year===b.year)return es?`${a.day} ${a.month} ${dash} ${b.day} ${b.month} ${a.year}`:`${a.month} ${a.day} ${dash} ${b.month} ${b.day}, ${a.year}`;
-  return es?`${a.day} ${a.month} ${a.year} ${dash} ${b.day} ${b.month} ${b.year}`:`${a.month} ${a.day}, ${a.year} ${dash} ${b.month} ${b.day}, ${b.year}`;};
- // "«archivo» se importó el 11 dic 2026 en 6. Solo se saltan las operaciones que ya estén en la cuenta donde importas ahora (2.1)."
- const alreadyText=(a:NonNullable<typeof already>)=>{const name=a.fileName,date=fmtDate(a.importedAt?.slice(0,10)??null),where=a.previous?.accountName?fill(t('jimport.alreadyIn'),{account:a.previous.accountName}):'';
-  return `${fill(t('jimport.alreadyWhen'),{name,date,where})} ${a.target?fill(t('jimport.alreadyScope'),{account:a.target.name}):t('jimport.alreadyScopeLater')}`;};
- const fmtDate=(d:string|null)=>d?new Intl.DateTimeFormat(language==='es'?'es-MX':'en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}).format(new Date(`${d}T12:00:00Z`)):'—';
+ const range=(from:string|null,to:string|null)=>from&&to?formatDateRange(from,to):'';
+ const localMoney=(n:number,currency:string)=>signedMoney(n,currency);
+ const fmtDate=(d:string|null)=>formatDate(d);
  const stepper=<ol className="import-steps">{([1,2,3,4] as const).map(n=><li key={n} className={step===n?'current':step>n?'done':''}><span>{step>n?<Check size={12}/>:n}</span>{t(`jimport.step${n}` as MessageKey)}</li>)}</ol>;
 
  return <div className="import-page">
@@ -237,7 +234,7 @@ export function ImportWizard(){
      {!['csv','excel','other'].includes(source)&&<p className="muted small import-novisual">{t('jimport.noVisual')}</p>}
      <label className={`import-drop ${file?'has-file':''}`} onDragOver={e=>e.preventDefault()} onDrop={onDrop}>
       <input type="file" accept={src.accept} onChange={e=>{choose(e.target.files?.[0]);e.target.value='';}}/>
-      <Upload size={22}/>{file?<><strong>{file.name}</strong><small>{localNumber(file.size/1024,lang,{max:0})} KB</small></>:<><strong>{t('jimport.drop')} <span className="text-link">{t('jimport.browse')}</span></strong><small>{fill(t('jimport.accepted'),{types:src.extensions.map(e=>`.${e}`).join(' or ')})}</small><small className="desktop-only">{t('jimport.paste')}</small></>}
+      <Upload size={22}/>{file?<><strong>{file.name}</strong><small>{number(file.size/1024,0)} KB</small></>:<><strong>{t('jimport.drop')} <span className="text-link">{t('jimport.browse')}</span></strong><small>{fill(t('jimport.accepted'),{types:src.extensions.map(e=>`.${e}`).join(' or ')})}</small><small className="desktop-only">{t('jimport.paste')}</small></>}
      </label>
      <Button className="full-width" disabled={!file} loading={busy==='upload'||busy==='parse'} onClick={()=>void start()}>{busy==='upload'?t('jimport.uploading'):busy==='parse'?t('jimport.reading'):t('jimport.continue')}</Button></>
     :<div className="import-soon"><strong>{fill(t('jimport.soonTitle'),{source:sourceName(source)})}</strong><p className="muted">{t('jimport.soonText')}</p><Button variant="secondary" onClick={()=>setSource('csv')}>{t('jimport.anyCsv')}</Button></div>}
@@ -246,7 +243,7 @@ export function ImportWizard(){
 
   {step===2&&analysis&&<div className="import-step2">
    <div className="import-file"><span className={`import-badge b-${analysis.job.source}`}>{sourceByKey(analysis.job.source)?.badge}</span>
-    <div><strong>{analysis.job.fileName}</strong><small>{fill(t('jimport.fileMeta'),{source:sourceName(analysis.job.source as SourceKey),rows:localNumber(analysis.job.rows,lang),columns:analysis.job.columns})}{analysis.pdf&&` · ${fill(t('jimport.pdfMeta'),{pages:analysis.pdf.pages,text:analysis.pdf.textPages})}`}{analysis.metatrader&&` · ${fill(t('jimport.mtMeta'),{kind:analysis.metatrader.kind.toUpperCase(),account:analysis.metatrader.account||'—'})}`}{analysis.notion&&analysis.notion.pagesFound>0&&` · ${fill(t('jimport.notionMeta'),{pages:analysis.notion.pagesWithNotes,images:analysis.notion.images})}`}</small></div>
+    <div><strong>{analysis.job.fileName}</strong><small>{fill(t('jimport.fileMeta'),{source:sourceName(analysis.job.source as SourceKey),rows:number(analysis.job.rows,0),columns:analysis.job.columns})}{analysis.pdf&&` · ${fill(t('jimport.pdfMeta'),{pages:analysis.pdf.pages,text:analysis.pdf.textPages})}`}{analysis.metatrader&&` · ${fill(t('jimport.mtMeta'),{kind:analysis.metatrader.kind.toUpperCase(),account:analysis.metatrader.account||'—'})}`}{analysis.notion&&analysis.notion.pagesFound>0&&` · ${fill(t('jimport.notionMeta'),{pages:analysis.notion.pagesWithNotes,images:analysis.notion.images})}`}</small></div>
 </div>
    {target}
    {analysis.notion&&analysis.job.fileName.toLowerCase().endsWith('.zip')&&analysis.notion.pagesFound===0&&<p className="info-note">{t('jimport.notionNoPages')}</p>}
@@ -294,10 +291,10 @@ export function ImportWizard(){
     <p className="muted">{t('jimport.confirm.undoText')}</p></div>
    {target}
    <div className="import-kpis">
-    <div className="import-kpi"><span>{t('jimport.kpi.ready')}</span><strong>{localNumber(summary.ready,lang)}</strong><small>{summary.from?`${fmtDate(summary.from)} – ${fmtDate(summary.to)}`:'—'}</small></div>
-    <div className="import-kpi"><span>{t('jimport.kpi.notes')}</span><strong>{localNumber(summary.notes,lang)}</strong><small>{t('jimport.kpi.notesText')}</small></div>
-    <div className="import-kpi"><span>{t('jimport.kpi.shots')}</span><strong>{localNumber(summary.shots,lang)}</strong><small>{fill(t('jimport.kpi.shotsText'),{count:summary.shots})}</small></div>
-    <div className="import-kpi"><span>{t('jimport.kpi.net')}</span><strong className={summary.netUsd>=0?'positive':'negative'}>{localMoney(summary.netUsd,selectedAccount?.currency||'USD',lang)}</strong><small>{rLabel(summary)}</small></div>
+    <div className="import-kpi"><span>{t('jimport.kpi.ready')}</span><strong>{number(summary.ready,0)}</strong><small>{summary.from?`${fmtDate(summary.from)} – ${fmtDate(summary.to)}`:'—'}</small></div>
+    <div className="import-kpi"><span>{t('jimport.kpi.notes')}</span><strong>{number(summary.notes,0)}</strong><small>{t('jimport.kpi.notesText')}</small></div>
+    <div className="import-kpi"><span>{t('jimport.kpi.shots')}</span><strong>{number(summary.shots,0)}</strong><small>{fill(t('jimport.kpi.shotsText'),{count:summary.shots})}</small></div>
+    <div className="import-kpi"><span>{t('jimport.kpi.net')}</span><strong className={summary.netUsd>=0?'positive':'negative'}>{localMoney(summary.netUsd,selectedAccount?.currency||'USD')}</strong><small>{rLabel(summary)}</small></div>
    </div>
    {summary.groupedTrades!==undefined&&<p className="info-note">{fill(t('jimport.grouped'),{fills:summary.groupedFills??0,trades:summary.groupedTrades})}</p>}
    <p className={summary.needsFix+summary.duplicates+summary.skipped>0?'info-note':'muted'}>{[n('jimport.confirm.dup',summary.duplicates),n('jimport.confirm.skipped',summary.skipped),n('jimport.confirm.unresolved',summary.needsFix)].join(' · ')}{summary.approvedDuplicates?` · ${n('jimport.confirm.approved',summary.approvedDuplicates)}`:''}</p>
@@ -307,7 +304,7 @@ export function ImportWizard(){
 
   {step===5&&result&&<div className="import-done"><CircleCheck size={34}/><h2>{n('jimport.doneTitle',result.imported)}</h2><p className="muted">{t('jimport.doneText')}</p>
    {result.outcome&&<div className="import-outcome"><strong>{t('jimport.outcome.title')}</strong><dl>
-    {([['total',result.outcome.total],['imported',result.outcome.imported],['warnings',result.outcome.warnings],['skipped',result.outcome.skipped],['rejected',result.outcome.rejected],['duplicates',result.outcome.duplicates],['grouped',result.outcome.grouped]] as const).filter(([k,v])=>k==='total'||k==='imported'||v>0).map(([k,v])=><div key={k} className={k==='total'?'total':''}><dt>{t(`jimport.outcome.${k}` as MessageKey)}</dt><dd>{localNumber(v,lang)}</dd></div>)}</dl>
+    {([['total',result.outcome.total],['imported',result.outcome.imported],['warnings',result.outcome.warnings],['skipped',result.outcome.skipped],['rejected',result.outcome.rejected],['duplicates',result.outcome.duplicates],['grouped',result.outcome.grouped]] as const).filter(([k,v])=>k==='total'||k==='imported'||v>0).map(([k,v])=><div key={k} className={k==='total'?'total':''}><dt>{t(`jimport.outcome.${k}` as MessageKey)}</dt><dd>{number(v,0)}</dd></div>)}</dl>
     <a className="text-link" href={`/api/imports/${jobId}/report?lang=${language==='es'?'es':'en'}`} download><Download size={14}/> {t('jimport.report')}</a></div>}
    <div className="dialog-actions"><Button variant="secondary" loading={busy==='undo'} onClick={()=>{if(window.confirm(t('jimport.undoConfirm')))void undo();}}>{t('jimport.undo')}</Button><Link className="button primary" href="/journal">{t('jimport.viewJournal')}</Link></div></div>}
 

@@ -1,10 +1,10 @@
 'use client';
+import {formatLocale,money as formatMoney,number as formatNumber,percent,signedMoney} from '@/lib/format';
 import {useState} from 'react';
 import {AlertTriangle,Check,ChevronDown,Download,RotateCcw,Sparkles} from 'lucide-react';
 import {Button} from '@/components/ui';
 import {useLanguage,type MessageKey} from '@/lib/i18n';
 import {fill} from '@/features/workspace/account-scope';
-import {decimalsIn,localMoney,localNumber,localPercent,type Lang} from '@/lib/format';
 import type {FieldCards} from '@/lib/import/review';
 import type {AutoFix,Problem} from '@/lib/import/map-rows';
 import type {NumberFormat} from '@/lib/import/normalize';
@@ -15,12 +15,16 @@ export type AutoRow={row:number;line:number;status:string;auto:AutoFix[]};
 export type Symbol={raw:string;rows:number;instrumentId:string|null;symbol:string|null};
 type Fix=Record<string,string|boolean>;
 
-/** Numbers for this screen in the app's language (shared formatters; the values themselves never change). */
+/**
+ * Numbers for the review screen, through the shared formatters (lib/format: es-MX / en-US).
+ * Prices keep the decimals the file wrote; money always shows two. Display only: values are unchanged.
+ */
 function useNumbers(currency:string){
- const {language}=useLanguage(),lang:Lang=language==='es'?'es':'en';
- const number=(n:number|null|undefined,original?:string)=>localNumber(n,lang,original!==undefined?{min:decimalsIn(original),max:decimalsIn(original)}:{});
- const money=(n:number|null|undefined,signed=true)=>localMoney(n,currency,lang,signed);
- return {number,money,lang};
+ const {language}=useLanguage(),locale=formatLocale(language==='es'?'es':'en');
+ const decimals=(original?:string)=>{const m=/[.,](\d{1,8})\D*$/.exec(original??'');return m?m[1].length:0;};
+ const number=(n:number|null|undefined,original?:string)=>{if(n===null||n===undefined)return '—';const d=original!==undefined?decimals(original):Math.min(8,(String(n).split('.')[1]??'').length);return formatNumber(n,d,d);};
+ const money=(n:number|null|undefined,signed=true)=>n===null||n===undefined||!Number.isFinite(n)?'—':signed?signedMoney(n,currency):formatMoney(n,currency);
+ return {number,money,locale};
 }
 
 /** Step 3 "Revisar valores": how each field was read (real examples), what was corrected by itself, then the rows that need the trader. */
@@ -32,13 +36,13 @@ export function ReviewValues(p:{
  onDateOrder:(order:'dmy'|'mdy')=>void;onNumberFormat:(header:string,format:NumberFormat)=>void;onDirection:(raw:string,side:'long'|'short')=>void;onPickSymbol:(raw:string)=>void;
  onFix:(row:number,fix:Fix,applyToSame:boolean)=>void;reportHref:string;busy:boolean;onBack:()=>void;onContinue:()=>void;
 }){
- const {t,language}=useLanguage(),f=p.fields,{number,money,lang}=useNumbers(p.currency);
+ const {t,language}=useLanguage(),f=p.fields,{number,money}=useNumbers(p.currency);
  const day=(value:string)=>{const [d,tm]=value.split(' ');const date=new Intl.DateTimeFormat(language==='es'?'es-MX':'en-US',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(`${d}T12:00:00Z`));return tm?`${date}, ${tm}`:date;};
  const rows=(list:number[])=>list.length?fill(t('jimport.card.badRows'),{rows:list.slice(0,12).join(', ')+(list.length>12?'…':'')}):'';
  const fmtLabel=(fmt:NumberFormat|null,source:string|null)=>source==='excel'?t('jimport.card.excel'):fmt?t(`jimport.card.${fmt}` as MessageKey):t('jimport.card.needsChoice');
  const unknownSymbols=p.symbols.filter(s=>!s.instrumentId),renamed=p.symbols.filter(s=>s.instrumentId&&s.symbol&&s.symbol!==s.raw.toUpperCase().replace(/[^A-Z0-9]/g,''));
  const other=f.result.bySource.gross+f.result.bySource.r,checked=f.result.check.match+f.result.check.mismatch;
- const risk=p.defaultRisk?localPercent(Number(p.defaultRisk)*100,lang):null;
+ const risk=p.defaultRisk?percent(Number(p.defaultRisk)*100):null;
  const n=(key:string,count:number)=>count===1?t(`${key}1` as MessageKey):fill(t(key as MessageKey),{count});
  const dateSuggestion=f.date.needsChoice&&!f.date.conflict&&f.date.suggested?f.date.suggested:null;
  const left=p.counts.needsFix;
@@ -122,7 +126,7 @@ export function ReviewValues(p:{
   <Duplicates rows={p.duplicateRows} busy={p.busy} money={money} onFix={p.onFix}/>
 
   <div className="import-foot review-foot">
-   <span className="review-counts">{fill(t('jimport.foot.counts2'),{ready:localNumber(p.counts.ready,lang),auto:localNumber(p.counts.autoFixed??0,lang),fix:localNumber(left,lang),dup:localNumber(p.counts.duplicates,lang)})}
+   <span className="review-counts">{fill(t('jimport.foot.counts2'),{ready:p.counts.ready,auto:p.counts.autoFixed??0,fix:left,dup:p.counts.duplicates})}
     {p.counts.ready===0&&left>0?<strong className="warning-text"> · {n('jimport.foot.fixToContinue',left)}</strong>:left>0?<span className="muted"> · {n('jimport.foot.leftOut',left)}</span>:null}</span>
    <a className="button secondary" href={p.reportHref} download><Download size={15}/>{t('jimport.report')}</a>
    <Button variant="secondary" onClick={p.onBack}>{t('jimport.back')}</Button>
@@ -193,7 +197,7 @@ function ProblemLine({row:r,busy,number,money,onFix,onPickForRow}:{row:ProblemRo
  else if(field==='openTime'){editor=<div className="review-fix-inputs"><input type="date" aria-label={t('jimport.th.date')} value={values.date??''} onChange={e=>set('date',e.target.value)}/><input type="time" aria-label={t('jimport.fix.time')} value={values.time??''} onChange={e=>set('time',e.target.value)}/><Button variant="secondary" disabled={busy||!values.date} onClick={()=>apply()}>{t('jimport.fix.apply')}</Button></div>;}
  else if(main.issue==='missing_instrument'||main.issue==='unknown_instrument'){
   const symbol=String(detail.symbol??'');
-  if(suggested&&symbol)explain=fill(t('jimport.explain.instrumentByPrice'),{symbol,entry:localNumber(Number(detail.entry),language==='es'?'es':'en',{min:2,max:8})});
+  if(suggested&&symbol)explain=fill(t('jimport.explain.instrumentByPrice'),{symbol,entry:formatNumber(Number(detail.entry),2,2)});
   editor=<div className="review-fix-buttons">{suggested&&symbol&&<Button disabled={busy} onClick={()=>apply({symbol})}>{fill(t('jimport.fix.useInstrument'),{symbol})}</Button>}<Button variant="secondary" disabled={busy} onClick={onPickForRow}>{t('jimport.fix.pickInstrument')}</Button></div>;}
  else if(field==='direction')editor=<select aria-label={t('jimport.th.side')} value="" disabled={busy} onChange={e=>apply({direction:e.target.value})}><option value="" disabled>{t('jimport.th.side')}</option><option value="long">{t('jimport.card.long')}</option><option value="short">{t('jimport.card.short')}</option></select>;
  else if(main.issue==='bad_size'){explain=t('jimport.explain.badSize');

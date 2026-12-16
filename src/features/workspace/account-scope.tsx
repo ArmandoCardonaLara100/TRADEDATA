@@ -3,16 +3,18 @@ import {useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
 import {Check,ChevronDown,Info,Landmark,Pencil,Plus,Search,Trash2} from 'lucide-react';
 import {Button,ErrorMessage,Field,Modal} from '@/components/ui';
 import {api,message} from '@/lib/client';
-import {money} from '@/lib/format';
+import {money,formatR,signedPercent} from '@/lib/format';
 import {useLanguage,type MessageKey} from '@/lib/i18n';
 import {accountsScopeKey} from '@/lib/scope';
 import type {AccountGroup,CountBy,Period,TradingAccount,Units} from '@/types/trading';
 import {useWorkspace} from './context';
+import {InfoTip} from '@/components/info-tip';
 import {accountTypeKey} from './account-rules-summary';
 
 export const OPEN_SCOPE_EVENT='tradedata:open-scope-picker';
 type Translate=(key:MessageKey)=>string;
-const fill=(text:string,values:Record<string,string|number>)=>Object.entries(values).reduce((out,[k,v])=>out.replaceAll(`{${k}}`,String(v)),text);
+// Messages with values and ICU plurals (lib/message-format).
+import {fill} from '@/lib/message-format';
 
 export function stageLabel(account:Pick<TradingAccount,'accountType'|'currentPhase'|'activeStage'>,t:Translate){
  const stage=account.activeStage?.stage;
@@ -140,9 +142,8 @@ function GroupDialog({group,initialIds,onClose}:{group?:AccountGroup;initialIds:
 
 /** "Showing" chips plus count-by, units and period controls for scoped pages. */
 /** Small (i) with an explanation on hover, focus or tap. */
-export function InfoTip({label,text}:{label:string;text:string}){
- return <span className="info-tip" tabIndex={0} role="button" aria-label={label}><Info size={13}/><span className="info-tip-text" role="tooltip">{text}</span></span>;
-}
+// The shared (i) tooltip (hover, focus and tap; never clipped).
+export {InfoTip};
 export function ScopeBar({units:showUnits=true,period:showPeriod=true,explain=true,stage:showStage=false}:{units?:boolean;period?:boolean;explain?:boolean;stage?:boolean}){
  const {scopedAccounts,countBy,units,period,setCountBy,setUnits,setPeriod,mixedCurrency,loading,stages,stage,setStage}=useWorkspace(),{t}=useLanguage();
  const multi=scopedAccounts.length>1;
@@ -173,8 +174,8 @@ export function useUnitFormat(){
    if(!v)return '—';
    const n=units==='usd'?v.usd:units==='pct'?v.pct:v.r;if(n===null||n===undefined)return '—';
    if(units==='usd')return `${sign(n)}${money(n,currency)}`;
-   if(units==='pct')return `${sign(n)}${n.toFixed(digits)}%`;
-   return `${sign(n)}${n.toFixed(digits===2&&Math.abs(n)>=10?1:digits)}R`;
+   if(units==='pct')return signedPercent(n);
+   return formatR(n);
   },
  }),[units,currency]);
 }

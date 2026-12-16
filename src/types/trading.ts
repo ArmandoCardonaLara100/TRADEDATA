@@ -15,10 +15,17 @@ export interface Trade {
  session: string; tags: string; sourceRow: number | null; version: number;
  ideaId: string;
  /** Planned levels and size (trading sessions); null on older trades. */
+ /** Value of a 1.0 price move for 1 lot, attached by the server from the user's instrument values (R from the stop). */
+ pointValue?: number | null;
  entryPrice?: string | null; stopPrice?: string | null; targetPrice?: string | null; exitPrice?: string | null; lots?: string | null; sessionId?: string | null;
  /** Catalog instrument; null for historical symbols that are not in the catalog. */
  instrumentId?: string | null;
+ /** Exact instants in UTC; closedAt is null when the closing time is unknown. */
+ openedAt?: string | null; closedAt?: string | null; savedAt?: string | null;
+ /** Phase of the account this trade counts in. 'review': the user must confirm it. */
+ phaseId?: string | null; phaseStatus?: PhaseStatus;
 }
+export type PhaseStatus = 'auto' | 'manual' | 'review';
 export interface SavedInstrument {id:string;name:string;createdAt:string;updatedAt:string;}
 export interface SavedStrategy {id:string;name:string;}
 export interface TradingAccount {
@@ -37,6 +44,8 @@ export interface AccountStage {
  startedAt: string; endedAt: string | null; startingBalance: string;
  profitTargetPct: string | null; maxLossPct: string; dailyLossPct: string | null;
  drawdownType: DrawdownType; profitSplitPct: string | null; templateId: string | null; note: string;
+ /** Exact boundaries in UTC, and the trades that set them. */
+ startsAt?: string | null; endsAt?: string | null; startedAfterTradeId?: string | null; endedByTradeId?: string | null;
 }
 export interface Withdrawal {
  id: string; accountId: string; stageId: string; withdrawnAt: string; date: string;
@@ -88,7 +97,8 @@ export interface TradingSession {
 /** Pre-market completed = session open; session completed = closed; post-market completed = reviewed. */
 export type SessionState='premarket_completed'|'session_completed'|'postmarket_completed';
 /** A session in the history list, with its trade count and result. */
-export type SessionSummary=TradingSession&{ideas:number;executions:number;netUsd:number|null};
+/** A session in the history: trades, money, realized R and the journal-checkable rules (checked count, broken rule keys). */
+export type SessionSummary=TradingSession&{ideas:number;executions:number;netUsd:number|null;totalR?:number|null;rulesChecked?:number;rulesBroken?:string[]};
 export interface InstrumentSpec {symbol:string;pointValue:string;lotStep:string}
 export type NotificationType='friend_request'|'friend_activity'|'reminder'|'news_alert'|'risk_alert'|'platform';
 export interface AppNotification {id:string;type:NotificationType;payload:Record<string,unknown>;link:string;readAt:string|null;createdAt:string}

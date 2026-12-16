@@ -1,0 +1,214 @@
+/*
+ * Redesign step 3: one component system on top of the tokens in theme.css.
+ * Type scale, cards, buttons, inputs and numbers. Layouts are not changed here.
+ */
+body{font-size:14px}
+/* Type scale: page title 30/800, section title 18/700, card title 15/600, body 14/400, caption 12/400, KPI 26/700. */
+h1,.page-heading h1{font-size:30px;font-weight:800;letter-spacing:-.8px}
+h2{font-size:18px;font-weight:700;letter-spacing:-.2px}
+.panel-heading h2,.panel h2,.metric h2{font-size:15px;font-weight:600;letter-spacing:-.1px}
+.panel-heading p,.metric-detail,.metric-label{font-size:12px}
+.metric-value{font-size:26px;font-weight:700;letter-spacing:-.6px}
+@media(min-width:1600px){.page-heading h1{font-size:30px}}
+@media(max-width:580px){.page-heading h1,h1{font-size:26px}.metric-value{font-size:22px}}
+
+/* Numbers line up: tables, KPIs, amounts, percentages, R, balances, chart labels. */
+table,td,th,.metric-value,.positive,.negative,.num,.recharts-text,.recharts-tooltip-wrapper,.trade-detail-total,.trade-detail-result strong,.import-kpi strong,.admin-kpi strong,.scope-amount,.balance,.mono{font-variant-numeric:tabular-nums}
+
+/* Cards: 16 px padding, 12 px radius, 1 px --border, --card; a soft shadow in light, none in dark (--shadow). */
+.metric{padding:16px;border-radius:12px;border-color:var(--border);background:var(--card);box-shadow:var(--shadow)}
+.panel{border-radius:12px;border-color:var(--border);background:var(--card);box-shadow:var(--shadow)}
+.panel-heading{padding:20px 20px 16px}
+.panel-body{padding:20px}
+@media(max-width:580px){.metric{padding:16px 12px}.panel-heading{padding:16px 16px 12px}.panel-body{padding:16px}}
+
+/* Buttons: 38 px high, 10 px radius. One primary per view; the rest secondary, ghost or text. */
+.button{min-height:38px;border-radius:10px;font-size:13px;font-weight:600}
+.button.primary{background:var(--primary);border-color:var(--primary);color:var(--on-primary);box-shadow:none}
+.button.primary:hover:not(:disabled){background:var(--primary-hover);border-color:var(--primary-hover)}
+.button.secondary{background:transparent;border-color:var(--border);color:var(--text)}
+.button.secondary:hover:not(:disabled){background:var(--card-raised);border-color:var(--input-border)}
+.button.ghost{color:var(--text-2)}
+.button.ghost:hover:not(:disabled){background:var(--card-raised);color:var(--text)}
+.button.danger{background:var(--loss);border-color:var(--loss);color:var(--on-primary)}
+.text-link{color:var(--link)}
+
+/* Inputs and controls: --card-raised, a 3:1 border, a visible focus ring in both themes. */
+.field input,.field select,.field textarea,.filter-control{background:var(--card-raised);border-color:var(--input-border);border-radius:8px}
+.field input:hover:not(:disabled),.field select:hover:not(:disabled),.field textarea:hover:not(:disabled){border-color:var(--muted)}
+input:focus,textarea:focus,select:focus{outline:2px solid var(--focus);outline-offset:2px}
+button:focus-visible,a:focus-visible,summary:focus-visible,div[tabindex]:focus-visible{outline-color:var(--focus)}
+.field input:disabled,.field select:disabled,.field textarea:disabled{opacity:.6;cursor:not-allowed}
+.field input[aria-invalid=true],.field select[aria-invalid=true],.field textarea[aria-invalid=true]{border-color:var(--loss)}
+input[type=checkbox],input[type=radio],input[type=range]{accent-color:var(--primary)}
+
+/* Badges: profit, loss, neutral and warning ("Pronto", beta). */
+.outcome-badge{font-size:11px}
+.outcome-badge.win{color:var(--profit);background:var(--profit-bg)}
+.outcome-badge.loss{color:var(--loss);background:var(--loss-bg)}
+.outcome-badge.breakeven{color:var(--text-2);background:var(--card-raised)}
+.outcome-badge.open{color:var(--primary-text);background:var(--primary-bg)}
+
+/* Tables */
+th{color:var(--muted)}
+tbody tr:hover>td{background:color-mix(in srgb,var(--card-raised) 70%,transparent)}
+
+/* Overlays */
+.dialog-content,.help-drawer,.tour-card,.scope-popover,.bell-popover,.export-menu-list,.shell-more-panel,.info-tip-text,.saved-value-menu{background:var(--card);border-color:var(--border);color:var(--text)}
+
+/* Quote ticker: calm (136 s per loop, half the original speed), readable text, a visible 6 px dot between quotes
+   with 16 px on each side. Reduced motion: one static quote (globals.css), without a trailing dot or faded edges. */
+.quote-ticker{color:var(--text-2);box-shadow:none}
+.quote-ticker>svg{color:var(--primary)}
+.quote-ticker-track{animation-duration:136s}
+.quote-ticker-group span{gap:16px;padding-right:16px;font-weight:500;font-size:11px;color:var(--text-2)}
+.quote-ticker-group span:after{content:'';flex:0 0 6px;width:6px;height:6px;border-radius:50%;background:var(--primary)}
+@media(prefers-reduced-motion:reduce){.quote-ticker-track{animation:none}.quote-ticker-group span:after{display:none}.quote-ticker-viewport{mask-image:none}}
+
+/* Direction is not a result: neutral chips, not profit green / loss red. */
+.direction-chip.long{color:var(--primary-text);background:var(--primary-bg)}
+.direction-chip.short{color:var(--text-2);background:var(--card-raised)}
+
+/* Always-dark panels (login aside, landing footer) use the logo for dark backgrounds in both themes. */
+:is(.auth-aside,.landing-philosophy,.landing-footer) .brand-logo-swap.theme-aware .brand-logo-light{display:none}
+:is(.auth-aside,.landing-philosophy,.landing-footer) .brand-logo-swap.theme-aware .brand-logo-dark{display:block}
+
+/* Text on profit/loss fills: white in light, dark in dark (the bright dark-theme green fails with white). */
+.button.danger,.stage-stepper li.done .stage-step-index,.stage-stepper li.breached .stage-step-index,.session-step.done>span,.button.begin-session{color:var(--on-status)}
+
+/* (i) metric tooltips (components/info-tip.tsx): a button with a popover at the end of <body>. */
+button.info-tip{border:0;background:transparent;padding:2px;margin-left:4px;border-radius:50%;color:var(--muted);cursor:help;display:inline-flex;vertical-align:middle;line-height:0}
+button.info-tip:hover,button.info-tip[aria-expanded=true]{color:var(--link)}
+.info-pop{position:fixed;z-index:90;display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-radius:10px;background:var(--card-raised);border:1px solid var(--border);box-shadow:0 12px 32px color-mix(in srgb,var(--shade) 18%,transparent);color:var(--text);font-size:12px;font-weight:400;line-height:1.5;text-transform:none;letter-spacing:0;white-space:normal;text-align:left}
+.info-pop.above{transform:translateY(-100%)}
+.info-pop-example{color:var(--text-2);font-variant-numeric:tabular-nums}
+
+/* Resumen: small-sample note under the KPIs, "¿Qué es la R?" link, the R answer in the help drawer. */
+.small-sample-note{margin:-8px 0 20px;font-size:12px;color:var(--muted)}
+.what-is-r{margin-top:12px;font-size:12px;border:0;background:none;padding:0;cursor:pointer}
+.help-answer{padding:12px 14px;border-radius:10px;background:var(--primary-bg);color:var(--text)}
+.help-answer h3{font-size:14px;margin-bottom:4px}
+.help-answer p{color:var(--text);font-size:13px}
+.stat-list dt{display:flex;align-items:center}
+
+/* Diario: filters, summary strip, skeleton rows, realized R with "est.", notes icon. */
+.journal-filters{flex-wrap:wrap;gap:8px}
+.journal-filters .filter-control{min-width:0}
+.journal-filters .date-filter{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2)}
+.journal-filters .date-filter .filter-control{width:auto}
+.journal-summary{margin:0;padding:10px 20px;border-top:1px solid var(--border);border-bottom:1px solid var(--border);background:var(--card-raised);font-size:13px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
+.journal-table .nowrap,.journal-table td.numeric{white-space:nowrap}
+.realized-r{display:inline-flex;align-items:center;gap:4px}
+button.r-est{border:1px solid color-mix(in srgb,var(--warning) 35%,transparent);background:var(--warning-bg);color:var(--warning);font-size:10px;font-weight:650;line-height:1;padding:2px 5px;border-radius:5px;cursor:help}
+.notes-button{width:30px;height:30px}
+.is-refreshing{opacity:.6;transition:opacity .15s}
+.skeleton-table td{padding-top:14px;padding-bottom:14px}
+.skeleton{display:block;height:12px;border-radius:6px;background:linear-gradient(90deg,var(--card-raised),color-mix(in srgb,var(--border) 60%,var(--card-raised)),var(--card-raised));background-size:200% 100%;animation:skeleton 1.4s ease-in-out infinite}
+@keyframes skeleton{from{background-position:200% 0}to{background-position:-200% 0}}
+@media(prefers-reduced-motion:reduce){.skeleton{animation:none}.is-refreshing{transition:none}}
+@media(max-width:767px){.journal-filters{display:grid;grid-template-columns:1fr 1fr}.journal-filters .search-box{grid-column:1/-1}.journal-filters .date-filter{flex-direction:column;align-items:stretch}.journal-filters .date-filter .filter-control{width:100%}.journal-summary{padding:10px 12px}}
+.trade-risk{margin-top:16px}
+.trade-risk h3{font-size:14px;margin-bottom:8px}
+.trade-risk dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0}
+.trade-risk dt{font-size:12px;color:var(--muted)}
+.trade-risk dd{margin:2px 0 0;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+.trade-provenance{margin-top:12px}
+@media(max-width:580px){.trade-risk dl{grid-template-columns:1fr 1fr}}
+.journal-filters .search-box,.journal-filters .search-box input{width:100%}
+/* Each select is as wide as its longest option; in the compact grid it fills its cell. */
+.journal-toolbar.journal-filters>select.filter-control{width:auto;max-width:100%;flex:0 1 auto}
+@media(max-width:767px){.journal-toolbar.journal-filters>select.filter-control{width:100%}}
+@media(max-width:767px){.journal-table :is(.col-num,.col-dir,.col-setup,.col-notes,.col-open){display:none}.journal-table th,.journal-table td{padding-left:8px;padding-right:8px}}
+.trade-prices dl{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}
+.instrument-cell{display:inline-flex;flex-direction:column;align-items:flex-start;line-height:1.25}
+.mobile-date{display:none;font-size:11px;color:var(--muted);font-weight:400}
+@media(max-width:767px){.journal-table .col-date{display:none}.journal-table .mobile-date{display:block}.journal-table .instrument-button img,.journal-table .instrument-button .instrument-icon{width:20px;height:20px}}
+
+/* Estadísticas (redesign step 5) */
+.stats-tabs{display:flex;gap:4px;overflow-x:auto;margin:4px 0 20px;padding:4px;border:1px solid var(--border);border-radius:12px;background:var(--card);scrollbar-width:thin}
+.stats-tabs button{flex:0 0 auto;border:0;background:transparent;color:var(--text-2);font-weight:600;font-size:13px;padding:8px 14px;border-radius:8px;white-space:nowrap}
+.stats-tabs button.selected{background:var(--primary-bg);color:var(--primary-text)}
+.stats-tabs button:hover:not(.selected){background:var(--card-raised);color:var(--text)}
+.stats-panel{display:flex;flex-direction:column;gap:20px}
+.stat-grid.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+@media(max-width:900px){.stat-grid.two{grid-template-columns:1fr}}
+.works-list{list-style:none;margin:0;padding:0 20px 20px;display:grid;gap:10px}
+.works-list li{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:var(--card-raised)}
+.works-list p{flex:1 1 260px;color:var(--text);font-size:14px;font-variant-numeric:tabular-nums}
+.works-sample{font-size:12px;color:var(--muted)}
+.works-small{font-size:11px;font-weight:650;color:var(--warning);background:var(--warning-bg);border-radius:5px;padding:2px 6px}
+.breakdown-table{width:100%}
+.breakdown-table th[scope=row]{font-weight:600;color:var(--text);text-align:left}
+.breakdown-table thead th{white-space:nowrap}
+.sort-button{border:0;background:none;padding:0;color:inherit;font:inherit;cursor:pointer}
+.pnl-cell{display:inline-flex;align-items:center;justify-content:flex-end;gap:8px;min-width:150px;width:100%}
+.pnl-bar{display:block;height:6px;border-radius:3px;max-width:70px;flex:0 1 auto}
+.pnl-bar.up{background:var(--profit)}.pnl-bar.down{background:var(--loss)}
+.weekday-bars{list-style:none;margin:0;padding:4px 20px 20px;display:grid;gap:10px}
+.weekday-bars li{display:grid;grid-template-columns:48px 1fr minmax(150px,auto);align-items:center;gap:12px;font-size:13px}
+.weekday-name{color:var(--text-2)}
+.weekday-track{height:10px;border-radius:5px;background:var(--card-raised);overflow:hidden}
+.weekday-bar{display:block;height:100%;border-radius:5px}
+.weekday-bar.up{background:var(--profit)}.weekday-bar.down{background:var(--loss)}
+.weekday-value{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.heatmap{border-collapse:separate;border-spacing:3px;margin:0 16px 16px}
+.heatmap th{font-size:11px;font-weight:600;color:var(--muted);padding:2px 6px}
+.heatmap td{min-width:56px;height:34px;text-align:center;font-size:11px;font-weight:600;border-radius:6px;font-variant-numeric:tabular-nums}
+.heatmap td.empty{background:transparent;border:1px dashed var(--border)}
+.heatmap td.up{background:var(--profit-bg);color:var(--profit)}
+.heatmap td.down{background:var(--loss-bg);color:var(--loss)}
+.heatmap td.neutral{background:var(--card-raised);color:var(--text-2)}
+.streak-dots{list-style:none;margin:0;padding:4px 20px 20px;display:flex;flex-wrap:wrap;gap:6px}
+.streak-dots li{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700}
+.streak-dots li.win{background:var(--profit);color:var(--on-status)}
+.streak-dots li.loss{background:var(--loss);color:var(--on-status)}
+.streak-dots li.breakeven{background:var(--card-raised);color:var(--text-2);border:1px solid var(--border)}
+@media(max-width:580px){.weekday-bars li{grid-template-columns:40px 1fr;}.weekday-value{grid-column:1/-1;text-align:left}}
+
+/* Calendario (redesign step 5): summary on top, Monday weeks with a week total, tinted days, session dot. */
+.calendar-summary-top{margin-bottom:20px}
+.calendar-summary-top .calendar-summary-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;padding:0 20px 20px;margin:0}
+.calendar-summary-top dd{font-size:16px;font-weight:700;font-variant-numeric:tabular-nums;margin:2px 0 0}
+.calendar-summary-top dt{font-size:12px;color:var(--muted)}
+@media(max-width:1100px){.calendar-summary-top .calendar-summary-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:580px){.calendar-summary-top .calendar-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.calendar-layout.single{display:block}
+.calendar-weekdays.with-week,.calendar-grid.with-week{grid-template-columns:repeat(7,minmax(0,1fr)) minmax(72px,.9fr)}
+.calendar-week-head{color:var(--muted)}
+.calendar-week-total{display:flex;flex-direction:column;justify-content:center;align-items:flex-end;gap:2px;padding:8px;border-radius:10px;background:var(--card-raised);font-variant-numeric:tabular-nums;min-width:0}
+.calendar-week-total small{font-size:10px;color:var(--muted)}
+.calendar-week-total strong{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.calendar-day.profit{background:var(--profit-bg)}
+.calendar-day.loss{background:var(--loss-bg)}
+.calendar-session-dot{position:absolute;top:8px;right:8px;width:7px;height:7px;border-radius:50%;background:var(--primary);display:block}
+.calendar-day{position:relative}
+.calendar-legend i.session{background:var(--primary);border-radius:50%}
+.calendar-drawer{width:min(440px,100vw);overflow-y:auto}
+.calendar-drawer .help-drawer-head p{font-size:12px;margin-top:2px}
+.calendar-trade-open{display:flex;width:fit-content;margin:0 0 6px auto;font-size:12px;border:0;background:none;cursor:pointer}
+.calendar-session-plan,.calendar-session-close{font-size:13px;color:var(--text)}
+.calendar-session-rules{font-size:13px;font-weight:600;color:var(--text-2)}
+.calendar-session-rules.broken{color:var(--loss)}
+@media(max-width:767px){.calendar-weekdays.with-week,.calendar-grid.with-week{grid-template-columns:repeat(7,minmax(0,1fr))}.calendar-week-head{display:none}.calendar-week-total{grid-column:1/-1;flex-direction:row;justify-content:space-between;align-items:center;padding:6px 10px}}
+
+/* Sesiones operativas: cards with accounts, rules respected (broken in --loss), day P&L and R, calendar link. */
+article.session-card{display:flex;flex-direction:column;gap:8px;padding:0;overflow:hidden}
+.session-card-main{display:flex;flex-direction:column;gap:8px;width:100%;padding:16px 16px 4px;border:0;background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer}
+.session-card-accounts{font-size:12px;color:var(--text-2)}
+.session-card-rules{font-size:13px;font-weight:600;color:var(--text-2)}
+.session-card-rules.broken{color:var(--loss)}
+.session-card.has-broken{border-color:color-mix(in srgb,var(--loss) 40%,var(--border))}
+.session-card-mood{font-size:12px;color:var(--muted)}
+.session-card-numbers{display:inline-flex;gap:10px;align-items:baseline;font-variant-numeric:tabular-nums}
+.session-card-calendar{padding:0 16px 14px;font-size:12px}
+.check-filter{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--text-2);white-space:nowrap}
+@media(max-width:580px){.calendar-grid.with-week .calendar-day{padding:4px 2px;min-width:0}.calendar-grid.with-week .calendar-day-result{font-size:9px;letter-spacing:-.3px;white-space:nowrap;overflow:visible;text-overflow:clip;max-width:none}}
+
+/* Sentence case for month titles ("Noviembre de 2026"), not every word. */
+.calendar-toolbar h2{text-transform:none}.calendar-toolbar h2::first-letter{text-transform:uppercase}
+/* The hour table keeps the same inner margin on both sides and scrolls inside it. */
+.table-scroll:has(>.heatmap){padding:0 16px 16px}.table-scroll>.heatmap{margin:0;padding:0}
+@media(max-width:767px){.journal-toolbar.journal-filters>select.filter-control{padding-left:9px;padding-right:4px;font-size:12px}}
+/* Phones: the day keeps its number of trades in short form; screen readers still get the full text. */
+.count-short{display:none}
+@media(max-width:580px){.calendar-day-count{display:block}.count-short{display:inline}.count-full{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}

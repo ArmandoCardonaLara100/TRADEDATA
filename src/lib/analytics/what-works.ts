@@ -12,11 +12,13 @@ export type Measure='expectancy'|'winRate'|'net'|'profitFactor';
 export interface InsightUnit {
  key:string;date:string|null;time:string|null;r:number|null;usd:number;outcome:'win'|'loss'|'breakeven';
  rewardRisk:number|null;setup:string;symbol:string;session:string;accountIds:string[];
+ /** Long or short ('' when not recorded). */
+ direction:''|'long'|'short';
 }
 export function toInsightUnit(unit:Unit):InsightUnit{
  const first=unit.executions[0];
  return {key:unit.key,date:unit.date,time:unit.tradeTime?.slice(0,5)??null,r:unit.r,usd:unit.usd,outcome:unit.outcome,
-  rewardRisk:first.rewardRisk===null?null:Number(first.rewardRisk),setup:first.strategy.trim(),symbol:first.symbol.trim().toUpperCase(),session:first.session.trim(),accountIds:unit.accountIds};
+  rewardRisk:first.rewardRisk===null?null:Number(first.rewardRisk),setup:first.strategy.trim(),symbol:first.symbol.trim().toUpperCase(),session:first.session.trim(),accountIds:unit.accountIds,direction:first.direction||''};
 }
 
 export const RR_BUCKETS=['<1','1-1.5','1.5-2','2-3','>3'] as const;

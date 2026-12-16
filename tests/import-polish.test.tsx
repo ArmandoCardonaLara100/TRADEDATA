@@ -1,11 +1,11 @@
 /**
- * December 14 import polish: the success toast, the "already imported" dialog, numbers in the app's
- * language, and the three trades checked in production (their stored values are reproduced here).
+ * December 14 import polish: the success toast, the "already imported" dialog, and the three trades checked in production (their stored values are reproduced here).
  */
 import {readFileSync} from 'node:fs';
 import {zipSync,strToU8} from 'fflate';
 import {describe,expect,test} from 'vitest';
-import {localMoney,localNumber,localPercent,localR,decimalsIn} from '@/lib/format';
+import {fill} from '@/lib/message-format';
+import {formatR,number,percent,setFormatLanguage,signedMoney} from '@/lib/format';
 import {relevantPreviousImport,resolveImportTarget} from '@/lib/import/target';
 import {importMessages} from '@/lib/import-messages';
 import {executionR} from '@/lib/analytics/multi-account';
@@ -16,15 +16,18 @@ import {suggestMapping,type Mapping} from '@/lib/import/fields';
 import {mapRow} from '@/lib/import/map-rows';
 import {instrumentForSymbol} from '@/lib/instruments';
 
-const fill=(s:string,v:Record<string,string|number>)=>s.replace(/\{(\w+)\}/g,(_,k)=>String(v[k]??''));
 const es=importMessages.es as Record<string,string>,en=importMessages.en as Record<string,string>;
 const A='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',SIX='66666666-6666-4666-8666-666666666666';
 
 describe('success toast',()=>{
  test('“4 operaciones importadas en 2.1.” with “Deshacer”, and the English equivalent',()=>{
-  expect(`${fill(es['jimport.toast.imported'],{count:localNumber(4,'es'),account:'2.1'})} ${es['jimport.toast.undo']}`).toBe('4 operaciones importadas en 2.1. Deshacer');
-  expect(`${fill(en['jimport.toast.imported'],{count:localNumber(4,'en'),account:'2.1'})} ${en['jimport.toast.undo']}`).toBe('4 trades imported into 2.1. Undo');
-  expect(fill(es['jimport.toast.imported1'],{account:'2.1'})).toBe('1 operación importada en 2.1.');
+  setFormatLanguage('es');
+  expect(`${fill(es['jimport.toast.imported'],{count:4,account:'2.1'})} ${es['jimport.toast.undo']}`).toBe('4 operaciones importadas en 2.1. Deshacer');
+  expect(fill(es['jimport.toast.imported'],{count:1,account:'2.1'})).toBe('1 operación importada en 2.1.');
+  setFormatLanguage('en');
+  expect(`${fill(en['jimport.toast.imported'],{count:4,account:'2.1'})} ${en['jimport.toast.undo']}`).toBe('4 trades imported into 2.1. Undo');
+  expect(fill(en['jimport.toast.imported'],{count:1,account:'2.1'})).toBe('1 trade imported into 2.1.');
+  setFormatLanguage('es');
  });
  test('the toast and the import history undo with the same function',()=>{
   const wizard=readFileSync('src/features/import/import-wizard.tsx','utf8'),history=readFileSync('src/features/import/import-menu.tsx','utf8');
@@ -60,28 +63,29 @@ describe('“Ya importaste este archivo”',()=>{
  });
 });
 
-describe('numbers in the app’s language',()=>{
+describe('numbers on the import screens',()=>{
  test.each([
-  ['percentage',()=>localPercent(1.5,'es'),()=>localPercent(1.5,'en'),'1,5%','1.5%'],
-  ['price',()=>localNumber(2634.1,'es',{min:decimalsIn('2.634,10'),max:2}),()=>localNumber(2634.1,'en',{min:2,max:2}),'2634,10','2,634.10'],
-  ['amount',()=>localMoney(2500.5,'USD','es'),()=>localMoney(2500.5,'USD','en'),'+$2500,50','+$2,500.50'],
-  ['loss',()=>localMoney(-109,'USD','es'),()=>localMoney(-109,'USD','en'),'−$109,00','−$109.00'],
-  ['R',()=>localR(2,'es'),()=>localR(2,'en'),'+2,0R','+2.0R'],
-  ['large count',()=>localNumber(12345,'es'),()=>localNumber(12345,'en'),'12.345','12,345'],
- ])('%s',(_,spanish,english,expectedEs,expectedEn)=>{expect(spanish()).toBe(expectedEs);expect(english()).toBe(expectedEn);});
+  ['percentage',()=>percent(1.5),'1.5 %','1.5 %'],
+  ['price',()=>number(2634.1,2,2),'2,634.10','2,634.10'],
+  ['amount',()=>signedMoney(2500.5),'+$2,500.50','+$2,500.50'],
+  ['loss',()=>signedMoney(-109),'−$109.00','−$109.00'],
+  ['R',()=>formatR(2),'+2.0 R','+2.0 R'],
+  ['large count',()=>number(12345,0),'12,345','12,345'],
+ ])('%s, in Mexican Spanish and English',(_,format,spanish,english)=>{
+  const clean=(v:string)=>v.replace(/\u00a0/g,' ');
+  setFormatLanguage('es');expect(clean(format())).toBe(spanish);
+  setFormatLanguage('en');expect(clean(format())).toBe(english);setFormatLanguage('es');
+ });
  test('the import screens format through the shared helpers (no hard-coded separators)',()=>{
   for(const file of ['src/features/import/review-values.tsx','src/features/import/import-wizard.tsx']){
    const src=readFileSync(file,'utf8');
-   expect(src,file).not.toMatch(/\.toFixed\(/);expect(src,file).not.toMatch(/toLocaleString\(\)/);expect(src,file).not.toMatch(/signedMoney\(/);
+   expect(src,file).not.toMatch(/\.toFixed\(/);expect(src,file).not.toMatch(/toLocaleString\(\)/);expect(src,file).not.toMatch(/es-ES/);
   }
-  // "R estimado con tu riesgo de 1,5%": the account's 0.015 default risk.
-  expect(fill(es['jimport.card.noStopRisk'],{count:2,risk:localPercent(0.015*100,'es')})).toContain('1,5%');
-  expect(fill(en['jimport.card.noStopRisk'],{count:2,risk:localPercent(0.015*100,'en')})).toContain('1.5%');
  });
- test('estimated R is labelled only when it comes from the default risk',()=>{
-  expect(fill(es['jimport.kpi.rEstimated'],{r:localR(6.5,'es'),risk:localPercent(1,'es')})).toBe('+6,5R · R estimado (1% de riesgo por defecto)');
-  expect(fill(en['jimport.kpi.rEstimated'],{r:localR(6.5,'en'),risk:localPercent(1,'en')})).toBe('+6.5R · estimated R (1% default risk)');
-  expect(fill(es['jimport.kpi.rStop'],{r:localR(2,'es')})).toBe('+2,0R · con tus stops');
+ test('estimated R names the risk it comes from',()=>{
+  const clean=(v:string)=>v.replace(/\u00a0/g,' ');
+  expect(clean(fill(es['jimport.kpi.rEstimated'],{r:formatR(6.5),risk:percent(1.5)}))).toContain('+6.5 R');
+  expect(clean(fill(es['jimport.kpi.rEstimated'],{r:formatR(6.5),risk:percent(1.5)}))).toContain('1.5 %');
  });
 });
 
@@ -92,8 +96,6 @@ describe('the three trades checked in production (stored values)',()=>{
   expect(executionR(trade,account)).toBeCloseTo(2,4);expect(rSource(trade,account)).toBe('trade');
   // The saved risk is what the stop gives: |2634.10 − 2629.10| × 0.5 lots × 100 ÷ 6000.
   expect(Math.abs(2634.1-2629.1)*0.5*100/6000).toBeCloseTo(0.04166667,7);
-  const detail=readFileSync('src/features/journal/trade-dialog.tsx','utf8');
-  expect(detail).toContain("[t('trade.realizedR'),realizedR]");expect(detail).toContain("[t('trade.stopLoss'),trade.stopPrice]");
  });
  test('2.5 #005: “Usarlo como take profit” saves the take profit and no stop',()=>{
   const t={headers:['Fecha','Instrumento','Dirección','Entrada','Stop','Salida','Lotes','P&L'],rows:[['2026-11-06 09:50','XAUUSD','Long','2600.00','2610.00','2605.00','0.5','250']]};

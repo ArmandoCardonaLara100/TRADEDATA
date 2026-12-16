@@ -6,7 +6,9 @@ import {CalendarDays,ChevronLeft,ChevronRight,Pencil,Search,Trash2} from 'lucide
 import {Button,Empty,ErrorMessage,Field,Modal,PageHeading,Panel} from '@/components/ui';
 import {InstrumentIcon,InstrumentLabel} from '@/components/instrument-icon';
 import {api,message} from '@/lib/client';
-import {signedMoney} from '@/lib/format';
+import {formatR,signedMoney} from '@/lib/format';
+import {OPEN_SESSION_MODAL} from './session-data';
+import {AccountDialog} from '@/features/workspace/account-dialog';
 import {useLanguage,type MessageKey} from '@/lib/i18n';
 import {useWorkspace} from '@/features/workspace/context';
 import {AccountDot,fill} from '@/features/workspace/account-scope';
@@ -27,14 +29,14 @@ export function useDayLabel(){
 }
 
 export function SessionHistory(){
- const {t}=useLanguage(),dayLabel=useDayLabel();
- const [q,setQ]=useState(''),[query,setQuery]=useState(''),[from,setFrom]=useState(''),[to,setTo]=useState(''),[page,setPage]=useState(1);
+ const {t}=useLanguage(),dayLabel=useDayLabel(),{accounts}=useWorkspace(),[newAccount,setNewAccount]=useState(false);
+ const [q,setQ]=useState(''),[query,setQuery]=useState(''),[from,setFrom]=useState(''),[to,setTo]=useState(''),[page,setPage]=useState(1),[onlyAccount,setOnlyAccount]=useState(''),[onlyBroken,setOnlyBroken]=useState(false);
  const [data,setData]=useState<ListResult|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[openId,setOpenId]=useState<string|null>(null);
  useEffect(()=>{const id=new URLSearchParams(window.location.search).get('open');if(id&&/^[0-9a-f-]{36}$/i.test(id))setOpenId(id);},[]);
  useEffect(()=>{const timer=setTimeout(()=>{setQuery(q);setPage(1);},250);return ()=>clearTimeout(timer);},[q]);
- const load=useCallback(async(signal?:AbortSignal)=>{setBusy(true);try{setData(await api<ListResult>(`/api/sessions?${new URLSearchParams({q:query,from,to,page:String(page)})}`,{signal}));setError('');}catch(e){if(!signal?.aborted)setError(message(e));}finally{if(!signal?.aborted)setBusy(false);}},[query,from,to,page]);
+ const load=useCallback(async(signal?:AbortSignal)=>{setBusy(true);try{setData(await api<ListResult>(`/api/sessions?${new URLSearchParams({q:query,from,to,page:String(page),...(onlyAccount?{account:onlyAccount}:{}),...(onlyBroken?{broken:'1'}:{})})}`,{signal}));setError('');}catch(e){if(!signal?.aborted)setError(message(e));}finally{if(!signal?.aborted)setBusy(false);}},[query,from,to,page,onlyAccount,onlyBroken]);
  useEffect(()=>{const abort=new AbortController();void load(abort.signal);return ()=>abort.abort();},[load]);
- const filtered=Boolean(query||from||to),pages=Math.max(1,Math.ceil((data?.total||0)/(data?.pageSize||20)));
+ const filtered=Boolean(query||from||to||onlyAccount||onlyBroken),pages=Math.max(1,Math.ceil((data?.total||0)/(data?.pageSize||20)));
  return <>
   <PageHeading eyebrow={t('sessions.eyebrow')} title={t('sessions.title')} description={t('sessions.description')} actions={<span data-tour="session-templates"><Link className="button secondary" href="/sessions/templates">{t('templates.myFormat')}</Link></span>}/>
   <Panel>
@@ -42,21 +44,31 @@ export function SessionHistory(){
     <label className="search-box"><Search size={16}/><span className="sr-only">{t('sessions.search')}</span><input className="filter-control" placeholder={t('sessions.search')} value={q} onChange={e=>setQ(e.target.value)}/></label>
     <label className="date-filter"><span>{t('sessions.from')}</span><input className="filter-control" type="date" value={from} onChange={e=>{setFrom(e.target.value);setPage(1);}}/></label>
     <label className="date-filter"><span>{t('sessions.to')}</span><input className="filter-control" type="date" value={to} onChange={e=>{setTo(e.target.value);setPage(1);}}/></label>
-    {filtered&&<Button variant="ghost" onClick={()=>{setQ('');setFrom('');setTo('');setPage(1);}}>{t('sessions.clear')}</Button>}
+    {accounts.length>1&&<select className="filter-control" aria-label={t('sessions.accountFilter')} value={onlyAccount} onChange={e=>{setOnlyAccount(e.target.value);setPage(1);}}><option value="">{t('sessions.allAccounts')}</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>}
+    <label className="check-filter"><input type="checkbox" checked={onlyBroken} onChange={e=>{setOnlyBroken(e.target.checked);setPage(1);}}/>{t('sessions.onlyBroken')}</label>
+    {filtered&&<Button variant="ghost" onClick={()=>{setQ('');setFrom('');setTo('');setOnlyAccount('');setOnlyBroken(false);setPage(1);}}>{t('sessions.clear')}</Button>}
    </div>
    <ErrorMessage error={error}/>
    {!data&&busy&&<p className="table-status" role="status">{t('sessions.loading')}</p>}
-   {data&&!data.sessions.length&&<Empty title={t(filtered?'sessions.noMatches':'sessions.empty')} description={filtered?'':t('sessions.emptyText')}/>}
-   {data&&data.sessions.length>0&&<ul className="session-history" data-tour="session-history">{data.sessions.map(s=><li key={s.id}>
-    <button type="button" className="session-card" onClick={()=>setOpenId(s.id)}>
-     <div className="session-card-date"><strong>{dayLabel(s.localDate)}</strong><SessionStatusBadge session={s}/></div>
-     <div className="session-card-markets">{s.markets.map(m=><span key={m} className="market-chip">{t(`session.market.${m}` as MessageKey)}</span>)}</div>
-     <div className="session-card-instruments">{s.instruments.slice(0,6).map(i=><span key={i.symbol} className={`bias-dot ${i.bias}`} title={`${i.symbol} · ${t(`session.bias.${i.bias}` as MessageKey)}`}><InstrumentIcon instrumentId={i.instrumentId} symbol={i.symbol} size={22}/></span>)}{s.instruments.length>6&&<small>+{s.instruments.length-6}</small>}</div>
-     <p className="session-card-text">{s.intention||s.scenarios||s.notes||'—'}</p>
-     <div className="session-card-result"><span>{s.ideas?fill(t('sessions.trades'),{count:s.ideas}):t('sessions.noTrades')}</span>{s.netUsd!==null&&<strong className={s.netUsd>=0?'positive':'negative'}>{signedMoney(s.netUsd,'USD')}</strong>}</div>
-    </button>
-   </li>)}</ul>}
-   {data&&data.total>0&&<div className="table-footer"><span>{fill(t('sessions.count'),{count:data.total})}</span><div className="pagination"><button className="icon-button" aria-label={t('journal.previousPage')} disabled={page===1||busy} onClick={()=>setPage(page-1)}><ChevronLeft size={17}/></button><span>{t('journal.page').replace('{page}',String(page)).replace('{pages}',String(pages))}</span><button className="icon-button" aria-label={t('journal.nextPage')} disabled={page>=pages||busy} onClick={()=>setPage(page+1)}><ChevronRight size={17}/></button></div></div>}
+   {data&&!data.sessions.length&&(filtered?<Empty title={t('sessions.noMatches')} description=""/>
+    :<Empty title={t('sessions.emptyTitle')} description={accounts.length?t('sessions.emptyBody'):`${t('sessions.emptyBody')} ${t('sessions.needAccount')}`} action={<div className="inline-actions">
+     {accounts.length?<Button onClick={()=>window.dispatchEvent(new Event(OPEN_SESSION_MODAL))}>{t('sessions.startFirst')}</Button>:<Button onClick={()=>setNewAccount(true)}>{t('sessions.createAccount')}</Button>}
+     <Link className="button secondary" href="/sessions/templates">{t('sessions.viewFormat')}</Link></div>}/>)}
+   {data&&data.sessions.length>0&&<ul className="session-history" data-tour="session-history">{data.sessions.map(s=>{
+    const checked=s.rulesChecked??0,broken=s.rulesBroken??[],names=s.accounts.map(x=>accounts.find(a=>a.id===x.accountId)?.name).filter(Boolean);
+    return <li key={s.id}><article className={`session-card${broken.length?' has-broken':''}`}>
+     <button type="button" className="session-card-main" onClick={()=>setOpenId(s.id)}>
+      <div className="session-card-date"><strong>{dayLabel(s.localDate)}</strong><SessionStatusBadge session={s}/></div>
+      {names.length>0&&<div className="session-card-accounts">{names.join(' · ')}</div>}
+      <p className="session-card-text">{s.intention||s.scenarios||s.notes||'—'}</p>
+      {checked>0&&<p className={`session-card-rules${broken.length?' broken':''}`}>{fill(t('sessions.rulesRespected'),{kept:checked-broken.length,total:checked})}{broken.length>0&&<span> · {fill(t('sessions.brokenRules'),{rules:broken.map(r=>t(`rule.name.${r}` as MessageKey)).join(', ')})}</span>}</p>}
+      {(s.emotional!==null||(s.executionRating??null)!==null)&&<p className="session-card-mood">{[s.emotional!==null?fill(t('sessions.mood'),{value:s.emotional}):null,s.executionRating!=null?fill(t('sessions.score'),{value:s.executionRating}):null].filter(Boolean).join(' · ')}</p>}
+      <div className="session-card-result"><span>{s.ideas?fill(t('sessions.trades'),{count:s.ideas}):t('sessions.noTrades')}</span><span className="session-card-numbers">{s.netUsd!==null&&<strong className={s.netUsd>0?'positive':s.netUsd<0?'negative':''}>{signedMoney(s.netUsd,'USD')}</strong>}{s.totalR!=null&&<span className={s.totalR>0?'positive':s.totalR<0?'negative':''}>{fill(t('sessions.dayR'),{r:formatR(s.totalR)})}</span>}</span></div>
+     </button>
+     <Link className="text-link session-card-calendar" href={`/calendar?month=${s.localDate.slice(0,7)}&day=${s.localDate}`}>{t('sessions.inCalendar')}</Link>
+    </article></li>;})}</ul>}
+  <AccountDialog key={`new-${String(newAccount)}`} open={newAccount} onOpenChange={setNewAccount}/>
+   {data&&data.total>0&&<div className="table-footer"><span>{fill(t('sessions.count'),{count:data.total})}</span><div className="pagination"><button className="icon-button" aria-label={t('journal.previousPage')} disabled={page===1||busy} onClick={()=>setPage(page-1)}><ChevronLeft size={17}/></button><span>{fill(t('journal.page'),{page:String(page),pages:String(pages)})}</span><button className="icon-button" aria-label={t('journal.nextPage')} disabled={page>=pages||busy} onClick={()=>setPage(page+1)}><ChevronRight size={17}/></button></div></div>}
   </Panel>
   {openId&&<SessionDetail id={openId} onClose={()=>setOpenId(null)} onChanged={()=>void load()}/>}
  </>;

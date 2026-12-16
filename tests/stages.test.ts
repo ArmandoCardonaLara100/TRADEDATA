@@ -19,21 +19,32 @@ const funded=stage('f',3,'funded','2026-11-29 09:00:00',null,{profitTargetPct:nu
 const stages=[funded,p1,p2];
 const trades=[
  trade('2026-11-20','08:00','206.10'),trade('2026-11-27','09:00','200'),trade('2026-11-28','09:59','0'),  // phase 1: +406.10
- trade('2026-11-28','10:00','262.40'),                                                                     // phase 2 (boundary is inclusive)
+ trade('2026-11-28','10:01','262.40'),                                                                     // phase 2 (strictly after the boundary)
  trade('2026-11-30','08:00','150'),trade('2026-12-01','08:00','160'),                                     // funded: +310
  trade('2026-12-02','08:00','-40'),                                                                        // after the withdrawal
 ];
 
 describe('trades belong to stages by date and time',()=>{
- test('the boundary minute belongs to the new stage',()=>{
+ test('at the boundary a trade stays in the stage that ended; strictly after it, the next',()=>{
   expect(stageOfTrade(trades[2],stages)?.id).toBe('p1');
+  expect(stageOfTrade(trade('2026-11-28','10:00:00','1'),stages)?.id).toBe('p1');
+  expect(stageOfTrade(trade('2026-11-28','10:00:01','1'),stages)?.id).toBe('p2');
   expect(stageOfTrade(trades[3],stages)?.id).toBe('p2');
+ });
+ test('the closing time decides, not the opening time',()=>{
+  expect(stageOfTrade({...trade('2026-11-28','09:50','1'),duration:15},stages)?.id).toBe('p2');
+  expect(stageOfTrade({...trade('2026-11-28','09:50',null),duration:15},stages)?.id).toBe('p1'); // still open
+ });
+ test('the saved stage wins; the trade that ended a stage belongs to it',()=>{
+  expect(stageOfTrade({...trade('2026-11-28','12:00','1'),phaseId:'p1'},stages)?.id).toBe('p1');
+  const late=trade('2026-11-28','10:05','1');
+  expect(stageOfTrade(late,[{...p1,endedByTradeId:late.id},p2,funded])?.id).toBe('p1');
  });
  test('undated trades and trades before the first stage go to the first stage; no time means 00:00',()=>{
   expect(stageOfTrade(trade(null,null,'1'),stages)?.id).toBe('p1');
   expect(stageOfTrade(trade('2026-01-01','12:00','1'),stages)?.id).toBe('p1');
   expect(stageOfTrade(trade('2026-11-29',null,'1'),stages)?.id).toBe('p2');
-  expect(stageOfTrade(trade('2026-11-29','09:00:00','1'),stages)?.id).toBe('f');
+  expect(stageOfTrade(trade('2026-11-29','09:00:01','1'),stages)?.id).toBe('f');
  });
  test('no trade is lost or duplicated',()=>{
   const map=tradesByStage(trades,stages);

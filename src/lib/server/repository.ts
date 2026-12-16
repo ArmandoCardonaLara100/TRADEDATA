@@ -26,14 +26,14 @@ import {auditR,rSource} from '@/lib/analytics/r-multiple';
 import type {Answers} from '@/lib/session-templates';
 import {accountBreakdown,chronological,closestToLimit,combinedCurve,ideaOutcome,inPeriod,latestIdeas,periodBounds,scopedAnalytics,suggestExecutionLinks,summarizeScope} from '../analytics/multi-account';
 import {resolveScope,type ResolvedScope} from '../scope';
-import {accountStages,stageLedger,tradesByStage,nextStages,stagePhase,tradeMoment} from '../analytics/stages';
+import {accountStages,inStage,riskBases,stageOnDay,netBefore,stageAccount,phaseTrades,stageLedger,tradesByStage,nextStages,stagePhase,tradeMoment} from '../analytics/stages';
 import {normalizeRules,normalizeSymbol,sessionStatus} from '../analytics/session';
 import {dailyLossHits,dailyLossLimits,itemsToConfirm,planItems,totalLossRules} from '../session-plan';
 import {toInsightUnit} from '../analytics/what-works';
 import {addDays,currenciesFor,localParts,newsHistory,newsWindowHits,nextHighImpact,toLocal,validTimeZone,weekStart} from '../analytics/economic';
 import {ensureCalendar,readEvents} from './economic-calendar';
-import {buildUnits} from '../analytics/multi-account';
-import {accountSchema,accountIdentitySchema,accountGroupSchema,stageSchema,withdrawalSchema,ideaLevelsSchema,sessionStartSchema,sessionCloseSchema,sessionUpdateSchema,templateSchema,answersSchema,sessionRulesSchema,instrumentSpecSchema,tradeSchema,tradeIdeaSchema,scenarioSchema,reviewSubmissionSchema,reviewModerationSchema} from '../validation/schemas';
+import {buildUnits,executionR} from '../analytics/multi-account';
+import {accountSchema,accountIdentitySchema,accountGroupSchema,stageSchema,phaseChangeSchema,movePhaseSchema,withdrawalSchema,ideaLevelsSchema,sessionStartSchema,sessionCloseSchema,sessionUpdateSchema,templateSchema,answersSchema,sessionRulesSchema,instrumentSpecSchema,tradeSchema,tradeIdeaSchema,scenarioSchema,reviewSubmissionSchema,reviewModerationSchema} from '../validation/schemas';
 import type {AccountGroup,Bias,AccountRule,AccountStage,AccountType,AppNotification,CountBy,FirmTemplate,InstrumentSpec,Market,NotificationKind,NotificationPreference,NotificationType,TradingSession,SessionSummary,Withdrawal,DrawdownType,Period,SavedInstrument,SavedStrategy,Trade,TradingAccount,Units} from '@/types/trading';
 import type {Json} from '../supabase/types';
 import type {parseWorkbook} from '../import/workbook';
@@ -65,7 +65,8 @@ function tradeDto(raw:unknown):Trade {
  const t=raw as Trade&{tradeTime?:string|null;grossPnl?:string|null;commission?:string|null;ideaId?:string|null};
  if(!t?.id||(t.pnl!==null&&typeof t.pnl!=='string')||(t.grossPnl!=null&&typeof t.grossPnl!=='string')||(t.commission!=null&&typeof t.commission!=='string'))throw new Error('Invalid operation response.');
  return {...t,tradeTime:t.tradeTime??null,grossPnl:t.grossPnl??t.pnl,commission:t.commission??'0',ideaId:t.ideaId||t.id,
-  entryPrice:t.entryPrice??null,stopPrice:t.stopPrice??null,targetPrice:t.targetPrice??null,exitPrice:t.exitPrice??null,lots:t.lots??null,sessionId:t.sessionId??null,instrumentId:t.instrumentId??null};
+  entryPrice:t.entryPrice??null,stopPrice:t.stopPrice??null,targetPrice:t.targetPrice??null,exitPrice:t.exitPrice??null,lots:t.lots??null,sessionId:t.sessionId??null,instrumentId:t.instrumentId??null,
+  openedAt:t.openedAt??null,closedAt:t.closedAt??null,savedAt:t.savedAt??null,phaseId:t.phaseId??null,phaseStatus:t.phaseStatus??'auto'};
 }
 function instrumentDto(raw:unknown):SavedInstrument {
  const item=raw as {id?:string;name?:string;created_at?:string;updated_at?:string};
@@ -97,7 +98,8 @@ function stageDto(raw:Record<string,unknown>):AccountStage{
  if(!raw.id||!raw.account_id||typeof raw.starting_balance!=='string'||typeof raw.started_at!=='string')throw new Error('Invalid stage response.');
  return {id:String(raw.id),accountId:String(raw.account_id),stage:String(raw.stage),stageOrder:Number(raw.stage_order),startedAt:String(raw.started_at),endedAt:(raw.ended_at as string)||null,
   startingBalance:raw.starting_balance as string,profitTargetPct:(raw.profit_target_pct as string)??null,maxLossPct:String(raw.max_loss_pct),dailyLossPct:(raw.daily_loss_pct as string)??null,
-  drawdownType:raw.drawdown_type==='trailing'?'trailing':'static',profitSplitPct:(raw.profit_split_pct as string)??null,templateId:(raw.template_id as string)??null,note:String(raw.note??'')};
+  drawdownType:raw.drawdown_type==='trailing'?'trailing':'static',profitSplitPct:(raw.profit_split_pct as string)??null,templateId:(raw.template_id as string)??null,note:String(raw.note??''),
+  startsAt:(raw.starts_at as string)??null,endsAt:(raw.ends_at as string)??null,startedAfterTradeId:(raw.started_after_trade_id as string)??null,endedByTradeId:(raw.ended_by_trade_id as string)??null};
 }
 function withdrawalDto(raw:Record<string,unknown>):Withdrawal{
  if(!raw.id||typeof raw.gross_profit_withdrawn!=='string')throw new Error('Invalid withdrawal response.');
@@ -130,7 +132,14 @@ async function loadTrades(db:Db,userId:string,accountIds:string[],range?:{start:
   const {data,error}=await query.order('id').range(offset,offset+999);
   check(error);records.push(...(data||[]).map(tradeDto));if((data?.length||0)<1000)break;
  }
- return records;
+ return withPointValues(db,userId,records);
+}
+/** The user's instrument values (else the catalog) on each trade, so 1 R can be measured from the stop (analytics/risk). */
+async function withPointValues(db:Db,userId:string,trades:Trade[]){
+ if(!trades.length)return trades;
+ const valueOf=await pointValues(db,userId);
+ for(const t of trades)if(t.symbol)t.pointValue=valueOf(t.symbol,t.entryPrice?Number(t.entryPrice):null);
+ return trades;
 }
 const isPeriod=(value:unknown):value is Period=>['all','month','30d','ytd'].includes(String(value));
 const isCountBy=(value:unknown):value is CountBy=>value==='idea'||value==='execution';
@@ -168,10 +177,14 @@ export async function getWorkspace(userId:string,options:WorkspaceOptions={}){
   stages:accountStagesList,stage:selectedStage?.id??null,openSession,favorites:(favoritesResult.data||[]).map(f=>f.instrument_id),guide:guideDto((preference as {guide?:unknown}|null)?.guide),progress:await guideProgress(db,userId),pendingFriends:await pendingFriendRequests(),timezone:validTimeZone(preference?.timezone)?preference!.timezone:'UTC'};
  if(!account)return {...base,analytics:null,overview:null,recent:[] as Trade[]};
  const today=validDay(options.today),lifetime=await loadTrades(db,userId,scope.accountIds),bounds=periodBounds(period,today);
- let trades=lifetime.filter(t=>inPeriod(t,bounds));
- if(selectedStage)trades=tradesByStage(trades,accountStagesList).get(selectedStage.id)!;
- const statsAccounts=selectedStage?[{...scoped[0],initialBalance:selectedStage.startingBalance}]:scoped;
- const analytics=scopedAnalytics(trades,statsAccounts,countBy);analytics.equity=downsampleEquity(analytics.equity);
+ // With a phase selected, only its trades count: the ones in the period, and the ones before it for the opening equity.
+ const inView=selectedStage?tradesByStage(lifetime,accountStagesList).get(selectedStage.id)!:lifetime;
+ const trades=inView.filter(t=>inPeriod(t,bounds));
+ const statsAccounts=selectedStage?[stageAccount(scoped[0],selectedStage)]:scoped;
+ // A period starts from the equity just before it (drawdown is measured from there).
+ const priorNet=netBefore(inView,bounds.from);
+ const openingEquity=priorNet?statsAccounts.reduce((n,a)=>n+Number(a.initialBalance),0)+priorNet:undefined;
+ const analytics=scopedAnalytics(trades,statsAccounts,countBy,openingEquity);analytics.equity=downsampleEquity(analytics.equity);
  const breakdown=scoped.map(a=>accountBreakdown(trades,a,lifetime,{stages,withdrawals,today}));
  const overview={summary:summarizeScope(trades,scoped,countBy),breakdown,closest:closestToLimit(breakdown),curve:combinedCurve(trades,scoped,countBy),latestIdeas:latestIdeas(lifetime,scoped),rAudit:auditR(trades,scoped,countBy)};
  return {...base,analytics,overview,recent:[...lifetime].sort(chronological).slice(-6).reverse()};
@@ -192,30 +205,29 @@ export async function getAccountStages(userId:string,accountId:string,today?:str
   activeStageId:view.active?.stage.id??null,withdrawn:view.withdrawn,
   next:nextStages(view.active?.stage??null,phaseCount),
   totalOperations:trades.filter(t=>t.pnl!==null).length,
+  trades:phaseTrades(trades,own),
  };
+}
+export type {PhaseTrade} from '../analytics/stages';
+export interface PhaseMove {tradeId:string;sequence:number;symbol:string;direction:Trade['direction'];pnl:string|null;date:string|null;time:string|null;at:string|null;closeKnown:boolean;futureDated:boolean;certain:boolean;from:string;to:string;canKeep:boolean}
+export interface PhaseChange {token:string;moves:PhaseMove[];review:number;boundaryAt:string|null;zone:string;saved:boolean;stageId:string;moved?:number}
+/** Preview a phase change, or confirm exactly what was previewed. Nothing is saved without confirm. */
+export async function changePhase(userId:string,accountId:string,raw:unknown){
+ const change=phaseChangeSchema.parse(raw),data=change.action==='undo'?{}:stageSchema.parse(change.data);
+ if(change.action!=='undo'&&change.action!=='edit'&&!(data as {stage?:string}).stage)throw new HttpError(422,'Choose the stage.');
+ const db=await supabaseServer(),result=await db.rpc('change_account_phase',{p_account_id:accountId,p_action:change.action,p_data:data as unknown as Json,p_confirm:change.confirm,p_keep:change.keep,p_token:change.token});
+ if(result.error?.code==='PT409')throw new HttpError(409,result.error.message);
+ stageError(result.error);return result.data as unknown as PhaseChange;
+}
+/** Place one trade in a phase by hand, or confirm the one it is in. */
+export async function moveTradeToPhase(userId:string,tradeId:string,raw:unknown){
+ const {stageId}=movePhaseSchema.parse(raw),db=await supabaseServer(),result=await db.rpc('move_trade_to_phase',{p_trade_id:tradeId,p_stage_id:stageId});
+ stageError(result.error);return result.data;
 }
 function stageError(error:{code:string;message:string}|null){
  if(error?.code==='22023')throw new HttpError(422,error.message);
  if(error?.code==='P0002')throw new HttpError(404,error.message);
  check(error);
-}
-export async function transitionStage(userId:string,accountId:string,raw:unknown){
- const data=stageSchema.parse(raw);if(!data.stage)throw new HttpError(422,'Choose the next stage.');
- const db=await supabaseServer(),result=await db.rpc('transition_account_stage',{p_account_id:accountId,p_data:data as unknown as Json});
- stageError(result.error);return {stageId:result.data};
-}
-export async function startStages(userId:string,accountId:string,raw:unknown){
- const data=stageSchema.parse(raw);if(!data.stage||data.stage==='breached')throw new HttpError(422,'Choose the current stage.');
- const db=await supabaseServer(),result=await db.rpc('start_account_stages',{p_account_id:accountId,p_data:data as unknown as Json});
- stageError(result.error);return {stageId:result.data};
-}
-export async function updateActiveStage(userId:string,accountId:string,raw:unknown){
- const data=stageSchema.parse(raw),db=await supabaseServer(),result=await db.rpc('update_active_stage',{p_account_id:accountId,p_data:data as unknown as Json});
- stageError(result.error);return {stageId:result.data};
-}
-export async function undoLastStage(userId:string,accountId:string){
- const db=await supabaseServer(),result=await db.rpc('undo_last_stage',{p_account_id:accountId});
- stageError(result.error);return {stageId:result.data};
 }
 /** Balance before the withdrawal comes from the journal, not from the browser. */
 export async function recordWithdrawal(userId:string,accountId:string,raw:unknown){
@@ -344,11 +356,20 @@ export async function listSessions(userId:string,params:URLSearchParams){
   loadSessionTrades(db,userId,ids),
  ]);
  check(instrumentRows.error);check(accountRows.error);
+ const {accounts,stages}=await loadAccountsAndGroups(db,userId),byId=new Map(accounts.map(a=>[a.id,a]));
  let sessions:SessionSummary[]=(data||[]).map(raw=>{
   const item=sessionDto(raw as Record<string,unknown>,(instrumentRows.data||[]) as Record<string,unknown>[],(accountRows.data||[]) as Record<string,unknown>[]);
   const own=trades.filter(t=>t.sessionId===item.id),closed=own.filter(t=>t.pnl!==null);
-  return {...item,ideas:new Set(own.map(t=>t.ideaId)).size,executions:own.length,netUsd:closed.length?closed.reduce((sum,t)=>sum+Number(t.pnl),0):null};
+  // Rules the journal can check for a past session (the news window needs that day's calendar: not counted here).
+  const rules=normalizeRules(item.rules),checked=(['maxTrades','stopAfterLosses','allowedSetups','riskPct'] as const).filter(k=>rules[k].enabled&&(k!=='allowedSetups'||rules.allowedSetups.value.length>0));
+  const status=sessionStatus(own,accounts,rules,riskBases(accounts,stages,item.localDate));
+  const broken=[...new Set(status.violations.map(v=>v.rule))].filter(r=>(checked as readonly string[]).includes(r));
+  const units=buildUnits(own,byId,'idea'),withR=units.filter(u=>u.r!==null);
+  return {...item,ideas:new Set(own.map(t=>t.ideaId)).size,executions:own.length,netUsd:closed.length?closed.reduce((sum,t)=>sum+Number(t.pnl),0):null,
+   totalR:withR.length?withR.reduce((n,u)=>n+u.r!,0):null,rulesChecked:checked.length,rulesBroken:broken};
  });
+ const onlyAccount=params.get('account');if(onlyAccount)sessions=sessions.filter(s=>s.accounts.some(x=>x.accountId===onlyAccount));
+ if(params.get('broken')==='1')sessions=sessions.filter(s=>(s.rulesBroken?.length??0)>0);
  if(q){const needle=q.toLowerCase();sessions=sessions.filter(s=>[s.notes,s.intention,s.scenarios,s.wentWell,s.toImprove,...s.instruments.flatMap(i=>[i.symbol,i.levels])].some(v=>v.toLowerCase().includes(needle)));}
  return {sessions:sessions.slice((page-1)*size,page*size),total:sessions.length,page,pageSize:size};
 }
@@ -365,7 +386,7 @@ export async function getSessionDetail(userId:string,id:string){
  const session=sessionDto(data as Record<string,unknown>,(instrumentRows.data||[]) as Record<string,unknown>[],(accountRows.data||[]) as Record<string,unknown>[]);
  // Performance and broken rules come from the journal; nothing is re-typed by the user.
  const {accounts,stages,withdrawals}=await loadAccountsAndGroups(db,userId),rules=normalizeRules(session.rules);
- const status=sessionStatus(trades,accounts,rules,new Map(accounts.map(a=>[a.id,Number(a.initialBalance)])));
+ const status=sessionStatus(trades,accounts,rules,riskBases(accounts,stages,session.localDate));
  const planBlocks=session.template?.plan??null,planAnswers=session.planAnswers??{};
  // Ticked plan items the journal can't check are asked at close ("Did you respect: …?").
  const confirm=planBlocks?itemsToConfirm(planBlocks,planAnswers):[];
@@ -378,7 +399,7 @@ export async function getSessionDetail(userId:string,id:string){
   const sessionAccounts=accounts.filter(a=>session.accounts.some(x=>x.accountId===a.id)),limits=dailyLossLimits(planBlocks,planAnswers),totals=totalLossRules(planBlocks,planAnswers);
   if(limits.length||totals.length){
    const all=await loadTrades(db,userId,accounts.map(a=>a.id)),day=session.localDate;
-   const stageOn=(accountId:string)=>stages.filter(st=>st.accountId===accountId).find(st=>st.startedAt.slice(0,10)<=day&&(st.endedAt===null||st.endedAt.slice(0,10)>=day))??null;
+   const stageOn=(accountId:string)=>stageOnDay(stages,accountId,day);
    const riskBase=(a:TradingAccount)=>Number(stageOn(a.id)?.startingBalance??a.initialBalance);
    for(const hit of dailyLossHits(limits,sessionAccounts.map(a=>({accountId:a.id,name:a.name,currency:a.currency,riskBase:riskBase(a),
     todayNet:all.filter(t=>t.accountId===a.id&&t.pnl!==null&&t.date===day).reduce((total,t)=>total+Number(t.pnl),0)}))))
@@ -653,13 +674,13 @@ export async function removeAccount(userId:string,id:string){
  await removeEvidenceFiles(paths);
 }
 async function scopeFor(db:Db,userId:string,params:URLSearchParams){
- const {accounts,groups}=await loadAccountsAndGroups(db,userId);
+ const {accounts,groups,stages}=await loadAccountsAndGroups(db,userId);
  const requested=params.get('scope')||params.get('accountId');
  if(!requested)throw new HttpError(422,'Choose an account scope.');
  // A single requested account that is not the user's is a 404, never a silent fallback.
  if(!requested.includes(':')&&requested!=='all'&&requested!=='funded'&&!accounts.some(a=>a.id===requested))throw new HttpError(404,'Trading account not found.');
  const scope=resolveScope(requested,accounts,groups);
- return {scope,accounts:accounts.filter(a=>scope.accountIds.includes(a.id))};
+ return {scope,accounts:accounts.filter(a=>scope.accountIds.includes(a.id)),stages};
 }
 /**
  * Journal list for a scope. Rows are filtered in SQL (search, dates), then
@@ -667,7 +688,11 @@ async function scopeFor(db:Db,userId:string,params:URLSearchParams){
  * own band, sorted and paginated.
  */
 export async function listTrades(userId:string,params:URLSearchParams){
- const db=await supabaseServer(),{scope,accounts}=await scopeFor(db,userId,params);
+ const db=await supabaseServer(),{scope:fullScope,accounts:scopeAccounts}=await scopeFor(db,userId,params);
+ // Journal "Cuenta" filter: one account inside the current scope.
+ const onlyAccount=params.get('account');
+ const accounts=onlyAccount&&scopeAccounts.some(a=>a.id===onlyAccount)?scopeAccounts.filter(a=>a.id===onlyAccount):scopeAccounts;
+ const scope={...fullScope,accountIds:accounts.map(a=>a.id)};
  const byId=new Map(accounts.map(a=>[a.id,a])),countBy:CountBy=params.get('countBy')==='idea'?'idea':'execution';
  const page=Math.min(100000,Math.max(1,Math.floor(Number(params.get('page'))||1))),exporting=params.get('export')==='1',reporting=params.get('report')==='1';
  const search=(params.get('search')||'').slice(0,200).replace(/[\\%_]/g,'\\$&').replace(/"/g,'\\"');
@@ -685,6 +710,7 @@ export async function listTrades(userId:string,params:URLSearchParams){
   check(error);rows.push(...(data||[]).map(tradeDto));if((data?.length||0)<1000)break;
   if(rows.length>50000)throw new HttpError(422,'Filter your export to 50,000 operations or fewer.');
  }
+ await withPointValues(db,userId,rows);
  const groups=new Map<string,Trade[]>();
  const keep=(t:Trade)=>{if(!riskFilter)return true;if(t.pnl===null)return false;const source=rSource(t,byId.get(t.accountId)!);return riskFilter==='missing'?source==='none':riskFilter==='estimated'?source==='default':source!=='trade';};
  for(const t of rows.filter(keep)){const key=countBy==='idea'?t.ideaId:t.id;const list=groups.get(key)||[];list.push(t);groups.set(key,list);}
@@ -693,7 +719,19 @@ export async function listTrades(userId:string,params:URLSearchParams){
   const closed=executions.filter(t=>t.pnl!==null);
   const result=closed.length?(countBy==='idea'&&executions.length>1?ideaOutcome(executions,byId):classify(closed[0].pnl,byId.get(closed[0].accountId)!.breakEvenBand)):'open';
   return {executions,closed,result,pnl:closed.length?closed.reduce((total,t)=>total+Number(t.pnl),0):null,first:[...executions].sort(chronological)[0]};
- }).filter(unit=>!outcome||outcome==='all'||unit.result===outcome);
+ });
+ // Options for the instrument and setup filters: everything in scope, before filtering.
+ const options={symbols:[...new Set(units.map(u=>u.first.symbol).filter(Boolean))].sort(),setups:[...new Set(units.map(u=>u.first.strategy.trim()).filter(Boolean))].sort((x,y)=>x.localeCompare(y))};
+ const symbolFilter=params.get('symbol'),sideFilter=params.get('side'),setupFilter=params.get('setup');
+ const shown=units.filter(unit=>(!outcome||outcome==='all'||unit.result===outcome)
+  &&(!symbolFilter||unit.first.symbol===symbolFilter)&&(!sideFilter||unit.first.direction===sideFilter)&&(!setupFilter||unit.first.strategy.trim()===setupFilter));
+ // Summary of everything the filters keep (not just this page). A trade shared by several accounts counts once
+ // when counting by trade; its R is the average of its accounts' R (analytics/r-multiple).
+ const closedUnits=shown.filter(u=>u.result!=='open'),wins=closedUnits.filter(u=>u.result==='win').length,losses=closedUnits.filter(u=>u.result==='loss').length;
+ const unitR=(u:typeof shown[number])=>{const rs=u.closed.flatMap(t=>{const r=executionR(t,byId.get(t.accountId)!);return r===null?[]:[r];});return rs.length?rs.reduce((x,y)=>x+y,0)/rs.length:null;};
+ const rs=closedUnits.map(unitR).filter((r):r is number=>r!==null);
+ const summary={closed:closedUnits.length,wins,losses,winRate:wins+losses?wins/(wins+losses):null,net:closedUnits.reduce((n,u)=>n+(u.pnl??0),0),totalR:rs.length?rs.reduce((x,y)=>x+y,0):null};
+ units.length=0;units.push(...shown);
  const single=accounts.length===1,direction=ascending?1:-1;
  units.sort((a,b)=>{
   let order=0;
@@ -706,7 +744,16 @@ export async function listTrades(userId:string,params:URLSearchParams){
  const total=units.length;
  if(reporting&&total>5000)throw new HttpError(422,'The PDF report supports up to 5,000 operations. Export CSV for larger histories.');
  const pageUnits=exporting?units:units.slice((page-1)*20,page*20);
- return {trades:pageUnits.flatMap(u=>u.executions),groups:pageUnits.map(u=>u.executions.map(t=>t.id)),total,page,pageSize:exporting?50000:20,countBy,scope};
+ return {trades:pageUnits.flatMap(u=>u.executions),groups:pageUnits.map(u=>u.executions.map(t=>t.id)),total,page,pageSize:exporting?50000:20,countBy,scope,summary,options};
+}
+/** Import provenance of one of the user's trades: the import that created it (RLS and user_id keep it to the owner). */
+export async function tradeProvenance(userId:string,tradeId:string){
+ if(!/^[0-9a-f-]{36}$/i.test(tradeId))return null;
+ const db=await supabaseServer();
+ const row=await db.from('import_rows').select('job_id').eq('user_id',userId).eq('trade_id',tradeId).limit(1).maybeSingle();check(row.error);
+ if(!row.data)return null;
+ const job=await db.from('import_jobs').select('file_name,imported_at,status').eq('user_id',userId).eq('id',row.data.job_id).maybeSingle();check(job.error);
+ return job.data&&job.data.imported_at?{fileName:String(job.data.file_name),importedAt:String(job.data.imported_at)}:null;
 }
 async function userTimezone(db:Db,userId:string){
  const {data}=await db.from('preferences').select('timezone').eq('user_id',userId).maybeSingle();
@@ -749,10 +796,19 @@ export async function getAgenda(userId:string,params:URLSearchParams){
 }
 /** Closed units for "¿Qué te funciona?" in the scope and period; grouping happens on the client. */
 export async function listInsightUnits(userId:string,params:URLSearchParams){
- const db=await supabaseServer(),{accounts}=await scopeFor(db,userId,params);
+ const db=await supabaseServer(),{accounts,stages}=await scopeFor(db,userId,params);
  const countBy:CountBy=params.get('countBy')==='execution'?'execution':'idea',period:Period=isPeriod(params.get('period'))?params.get('period') as Period:'all';
- const bounds=periodBounds(period,validDay(params.get('today'))),trades=(await loadTrades(db,userId,accounts.map(a=>a.id))).filter(t=>inPeriod(t,bounds));
+ const bounds=periodBounds(period,validDay(params.get('today'))),lifetime=await loadTrades(db,userId,accounts.map(a=>a.id));
+ // A selected phase applies to one account, exactly as in the workspace.
+ const trades=(accounts.length===1?inStage(lifetime,stages.filter(s=>s.accountId===accounts[0].id),params.get('stage')):lifetime).filter(t=>inPeriod(t,bounds));
  return {units:buildUnits(trades,new Map(accounts.map(a=>[a.id,a])),countBy).map(toInsightUnit),countBy,accounts:accounts.length,period};
+}
+/** The most recent month with a dated trade in the scope (the calendar opens there), or null. */
+export async function latestTradeMonth(userId:string,params:URLSearchParams){
+ const db=await supabaseServer(),{scope}=await scopeFor(db,userId,params);
+ if(!scope.accountIds.length)return null;
+ const {data,error}=await db.from('trade_records').select('date').eq('user_id',userId).in('accountId',scope.accountIds).not('date','is',null).order('date',{ascending:false}).limit(1).maybeSingle();check(error);
+ return data?.date?String(data.date).slice(0,7):null;
 }
 export async function listCalendarTrades(userId:string,params:URLSearchParams,month:string):Promise<Trade[]> {
  const bounds=calendarMonthBounds(month);
@@ -792,22 +848,35 @@ export async function removeScenario(userId:string,id:string){
  const db=await supabaseServer(),{data,error}=await db.from('scenarios').delete().eq('user_id',userId).eq('id',id).select('id');
  check(error);if(!data?.length)throw new HttpError(404,'Scenario not found.');
 }
-export interface PreferencePatch {theme?:'light'|'dark'|'system';accountId?:string|null;scope?:string|null;countBy?:CountBy;units?:Units;timezone?:string;guide?:Partial<GuideState>}
+export interface PreferencePatch {theme?:'light'|'dark'|'system';accountId?:string|null;scope?:string|null;countBy?:CountBy;units?:Units;timezone?:string;guide?:Partial<Omit<GuideState,'nav'>>&{nav?:Partial<NavState>}}
 /** What the user guide remembers per account: welcome seen, tours finished or skipped, tips on/off. */
 /** `full`: the 12-step tour, finished or skipped (with the step reached and the tour version). */
 export interface FullTourState {status:'completed'|'skipped';lastStep:number;version:number}
-export interface GuideState {welcomeSeen:boolean;tours:Record<string,'done'|'skipped'>;tips:boolean;checklistHidden:boolean;full:FullTourState|null}
-export const defaultGuide=():GuideState=>({welcomeSeen:false,tours:{},tips:true,checklistHidden:false,full:null});
+/** overviewHidden: "¿Qué incluye TradeData?" hidden (true), shown again from Help (false), or not decided (null: shown while it applies). */
+/** The menu: descriptions on/off (null = not chosen yet: on for the first 14 days), icon rail, folded sections. */
+export interface NavState {descriptions:boolean|null;rail:boolean;closed:string[]}
+/** Journal filters the user left set (redesign step 4), restored on their next visit. */
+export interface JournalFilters {outcome?:string;symbol?:string;side?:string;setup?:string;from?:string;to?:string;account?:string}
+export interface GuideState {welcomeSeen:boolean;tours:Record<string,'done'|'skipped'>;tips:boolean;checklistHidden:boolean;full:FullTourState|null;nav:NavState;overviewHidden:boolean|null;journalFilters:JournalFilters;statsTab:StatsTab|null}
+export type StatsTab='summary'|'instrument'|'time'|'setup'|'risk';
+const STATS_TABS:StatsTab[]=['summary','instrument','time','setup','risk'];
+export const defaultGuide=():GuideState=>({welcomeSeen:false,tours:{},tips:true,checklistHidden:false,full:null,nav:{descriptions:null,rail:false,closed:[]},overviewHidden:null,journalFilters:{},statsTab:null});
+const NAV_SECTIONS=new Set(['trading','tools','community','account']);
+function journalFiltersDto(raw:unknown):JournalFilters{const f=(raw&&typeof raw==='object'?raw:{}) as Record<string,unknown>;const out:JournalFilters={};
+ for(const k of ['outcome','symbol','side','setup','from','to','account'] as const){const v=f[k];if(typeof v==='string'&&v&&v.length<=80)out[k]=v;}return out;}
+function navDto(raw:unknown):NavState{const n=(raw&&typeof raw==='object'?raw:{}) as Partial<NavState>;return {descriptions:typeof n.descriptions==='boolean'?n.descriptions:null,rail:n.rail===true,closed:Array.isArray(n.closed)?[...new Set(n.closed.filter(x=>typeof x==='string'&&NAV_SECTIONS.has(x)))]:[]};}
 function guideDto(raw:unknown):GuideState{const g=(raw&&typeof raw==='object'?raw:{}) as Partial<GuideState>;const tours=g.tours&&typeof g.tours==='object'?Object.fromEntries(Object.entries(g.tours).filter(([k,v])=>/^[a-z_-]{1,30}$/.test(k)&&(v==='done'||v==='skipped'))):{};const f=g.full as Partial<FullTourState>|null|undefined;
  const full=f&&(f.status==='completed'||f.status==='skipped')&&Number.isInteger(f.lastStep)&&Number.isInteger(f.version)?{status:f.status,lastStep:Number(f.lastStep),version:Number(f.version)}:null;
- return {welcomeSeen:g.welcomeSeen===true,tours,tips:g.tips!==false,checklistHidden:g.checklistHidden===true,full};}
+ return {welcomeSeen:g.welcomeSeen===true,tours,tips:g.tips!==false,checklistHidden:g.checklistHidden===true,full,nav:navDto(g.nav),overviewHidden:typeof g.overviewHidden==='boolean'?g.overviewHidden:null,journalFilters:journalFiltersDto(g.journalFilters),statsTab:STATS_TABS.includes(g.statsTab as StatsTab)?g.statsTab as StatsTab:null};}
 /** Facts for the "Getting started" checklist. */
 async function guideProgress(db:Db,userId:string){
- const [templates,closed]=await Promise.all([
+ const [templates,closed,trades]=await Promise.all([
   db.from('session_templates').select('id',{count:'exact',head:true}).eq('user_id',userId),
   db.from('trading_sessions').select('id',{count:'exact',head:true}).eq('user_id',userId).not('ended_at','is',null),
+  // Saved trades only (an import's rows count once they are imported), for "¿Qué incluye TradeData?".
+  db.from('trades').select('id',{count:'exact',head:true}).eq('user_id',userId),
  ]);
- return {templates:templates.count??0,closedSessions:closed.count??0};
+ return {templates:templates.count??0,closedSessions:closed.count??0,trades:trades.count??0};
 }
 export async function savePreferences(userId:string,patch:PreferencePatch){
  const db=await supabaseServer(),update:Record<string,unknown>={user_id:userId,updated_at:new Date().toISOString()};
@@ -821,7 +890,7 @@ export async function savePreferences(userId:string,patch:PreferencePatch){
  if(patch.units)update.units=patch.units;
  if(patch.timezone){if(!validTimeZone(patch.timezone))throw new HttpError(422,'Choose a valid timezone.');update.timezone=patch.timezone;}
  if(patch.guide){const current=await db.from('preferences').select('guide').eq('user_id',userId).maybeSingle();check(current.error);const before=guideDto(current.data?.guide);
-  const {replaceTours,...rest}=patch.guide as Partial<GuideState>&{replaceTours?:boolean};update.guide={...before,...rest,tours:replaceTours?(rest.tours||{}):{...before.tours,...(rest.tours||{})}};}
+  const {replaceTours,...rest}=patch.guide as Partial<GuideState>&{replaceTours?:boolean};update.guide={...before,...rest,tours:replaceTours?(rest.tours||{}):{...before.tours,...(rest.tours||{})},nav:navDto({...before.nav,...(rest.nav||{})})};}
  const r=await db.from('preferences').upsert(update as {user_id:string});
  check(r.error);
 }

@@ -2,7 +2,7 @@ import {describe,expect,test} from 'vitest';
 import {bestAndWorst,baseline,groupUnits,heatmap,hourBucket,measureValue,rrBucket,weekday,type InsightUnit} from '@/lib/analytics/what-works';
 
 let n=0;
-const unit=(r:number|null,extra:Partial<InsightUnit>={}):InsightUnit=>({key:`u${++n}`,date:'2026-12-03',time:'08:30',r,usd:(r??0)*100,
+const unit=(r:number|null,extra:Partial<InsightUnit>={}):InsightUnit=>({direction:'',key:`u${++n}`,date:'2026-12-03',time:'08:30',r,usd:(r??0)*100,
  outcome:r===null?'breakeven':r>0?'win':r<0?'loss':'breakeven',rewardRisk:2.5,setup:'NY Reversal',symbol:'GBPUSD',session:'London',accountIds:['a'],...extra});
 
 describe('buckets',()=>{
