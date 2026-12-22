@@ -26,9 +26,11 @@ end $$;
 create index if not exists trades_phase_review_day on public.trades(user_id,"accountId") where "phaseReview" is not null;
 
 -- 2. Existing data, flagged only (never moved).
--- Every trade whose closing day (else its recorded day), in the boundary's zone, is the day a later phase began.
+-- Every trade whose closing day (else its recorded day), in the boundary's zone, is the day a later phase began,
+-- except the trade the user chose as the one that ended a phase: its phase is already certain.
 update public.trades t set "phaseReview"='boundary_day'
 where t."phaseReview" is null and t."phaseStatus" in ('auto','review')
+  and not exists(select 1 from public.account_stages e where e.ended_by_trade_id=t.id)
   and exists(select 1 from public.account_stages s where s.account_id=t."accountId" and s.stage_order>1
     and coalesce(public.utc_to_local(t."closedAt",s.boundary_zone)::date,t.date)=public.utc_to_local(s.starts_at,s.boundary_zone)::date);
 -- Boundaries whose time was read in UTC because the user never saved a time zone.

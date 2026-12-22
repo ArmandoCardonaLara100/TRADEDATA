@@ -119,6 +119,16 @@ describe('Test G — migration of existing data',()=>{
  }));
 });
 
+describe('Test G — the trade that ended a phase is never flagged',()=>{
+ test('on a boundary day, the chosen trade stays out of the review; the others are listed',async()=>{
+  const id=await h.asUser(a,async()=>{const id=await account('G anchor');const morning=await trade(id,'2026-12-18','09:00',5),pass=await trade(id,'2026-12-18','12:00',5);
+   await apply(id,'transition',stage({stage:'phase_2',boundaryTradeId:pass}));legacy.morning=morning;legacy.pass=pass;return id;});
+  await h.db.exec(readFileSync(new URL(`../supabase/migrations/${FOLLOW_UP}`,import.meta.url),'utf8'));
+  expect([(await phase(legacy.pass as string)).review,(await phase(legacy.morning as string)).review]).toEqual([null,'boundary_day']);
+  expect(id).toBeTruthy();
+ });
+});
+
 describe('C8 — after the burn',()=>{
  let id='',other='',late='',kept='';
  beforeAll(async()=>h.asUser(a,async()=>{
