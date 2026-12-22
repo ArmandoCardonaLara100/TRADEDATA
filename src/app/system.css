@@ -242,7 +242,7 @@ article.session-card{display:flex;flex-direction:column;gap:8px;padding:0;overfl
 .segmented button.active{background:var(--primary-bg);color:var(--primary-text);font-weight:600}
 .setting-switch{cursor:pointer;flex-wrap:nowrap!important;flex-direction:row!important;align-items:center!important}
 .switch-control{position:relative;flex:none;width:38px;height:22px}
-.switch-control input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.switch-control input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer;z-index:1}
 .switch-control i{display:block;width:38px;height:22px;border-radius:11px;background:var(--card-raised);border:1px solid var(--input-border);position:relative;transition:background .18s}
 .switch-control i::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--muted);transition:transform .18s}
 .switch-control input:checked+i{background:var(--primary);border-color:var(--primary)}
@@ -253,3 +253,37 @@ article.session-card{display:flex;flex-direction:column;gap:8px;padding:0;overfl
 .import-more{margin:6px 0}
 .import-attempts{margin-top:10px;border-top:1px solid var(--border);padding-top:8px}
 .import-attempts summary{cursor:pointer;padding-left:12px!important;font-size:13px;font-weight:600;color:var(--text-2);padding:4px 0}
+.scenario-kind{display:inline-block;margin-left:8px;padding:1px 6px;border-radius:6px;background:var(--card-raised);border:1px solid var(--border);font-size:11px;color:var(--text-2);font-weight:500}
+/* Simulador de fondeo (Part 3) */
+.sim-controls{display:grid;gap:0}
+.sim-section{display:grid;gap:10px;padding:14px 0;border-bottom:1px solid var(--border)}
+.sim-section:last-child{border-bottom:0}
+.sim-section h2{margin:0;font-size:14px}
+.sim-section .segmented{justify-self:start}
+.sim-phase{border:1px solid var(--border);border-radius:10px;padding:10px 12px 12px;margin:0;display:grid;gap:10px;min-width:0}
+.sim-phase legend{padding:0 6px;font-size:12px;font-weight:600;color:var(--text-2)}
+.sim-sample{margin:0;font-size:13px;font-variant-numeric:tabular-nums}
+.sim-warning{display:flex;gap:6px;align-items:flex-start;margin:0;padding:8px 10px;border-radius:8px;background:var(--warning-bg);color:var(--warning);font-size:12px}
+.sim-seed{display:flex;gap:8px;align-items:flex-end}.sim-seed .field{flex:1;margin:0}
+.sim-results{display:grid;gap:14px;min-width:0;align-content:start}
+.sim-headline{padding:18px}
+.sim-headline-main{display:grid;gap:2px}
+.sim-big{font-size:42px;line-height:1.1;font-variant-numeric:tabular-nums}
+.sim-phase-rates{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:4px 18px;font-size:13px;color:var(--text-2)}
+.sim-reasons{margin-top:14px;display:grid;gap:6px}.sim-reasons h3{margin:0 0 2px;font-size:13px}
+.sim-reason{display:grid;grid-template-columns:150px 1fr 60px;gap:10px;align-items:center;font-size:12px}
+.sim-reason strong{text-align:right;font-variant-numeric:tabular-nums}
+.sim-reason-bar{height:8px;border-radius:99px;background:var(--card-raised);border:1px solid var(--border);overflow:hidden}.sim-reason-bar span{display:block;height:100%;background:var(--loss)}
+.sim-toggle{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--text-2);cursor:pointer}
+.sim-chart-note{padding:0 18px;margin:0}
+.sim-chart{padding:8px 8px 12px}
+.sim-money{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:14px 18px 18px}
+.sim-bankroll .sim-money{grid-template-columns:minmax(160px,.8fr) repeat(3,minmax(0,1fr));align-items:end}
+.sim-bankroll .field{margin:0}
+.sim-best tr.best td{background:var(--primary-bg);font-weight:600}
+.sim-disclaimer{margin:0;padding:10px 14px;border:1px solid var(--border);border-radius:10px;background:var(--card-raised);font-size:12px;color:var(--text-2)}
+.sim-timing{margin:0}
+@media (max-width:900px){.sim-money,.sim-bankroll .sim-money{grid-template-columns:1fr 1fr}}
+@media (max-width:560px){.sim-money,.sim-bankroll .sim-money{grid-template-columns:1fr}.sim-reason{grid-template-columns:110px 1fr 52px}.sim-big{font-size:34px}}
+@media (min-width:1100px){.tool-layout.sim-layout{grid-template-columns:minmax(360px,400px) minmax(0,1fr)}}
+.sim-seed .field input{min-width:120px}

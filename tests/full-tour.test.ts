@@ -55,8 +55,8 @@ describe('page tours with no data (spec 2.3)',()=>{
  test('every step of the five page tours has a target that exists with zero data or a menu item',()=>{
   // Present with no accounts and no trades: page-empty (Estadísticas, Calendario, Cuentas fondeadas), the Resumen start
   // cards, the account picker, the journal filters/record button, and the menu items (always rendered).
-  const always=new Set(['page-empty','start-account','start-import','account-picker','stages-picker','funded-tabs','nav-journal','nav-statistics','nav-calendar','nav-funded-accounts']);
-  for(const lang of ['en','es'] as const)for(const module of ['overview','journal','statistics','calendar','funded'] as const){
+  const always=new Set(['page-empty','start-account','start-import','account-picker','stages-picker','nav-journal','nav-statistics','nav-calendar','nav-funded-accounts','nav-funding-simulator','sim-inputs']);
+  for(const lang of ['en','es'] as const)for(const module of ['overview','journal','statistics','calendar','funded','simulator'] as const){
    const topic=HELP[lang].find(t=>t.module===module)!;expect(topic.tour.length).toBeGreaterThan(0);
    for(const step of topic.tour){const targets=Array.isArray(step.target)?step.target:[step.target];expect(targets.some(t=>always.has(t)),`${lang} ${module}: ${step.title}`).toBe(true);}
   }

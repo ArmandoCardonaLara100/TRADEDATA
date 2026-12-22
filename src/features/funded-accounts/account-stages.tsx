@@ -103,7 +103,7 @@ export function AccountStagesView(){
   </div>
   <ErrorMessage error={error||(failed&&!loading?t('stages.loadFailed'):'')}/>
   {!active?<Panel tour="page-empty">{account.accountType==='own_capital'||account.accountType==='demo'
-   ?<Empty title={t('stages.titleNone')} description={t('stages.noneOwn')} action={<div className="empty-actions"><Button onClick={()=>setForm({kind:'start'})}>{t('stages.startFunded')}</Button><Link className="button secondary" href={SIMULATOR_HREF}>{t('stages.simulate')}</Link></div>}/>
+   ?<Empty title={t('stages.titleNone')} description={t('stages.noneOwn')} action={<div className="empty-actions"><Button onClick={()=>setForm({kind:'start'})}>{t('stages.startFunded')}</Button><Link className="button secondary" href={`${SIMULATOR_HREF}?account=${account.id}`}>{t('stages.simulate')}</Link></div>}/>
    :<Empty title={t('stages.titleNone')} description={t('stages.noneText')} action={<Button onClick={()=>setForm({kind:'start'})}>{t('stages.start')}</Button>}/>}{form?.kind==='start'&&<div className="panel-body"><StageForm mode="start" data={data} onDone={()=>void after(t('stages.saved'))} onCancel={()=>setForm(null)}/></div>}</Panel>:<>
    <PhaseTimeline data={data} zone={timezone} currency={currency} selected={phaseFilter} onSelect={id=>{setPhaseFilter(id);document.getElementById('phase-trades')?.scrollIntoView({behavior:'smooth',block:'start'});}}/>
    <PhaseReviewCard data={data} zone={timezone} currency={currency} onDone={text=>void after(text)} onCorrect={()=>setForm({kind:'edit'})}/>
@@ -137,7 +137,7 @@ export function AccountStagesView(){
 }
 
 /** Where "Simular si pasaría un challenge" goes (the funding simulator replaces Monte Carlo in Part 3). */
-const SIMULATOR_HREF='/monte-carlo';
+const SIMULATOR_HREF='/funding-simulator';
 
 /** Current phase, target and max-loss bars, today's daily room and minimum days (spec 2.1.4). Nothing live for a burned account. */
 function FundedHeader({active,ledger,currency,t}:{active:AccountStage;ledger:Ledger|null;currency:string;t:Translate}){

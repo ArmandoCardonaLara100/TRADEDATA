@@ -1,4 +1,4 @@
-import {LayoutDashboard,BookOpen,ChartNoAxesColumn,CalendarDays,ClipboardList,Shuffle,Landmark,Activity,Download,Users,Settings,CircleHelp,MessageSquare,ShieldCheck,type LucideIcon} from 'lucide-react';
+import {LayoutDashboard,BookOpen,ChartNoAxesColumn,CalendarDays,ClipboardList,Landmark,Activity,Download,Users,Settings,CircleHelp,MessageSquare,ShieldCheck,type LucideIcon,Gauge} from 'lucide-react';
 import type {MessageKey} from '@/lib/i18n';
 
 /**
@@ -32,7 +32,7 @@ export const NAV_SECTIONS:NavSection[]=[
   {id:'sessions',href:'/sessions',label:'sessions.nav',description:'menu.d.sessions',icon:ClipboardList},
  ]},
  {id:'tools',label:'menu.s.tools',items:[
-  {id:'monte-carlo',href:'/monte-carlo',label:'app.monteCarlo',description:'menu.d.monteCarlo',icon:Shuffle},
+  {id:'funding-simulator',href:'/funding-simulator',label:'app.fundingSimulator',description:'menu.d.fundingSimulator',icon:Gauge},
   {id:'funded',href:'/funded-accounts',label:'app.funded',description:'menu.d.funded',icon:Landmark},
   {id:'news',href:'/news',label:'agenda.nav',description:'menu.d.news',icon:Activity,soon:!AGENDA_LIVE},
   {id:'import-export',href:'/import-export',label:'menu.importExport',description:'menu.d.importExport',icon:Download},

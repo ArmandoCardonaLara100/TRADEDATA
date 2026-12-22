@@ -15,7 +15,7 @@ export const FULL_TOUR:FullTourStep[]=[
  {n:5,targets:['nav-journal']},
  {n:6,targets:['nav-statistics','nav-calendar'],all:true},
  {n:7,targets:['nav-friends']},
- {n:8,targets:['nav-monte-carlo']},
+ {n:8,targets:['nav-funding-simulator']},
  {n:9,targets:['nav-funded-accounts']},
  {n:10,targets:['nav-sessions']},
  {n:11,targets:['nav-news']},

@@ -1,4 +1,5 @@
 import type {ServerTimer} from './timing';
+import {rSample} from '../simulation/funding-input';
 import {z} from 'zod';
 import {createHash} from 'node:crypto';
 import {readCsv,ImportFileError,MAX_COLUMNS} from '../import/csv';
@@ -212,8 +213,7 @@ export async function getAccountStages(userId:string,accountId:string,today?:str
  const listed=phaseTrades(trades,own,account,new Map((proposals.data||[]).map(p=>[p.trade_id,{stageId:p.stage_id,certain:p.certain}])));
  const totals=new Map<string,{r:number;withR:number}>();for(const t of listed)if(t.stageId&&t.pnl!==null){const x=totals.get(t.stageId)||{r:0,withR:0};if(t.r!==null){x.r+=t.r;x.withR++;}totals.set(t.stageId,x);}
  const phaseCount=Math.max(account.rules.filter(r=>r.phaseNumber!==null).length,...own.map(st=>stagePhase(st.stage)??0),own.length?1:0);
- const templates:FirmTemplate[]=(templatesResult.data||[]).map(raw=>{const t=raw as typeof raw&{source_name?:string;source_urls?:string[];verified_on?:string|null;unverified?:string[];rules_note?:string};
-  return {id:t.id,firm:t.firm,program:t.program,note:t.note,phases:t.phases as FirmTemplate['phases'],funded:t.funded as FirmTemplate['funded'],sourceName:t.source_name??'',sourceUrls:t.source_urls??[],verifiedOn:t.verified_on??null,unverified:t.unverified??[],rulesNote:t.rules_note??''};});
+ const templates:FirmTemplate[]=(templatesResult.data||[]).map(t=>firmTemplateDto(t as Record<string,unknown>));
  return {
   account,stages:own,withdrawals:ownWithdrawals,templates,phaseCount,
   ledgers:view.ledgers.map(({ledger})=>({...ledger,totalR:totals.get(ledger.stageId)?.withR?totals.get(ledger.stageId)!.r:null,points:ledger.points.length>600?ledger.points.filter((_,i,all)=>i%Math.ceil(all.length/600)===0||i===all.length-1):ledger.points})),
@@ -910,6 +910,28 @@ async function guideProgress(db:Db,userId:string){
   db.from('trades').select('id',{count:'exact',head:true}).eq('user_id',userId),
  ]);
  return {templates:templates.count??0,closedSessions:closed.count??0,trades:trades.count??0};
+}
+function firmTemplateDto(raw:Record<string,unknown>):FirmTemplate{const t=raw as Record<string,never>&{id:string;firm:string;program:string;note:string;source_name?:string;source_urls?:string[];verified_on?:string|null;unverified?:string[];rules_note?:string};
+ return {id:t.id,firm:t.firm,program:t.program,note:t.note,phases:t.phases as FirmTemplate['phases'],funded:t.funded as FirmTemplate['funded'],sourceName:t.source_name??'',sourceUrls:t.source_urls??[],verifiedOn:t.verified_on??null,unverified:t.unverified??[],rulesNote:t.rules_note??''};}
+/**
+ * Simulador de fondeo (spec 3.2): the realized R of one account's closed trades (numbers only, no trade
+ * details), the firm templates, and the active phase's rules for prefilling. Ownership checked first.
+ */
+export async function simulatorSample(userId:string,accountId:string|null){
+ const db=await supabaseServer();
+ if(!accountId){const templatesResult=await db.from('firm_templates').select('*').order('sort_order');check(templatesResult.error);
+  return {accountId:null,currency:'USD',r:[] as number[],closed:0,withoutR:0,templates:(templatesResult.data||[]).map(t=>firmTemplateDto(t as Record<string,unknown>)),stage:null};}
+ const account=await ownedAccount(userId,accountId);
+ const [trades,templatesResult,stageResult]=await Promise.all([
+  loadTrades(db,userId,[account.id]),
+  db.from('firm_templates').select('*').order('sort_order'),
+  db.from('account_stage_records').select('*').eq('user_id',userId).eq('account_id',account.id).is('ended_at',null).maybeSingle(),
+ ]);
+ check(templatesResult.error);check(stageResult.error);
+ const sample=rSample(trades,account),stage=stageResult.data?stageDto(stageResult.data as Record<string,unknown>):null;
+ return {accountId:account.id,currency:account.currency,initialBalance:account.initialBalance,defaultRiskPercent:account.defaultRiskPercent??null,
+  r:sample.values,closed:sample.closed,withoutR:sample.withoutR,templates:(templatesResult.data||[]).map(t=>firmTemplateDto(t as Record<string,unknown>)),
+  stage:stage&&stage.stage!=='breached'?{stage:stage.stage,templateId:stage.templateId,profitTargetPct:stage.profitTargetPct,maxLossPct:stage.maxLossPct,dailyLossPct:stage.dailyLossPct,drawdownType:stage.drawdownType,minTradingDays:stage.minTradingDays??null,profitSplitPct:stage.profitSplitPct}:null};
 }
 /** Perfil (spec 2.2.1): name, username and picture of the signed-in user only. */
 async function profileDto(db:Db,userId:string){

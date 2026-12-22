@@ -37,3 +37,18 @@ export function drawdownTracker(kind:DrawdownKind,starting:Dec){
   get peak(){return peak;},
  };
 }
+
+/**
+ * The same model with plain numbers, for the funding simulator's inner loop (millions of steps).
+ * Tested to give the same floor as drawdownTracker. Days are numbered (1, 2, 3…).
+ */
+export function numericDrawdown(kind:DrawdownKind,starting:number){
+ let peak=starting,last=starting;
+ return {
+  move(balance:number){if(kind==='trailing_intraday'&&balance>peak)peak=balance;last=balance;},
+  /** The trading day is over: for trailing_eod its close now counts. */
+  closeDay(){if(kind==='trailing_eod'&&last>peak)peak=last;},
+  reset(value:number){peak=value;last=value;},
+  floor(limit:number){return kind==='static'?starting-limit:Math.min(peak-limit,starting);},
+ };
+}

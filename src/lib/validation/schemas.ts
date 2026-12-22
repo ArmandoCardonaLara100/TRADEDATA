@@ -1,3 +1,4 @@
+import {fundingScenarioSchema} from '../simulation/funding-input';
 import { z } from 'zod';
 const decimal = (min:number,max:number)=>z.union([z.string().trim().min(1).regex(/^-?\d+(\.\d{1,8})?$/,'Use a number with up to 8 decimal places.'),z.number().finite()]).transform(String).refine(v=>Number.isFinite(Number(v))&&Number(v)>=min&&Number(v)<=max,`Must be between ${min} and ${max}.`);
 const nullableDecimal=(min:number,max:number)=>z.preprocess(v=>v===''||v===undefined?null:v,decimal(min,max).nullable());
@@ -49,6 +50,7 @@ export const bankrollSchema=z.object({accountSize:z.number().positive().max(1e12
 export const scenarioSchema=z.discriminatedUnion('kind',[
  z.object({name:z.string().trim().min(1).max(80),kind:z.literal('simulation'),input:simulationSchema}),
  z.object({name:z.string().trim().min(1).max(80),kind:z.literal('bankroll'),input:bankrollSchema}),
+ z.object({name:z.string().trim().min(1).max(80),kind:z.literal('funding'),input:fundingScenarioSchema}),
 ]);
 export const reviewSubmissionSchema=z.object({reviewText:z.string().trim().min(3,'Write at least 3 characters.').max(1600,'Keep your review under 1,600 characters.')});
 export const reviewModerationSchema=z.object({action:z.enum(['approve','reject'])});

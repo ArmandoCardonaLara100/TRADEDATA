@@ -3,7 +3,7 @@
  * and the questions answered in the help drawer and the Help Center.
  * ES and EN must have the same modules, steps and questions (tested).
  */
-export type HelpModule='overview'|'journal'|'statistics'|'calendar'|'monte_carlo'|'sessions'|'templates'|'friends'|'news'|'funded'|'settings';
+export type HelpModule='overview'|'journal'|'statistics'|'calendar'|'monte_carlo'|'simulator'|'sessions'|'templates'|'friends'|'news'|'funded'|'settings';
 /** `target`: a tour anchor, or several in order of preference (the first on screen is highlighted). */
 export interface TourStep{target:string|string[];title:string;text:string}
 export interface HelpTopic{module:HelpModule;title:string;tour:TourStep[];faq:{q:string;a:string}[]}
@@ -11,13 +11,14 @@ type Lang='en'|'es';
 
 /** Which module a route belongs to. */
 /** Where each page tour runs (Configuración › Ayuda starts a tour from any page). */
-export const TOUR_PAGES:Partial<Record<HelpModule,string>>={overview:'/dashboard',journal:'/journal',statistics:'/statistics',calendar:'/calendar',funded:'/funded-accounts'};
+export const TOUR_PAGES:Partial<Record<HelpModule,string>>={overview:'/dashboard',journal:'/journal',statistics:'/statistics',calendar:'/calendar',funded:'/funded-accounts',simulator:'/funding-simulator'};
 export function moduleForPath(path:string):HelpModule|null{
  if(path.startsWith('/dashboard'))return 'overview';
  if(path.startsWith('/journal'))return 'journal';
  if(path.startsWith('/statistics'))return 'statistics';
  if(path.startsWith('/calendar'))return 'calendar';
  if(path.startsWith('/monte-carlo'))return 'monte_carlo';
+ if(path.startsWith('/funding-simulator'))return 'simulator';
  if(path.startsWith('/sessions/templates'))return 'templates';
  if(path.startsWith('/session'))return 'sessions';
  if(path.startsWith('/friends'))return 'friends';
@@ -90,8 +91,18 @@ const en:HelpTopic[]=[
   {target:'friends-permissions',title:'You decide what they see',text:'Turn each section on or off per friend. Amounts stay hidden unless you share them.'},
  ],faq:[{q:'Can a friend change my data?',a:'Never. Profiles are read-only and checked on our servers.'},{q:'How do I ask for access?',a:'Open their profile, choose a locked section and tap Request access.'}]},
  {module:'news',title:'Economic calendar',tour:[{target:'news-main',title:'Economic calendar',text:'Events that move your instruments, in your timezone, as soon as the data provider is connected.'}],faq:[{q:'Why “Coming soon”?',a:'We only show verified, live data from a licensed provider.'}]},
+ {module:'simulator',title:'Funding simulator',tour:[
+  {target:['sim-inputs','nav-funding-simulator'],title:'Your trades or your numbers',text:'“My trades” replays the R of your own closed trades. Manual uses a win rate and average win and loss.'},
+  {target:['sim-rules','sim-inputs'],title:'The firm’s rules',text:'Pick a template or write the rules: target, max and daily loss, drawdown type, minimum days, split and payouts.'},
+  {target:['sim-headline','sim-inputs'],title:'How likely you are to pass',text:'10 000 simulated attempts. The range shows how sure the number is; below it, why the others failed.'},
+  {target:['sim-money','sim-inputs'],title:'Is it worth the fee?',text:'Expected value per attempt, the pass rate you need to break even, your budget and the risk with the best expected value.'},
+ ],faq:[
+  {q:'Where do the numbers come from?',a:'In “My trades”, every simulated trade is one of your own closed trades, drawn at random (with repetition), scaled to the risk you choose.'},
+  {q:'Why does the seed matter?',a:'The same seed gives exactly the same result, so you can compare settings fairly. “Change seed” runs a new set of attempts.'},
+  {q:'Is this a prediction?',a:'No. It shows what your past trades would do under these rules. Markets and your trading can change.'},
+ ]},
  {module:'funded',title:'Funded accounts',tour:[
-  {target:['stages-picker','funded-tabs','nav-funded-accounts'],title:'Choose the account',text:'Each funded account follows its own phases: challenge, verification and funded.'},
+  {target:['stages-picker','page-empty','nav-funded-accounts'],title:'Choose the account',text:'Each funded account follows its own phases: challenge, verification and funded.'},
   {target:['funded-header','page-empty','stages-picker'],title:'Your progress in the phase',text:'Profit target, max loss used, the daily loss you have left today and the minimum days.'},
   {target:['stage-rules','page-empty'],title:'The phase rules',text:'From the firm’s template or your own. Edit them when the firm changes them.'},
   {target:['phase-trades','page-empty'],title:'Trades by phase',text:'Each trade counts in the phase it was opened in. You can move one if it landed in the wrong phase.'},
@@ -162,8 +173,18 @@ const es:HelpTopic[]=[
   {target:'friends-permissions',title:'Tú decides qué ven',text:'Activa o desactiva cada sección por amigo. Los montos quedan ocultos salvo que los compartas.'},
  ],faq:[{q:'¿Un amigo puede cambiar mis datos?',a:'Nunca. Los perfiles son de solo lectura y se verifican en nuestros servidores.'},{q:'¿Cómo pido acceso?',a:'Abre su perfil, elige una sección bloqueada y toca Solicitar acceso.'}]},
  {module:'news',title:'Agenda económica',tour:[{target:'news-main',title:'Agenda económica',text:'Los eventos que mueven tus instrumentos, en tu zona horaria, en cuanto el proveedor de datos esté conectado.'}],faq:[{q:'¿Por qué «Próximamente»?',a:'Solo mostramos datos verificados y en vivo de un proveedor con licencia.'}]},
+ {module:'simulator',title:'Simulador de fondeo',tour:[
+  {target:['sim-inputs','nav-funding-simulator'],title:'Tus trades o tus números',text:'«Mis trades» repite la R de tus propios trades cerrados. El modo manual usa un % de acierto y la ganancia y pérdida promedio.'},
+  {target:['sim-rules','sim-inputs'],title:'Las reglas de la firma',text:'Elige una plantilla o escribe las reglas: objetivo, pérdida máxima y diaria, tipo de drawdown, días mínimos, reparto y pagos.'},
+  {target:['sim-headline','sim-inputs'],title:'Qué tan probable es pasar',text:'10 000 intentos simulados. El rango dice qué tan seguro es el número; debajo, por qué fallaron los demás.'},
+  {target:['sim-money','sim-inputs'],title:'¿Vale lo que cuesta?',text:'Valor esperado por intento, el % de aprobación que necesitas para no perder, tu presupuesto y el riesgo con mejor valor esperado.'},
+ ],faq:[
+  {q:'¿De dónde salen los números?',a:'En «Mis trades», cada trade simulado es uno de tus trades cerrados, elegido al azar (con repetición) y escalado al riesgo que elijas.'},
+  {q:'¿Para qué sirve la semilla?',a:'La misma semilla da exactamente el mismo resultado, así comparas ajustes de forma justa. «Cambiar semilla» corre otro conjunto de intentos.'},
+  {q:'¿Es una predicción?',a:'No. Muestra qué harían tus trades pasados con estas reglas. El mercado y tu forma de operar pueden cambiar.'},
+ ]},
  {module:'funded',title:'Cuentas de fondeo',tour:[
-  {target:['stages-picker','funded-tabs','nav-funded-accounts'],title:'Elige la cuenta',text:'Cada cuenta de fondeo sigue sus propias fases: challenge, verificación y fondeada.'},
+  {target:['stages-picker','page-empty','nav-funded-accounts'],title:'Elige la cuenta',text:'Cada cuenta de fondeo sigue sus propias fases: challenge, verificación y fondeada.'},
   {target:['funded-header','page-empty','stages-picker'],title:'Tu progreso en la fase',text:'Objetivo de ganancia, pérdida máxima usada, la pérdida diaria que te queda hoy y los días mínimos.'},
   {target:['stage-rules','page-empty'],title:'Las reglas de la fase',text:'De la plantilla de la firma o las tuyas. Edítalas cuando la firma las cambie.'},
   {target:['phase-trades','page-empty'],title:'Trades por fase',text:'Cada trade cuenta en la fase en que se abrió. Puedes moverlo si quedó en la fase equivocada.'},

@@ -16,28 +16,30 @@ describe('menu (redesign step 2)',()=>{
   expect(OVERVIEW.href).toBe('/dashboard');
   expect(NAV_SECTIONS.map(s=>[s.id,s.items.map(i=>i.href??i.action)])).toEqual([
    ['trading',['/journal','/statistics','/calendar','/sessions']],
-   ['tools',['/monte-carlo','/funded-accounts','/news','/import-export']],
+   ['tools',['/funding-simulator','/funded-accounts','/news','/import-export']],
    ['community',['/friends']],
    ['account',['/settings','help','/review','/admin']],
   ]);
   expect(NAV_SECTIONS.map(s=>es[s.label])).toEqual(['Mi trading','Herramientas','Comunidad','Cuenta']);
   expect(NAV_SECTIONS.map(s=>en[s.label])).toEqual(['My trading','Tools','Community','Account']);
  });
- it('keeps every existing page at its URL (each menu link has a page), and Importar y exportar is the only new one',()=>{
+ it('keeps every existing page at its URL (each menu link has a page); Importar y exportar and the Simulador de fondeo (Part 3, replaces Monte Carlo) are new',()=>{
   for(const item of navigation)if(item.href)expect(page(item.href),item.href).toBe(true);
   const before=['/dashboard','/journal','/statistics','/calendar','/friends','/monte-carlo','/funded-accounts','/sessions','/news','/review','/settings','/admin'];
-  expect(navigation.filter(i=>i.href&&!before.includes(i.href)).map(i=>i.href)).toEqual(['/import-export']);
+  expect(navigation.filter(i=>i.href&&!before.includes(i.href)).map(i=>i.href)).toEqual(['/funding-simulator','/import-export']);
+  // /monte-carlo still has a page: it redirects to the simulator.
+  expect(page('/monte-carlo')).toBe(true);
  });
  it('has the approved descriptions in both languages',()=>{
   const d=(id:string)=>navigation.find(i=>i.id===id)!.description;
   expect(es[d('overview')]).toBe('Tu cuenta de un vistazo');expect(en[d('overview')]).toBe('Your account at a glance');
   expect(es[d('journal')]).toBe('Tus trades con notas y capturas');expect(es[d('statistics')]).toBe('Qué te funciona y qué no');
   expect(es[d('calendar')]).toBe('Tu P&L de cada día');expect(es[d('sessions')]).toBe('Tu plan antes de operar y tu cierre');
-  expect(es[d('monte-carlo')]).toBe('¿Aguantas una mala racha?');expect(es[d('funded')]).toBe('Fases, límites, retiros y costos');
+  expect(es[d('funding-simulator')]).toBe('¿Qué tan probable es pasar tu challenge?');expect(es[d('funded')]).toBe('Fases, límites, retiros y costos');
   expect(es[d('news')]).toBe('Noticias que mueven el mercado');expect(es[d('import-export')]).toBe('Trae tu journal o descarga tu PDF');
   expect(es[d('friends')]).toBe('Comparte con quien tú elijas');expect(es[d('settings')]).toBe('Avisos, idioma y cuentas');
   expect(es[d('help')]).toBe('Recorrido y respuestas');expect(es[d('review')]).toBe('Cuéntanos tu experiencia');
-  expect(en[d('funded')]).toBe('Phases, limits, payouts and costs');expect(en[d('monte-carlo')]).toBe('Can you survive a losing streak?');
+  expect(en[d('funded')]).toBe('Phases, limits, payouts and costs');expect(en[d('funding-simulator')]).toBe('How likely are you to pass your challenge?');
   expect([es['menu.soon'],en['menu.soon']]).toEqual(['Pronto','Soon']);
   expect([es['menu.reviews'],en['menu.reviews'],es['menu.help'],en['menu.help']]).toEqual(['Reseñas','Reviews','Ayuda y Guíame','Help and tour']);
  });
@@ -53,7 +55,7 @@ describe('menu (redesign step 2)',()=>{
   expect(crumb('/dashboard')).toEqual([null,'/dashboard']);
   expect(crumb('/journal')).toEqual(['Mi trading','/journal']);
   expect(crumb('/journal/import')).toEqual(['Mi trading','/journal']);
-  expect(crumb('/monte-carlo')).toEqual(['Herramientas','/monte-carlo']);
+  expect(crumb('/funding-simulator')).toEqual(['Herramientas','/funding-simulator']);
   expect(crumb('/friends/abc')).toEqual(['Comunidad','/friends']);
   expect(crumb('/settings')).toEqual(['Cuenta','/settings']);
   expect(crumb('/session')).toEqual(['Mi trading','/sessions']);
@@ -101,6 +103,6 @@ describe('"¿Qué incluye TradeData?"',()=>{
   expect(en['overviewCard.text']).toBe('Everything you need to record, understand and improve your trading. Pick where to start.');
   expect([es['overviewCard.tour'],en['overviewCard.tour']]).toEqual(['Ver recorrido de 2 min','View the 2-minute tour']);
   expect(es['overviewCard.restore']).toBe('Volver a mostrar "¿Qué incluye TradeData?"');
-  expect([es['overviewCard.journal.text'],es['overviewCard.statistics.text'],es['overviewCard.monte.text'],es['overviewCard.friends.text']]).toEqual(['Registra o importa cada trade.','Descubre qué setups y horas te funcionan.','Calcula si pasarías un challenge.','Comparte tu proceso con quien elijas.']);
+  expect([es['overviewCard.journal.text'],es['overviewCard.statistics.text'],es['overviewCard.monte.text'],es['overviewCard.friends.text']]).toEqual(['Registra o importa cada trade.','Descubre qué setups y horas te funcionan.','Qué tan probable es que pases un challenge, con tus propios trades.','Comparte tu proceso con quien elijas.']);
  });
 });

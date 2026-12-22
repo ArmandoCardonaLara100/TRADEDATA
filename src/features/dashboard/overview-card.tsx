@@ -22,7 +22,7 @@ export function overviewVisible({hidden,createdAt,trades,now=Date.now()}:{hidden
 const CARDS:{key:string;href:string;icon:LucideIcon}[]=[
  {key:'journal',href:'/journal',icon:BookOpen},
  {key:'statistics',href:'/statistics',icon:ChartNoAxesColumn},
- {key:'monte',href:'/monte-carlo',icon:Shuffle},
+ {key:'monte',href:'/funding-simulator',icon:Shuffle},
  {key:'friends',href:'/friends',icon:Users},
 ];
 
