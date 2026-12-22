@@ -1,5 +1,5 @@
 'use client';
-import {useCallback,useEffect,useMemo,useState,type FormEvent} from 'react';
+import {useCallback,useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
 import Link from 'next/link';
 import {ChartNoAxesCombined,MoreHorizontal,Pencil,RotateCcw,Trash2} from 'lucide-react';
 import {CartesianGrid,Line,LineChart,ReferenceLine,ResponsiveContainer,Tooltip,XAxis,YAxis} from 'recharts';
@@ -27,6 +27,8 @@ export function stageName(stage:string,t:Translate){
  const phase=stagePhase(stage);
  return phase!==null?fill(t('stages.phase'),{phase}):t(stage==='funded'?'stages.funded':'stages.breached');
 }
+/** How long the stages may take before the page offers to retry (spec 1.1). */
+export const STAGES_TIMEOUT_MS=8000;
 const nowLocal=()=>{const d=new Date(),pad=(n:number)=>String(n).padStart(2,'0');return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;};
 const toInput=(wallClock:string)=>wallClock.slice(0,16).replace(' ','T');
 const pct=(value:string|number|null)=>value===null||value===''?'':String(Number(value));
@@ -45,17 +47,33 @@ export function AccountStagesView(){
  const [accountId,setAccountId]=useState(()=>defaultAccount(accounts,scope.accountIds));
  const [data,setData]=useState<Data|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(false),[form,setForm]=useState<FormMode|null>(null),[undoing,setUndoing]=useState<PhaseChange|null>(null),[phaseFilter,setPhaseFilter]=useState<string|null>(null),[deleting,setDeleting]=useState<string|null>(null),[busy,setBusy]=useState(false);
  useEffect(()=>{const fromUrl=new URLSearchParams(window.location.search).get('account');if(fromUrl&&accounts.some(a=>a.id===fromUrl))setAccountId(fromUrl);},[accounts]);
+ // One request at a time, newest wins: a slower answer for another account can never replace this one.
+ // Without an answer in STAGES_TIMEOUT_MS the request is cancelled and the page offers to retry.
+ const request=useRef(0),inFlight=useRef<AbortController|null>(null),[failed,setFailed]=useState(false);
  const load=useCallback(async()=>{
-  if(!accountId)return;setLoading(true);setError('');
-  try{setData(await api<Data>(`/api/accounts/${accountId}/stages?today=${localTradeDate()}`));}catch(e){setError(message(e));}finally{setLoading(false);}
+  if(!accountId)return;
+  const id=++request.current;inFlight.current?.abort();const controller=new AbortController();inFlight.current=controller;
+  let timedOut=false;const timer=setTimeout(()=>{timedOut=true;controller.abort();},STAGES_TIMEOUT_MS);
+  setLoading(true);setError('');setFailed(false);
+  try{
+   const next=await api<Data>(`/api/accounts/${accountId}/stages?today=${localTradeDate()}`,{signal:controller.signal});
+   if(id===request.current)setData(next);
+  }catch(e){
+   if(id!==request.current)return; // replaced by a newer request: its own result decides
+   setFailed(true);if(!timedOut)setError(e instanceof DOMException&&e.name==='AbortError'?'':message(e));
+  }finally{clearTimeout(timer);if(id===request.current){setLoading(false);inFlight.current=null;}}
  },[accountId]);
- useEffect(()=>{setForm(null);void load();const url=new URL(window.location.href);if(accountId){url.searchParams.set('account',accountId);window.history.replaceState(window.history.state,'',url);}},[accountId,load]);
+ // Leaving the page or switching accounts cancels what is still running.
+ useEffect(()=>()=>{request.current++;inFlight.current?.abort();},[]);
+ useEffect(()=>{setForm(null);setData(null);void load();const url=new URL(window.location.href);if(accountId){url.searchParams.set('account',accountId);window.history.replaceState(window.history.state,'',url);}},[accountId,load]);
  const after=async(text:string)=>{setForm(null);notify(text);await load();await refresh();};
  const formatDate=(wallClock:string)=>new Intl.DateTimeFormat(locale,{day:'numeric',month:'short',timeZone:'UTC'}).format(new Date(`${wallClock.slice(0,10)}T12:00:00Z`));
  if(!accounts.length)return <Panel><Empty title={t('stages.titleNone')} description={t('stages.noAccounts')}/></Panel>;
  const account=data?.account,currency=account?.currency||'USD';
  const picker=<label className="stages-account-picker"><span>{t('stages.account')}</span><select className="filter-control" value={accountId} onChange={e=>setAccountId(e.target.value)}>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>;
- if(!data||!account)return <>{picker}<ErrorMessage error={error}/>{loading&&<p className="table-status" role="status">{t('common.loading')}</p>}</>;
+ // Data for another account (a moment ago) is never shown for this one.
+ if(!data||!account||account.id!==accountId)return <>{picker}{failed&&!loading?<Panel className="stages-failed"><div className="stages-failed-body" role="alert">
+   <p>{t('stages.loadFailed')}{error&&<small>{error}</small>}</p><Button variant="secondary" onClick={()=>void load()}>{t('stages.retry')}</Button></div></Panel>:<StagesSkeleton label={t('common.loading')}/>}</>;
 
  const stages=data.stages,active=stages.find(s=>s.id===data.activeStageId)||null,ledger=data.ledgers.find(l=>l.stageId===active?.id)||null;
  // After the burn the trades count in no phase (spec C8): balance, result and rules are those of the phase that was burned.
@@ -77,11 +95,12 @@ export function AccountStagesView(){
    {active&&<div className="heading-actions">
     <StopTrackingMenu account={account} onStopped={text=>{notify(text);void load();void refresh();}}/>
     {canUndo&&<Button variant="ghost" loading={busy} onClick={()=>void undo()}><RotateCcw size={15}/>{t('stages.undo')}</Button>}
+    {active.stage==='breached'&&<Button variant="ghost" onClick={()=>setForm({kind:'edit'})}><Pencil size={15}/>{t('phase.correct')}</Button>}
     {active.stage!=='breached'&&<Button variant="secondary" className="danger-outline" onClick={()=>setForm({kind:'lost'})}>{t('stages.markLost')}</Button>}
     {active.stage==='funded'?<Button onClick={()=>setForm({kind:'withdraw'})}>{t('stages.withdraw')}</Button>:next&&<Button onClick={()=>setForm({kind:next==='funded'?'funded':'advance'})}>{actionLabel}</Button>}
    </div>}
   </div>
-  <ErrorMessage error={error}/>
+  <ErrorMessage error={error||(failed&&!loading?t('stages.loadFailed'):'')}/>
   {!active?<Panel><Empty title={t('stages.titleNone')} description={t(account.accountType==='own_capital'||account.accountType==='demo'?'stages.noneOwn':'stages.noneText')} action={<Button onClick={()=>setForm({kind:'start'})}>{t('stages.start')}</Button>}/>{form?.kind==='start'&&<div className="panel-body"><StageForm mode="start" data={data} onDone={()=>void after(t('stages.saved'))} onCancel={()=>setForm(null)}/></div>}</Panel>:<>
    <PhaseTimeline data={data} zone={timezone} currency={currency} selected={phaseFilter} onSelect={id=>{setPhaseFilter(id);document.getElementById('phase-trades')?.scrollIntoView({behavior:'smooth',block:'start'});}}/>
    <PhaseReviewCard data={data} zone={timezone} currency={currency} onDone={text=>void after(text)} onCorrect={()=>setForm({kind:'edit'})}/>
@@ -104,7 +123,7 @@ export function AccountStagesView(){
      {form&&form.kind!=='start'&&<Panel className="stage-form-panel" title={form.kind==='withdraw'?t('stages.formWithdraw'):form.kind==='lost'?t('stages.formLost'):form.kind==='edit'?t(active.stage==='breached'?'phase.formCorrect':'stages.formEdit'):form.kind==='funded'?fill(t('stages.formFunded'),{phase:stagePhase(active.stage)!}):fill(t('stages.formAdvance'),{phase:stagePhase(next||'')??''})}>
       <div className="panel-body">{form.kind==='withdraw'?<WithdrawalForm data={data} active={active} ledger={ledger} onDone={()=>void after(t('stages.withdrawalSaved'))} onCancel={()=>setForm(null)}/>:<StageForm mode={form.kind} data={data} onDone={()=>void after(t(form.kind==='lost'?'stages.lostSaved':form.kind==='edit'?'stages.rulesSaved':'stages.saved'))} onCancel={()=>setForm(null)}/>}</div>
      </Panel>}
-     <RulesCard active={shown!} ledger={shownLedger} final={shown!==active} t={t} currency={currency} title={shown!==active?fill(t('phase.rulesOf'),{phase:phaseLabel(shown!.stage,t)}):undefined} editLabel={active.stage==='breached'?t('phase.correct'):undefined} onEdit={()=>setForm({kind:'edit'})}/>
+     {shown!==active?<FormerRules stage={shown!} t={t}/>:<RulesCard active={active} ledger={ledger} t={t} currency={currency} onEdit={()=>setForm({kind:'edit'})}/>}
     </aside>
    </div>
   </>}
@@ -175,6 +194,20 @@ function RulesCard({active,ledger,t,currency,onEdit,title,editLabel,final=false}
  ];
  if(ledger&&active.stage!=='breached'&&!final)rows.push([t('stages.room'),fill(t('stages.roomValue'),{value:money(Math.max(0,ledger.loss.room),currency),pct:percent(ledger.loss.roomPctOfSize,1)})]);
  return <Panel className="stage-rules" title={title??t('stages.rules')} actions={onEdit&&<button type="button" className="text-link" onClick={onEdit}><Pencil size={13}/>{editLabel??t('stages.editRules')}</button>}><dl className="stat-list">{rows.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl><div style={{height:12}}/></Panel>;
+}
+
+/** A lost account's rules (spec 1.3): collapsed, as they were, with no live figures. */
+function FormerRules({stage,t}:{stage:AccountStage;t:Translate}){
+ const rows:[string,string][]=[
+  [t('stages.target'),stage.profitTargetPct?percent(Number(stage.profitTargetPct)):t('stages.noTarget')],
+  [t('stages.maxLoss'),percent(Number(stage.maxLossPct))],
+  [t('stages.dailyLoss'),stage.dailyLossPct?percent(Number(stage.dailyLossPct)):'—'],
+  [t('stages.drawdown'),t(`account.drawdown.${stage.drawdownType}` as MessageKey)],
+  ...(stage.profitSplitPct?[[t('stages.split'),percent(Number(stage.profitSplitPct))] as [string,string]]:[]),
+ ];
+ return <details className="panel stage-rules former-rules"><summary><span>{t('stages.formerRules')}</span><small>{phaseLabel(stage.stage,t)}</small></summary>
+  <p className="former-rules-note">{t('stages.formerRulesNote')}</p>
+  <dl className="stat-list">{rows.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></details>;
 }
 
 type StageValues={stage:string;startedAt:string;startingBalance:string;profitTargetPct:string;maxLossPct:string;dailyLossPct:string;drawdownType:'static'|'trailing';profitSplitPct:string;templateId:string;note:string};
@@ -292,5 +325,14 @@ function StopTrackingMenu({account,onStopped}:{account:TradingAccount;onStopped:
      {RETURN_TYPES.map(k=><option key={k} value={k}>{t(`account.type.${k}` as MessageKey)}{k===before?` · ${t('stages.stopBefore')}`:''}</option>)}</select></Field></div>
    <div className="dialog-actions"><Button variant="secondary" disabled={busy} onClick={()=>setAsking(false)}>{t('app.cancel')}</Button><Button variant="danger" loading={busy} disabled={!type} onClick={()=>void stop()}>{t('stages.stopTracking')}</Button></div>
   </Modal>}
+ </div>;
+}
+
+/** Placeholder with the page's own shape (heading, timeline, cards, chart, rules) while the stages load. */
+function StagesSkeleton({label}:{label:string}){
+ return <div className="stages-skeleton" role="status" aria-live="polite" aria-label={label}>
+  <span className="skeleton" style={{width:220,height:12}}/><span className="skeleton" style={{width:'48%',height:30,marginTop:10}}/>
+  <div className="stages-skeleton-row">{[0,1,2].map(i=><div key={i} className="stages-skeleton-card"><span className="skeleton" style={{width:'40%'}}/><span className="skeleton" style={{width:'70%'}}/><span className="skeleton" style={{width:'55%'}}/></div>)}</div>
+  <div className="stages-skeleton-layout"><div className="stages-skeleton-card tall"><span className="skeleton" style={{width:'30%'}}/><span className="skeleton block"/></div><div className="stages-skeleton-card tall"><span className="skeleton" style={{width:'50%'}}/>{[0,1,2,3].map(i=><span key={i} className="skeleton"/>)}</div></div>
  </div>;
 }

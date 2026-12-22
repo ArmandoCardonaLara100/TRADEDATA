@@ -3,7 +3,7 @@ import {useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
 import {Check,ChevronDown,Info,Landmark,Pencil,Plus,Search,Trash2} from 'lucide-react';
 import {Button,ErrorMessage,Field,Modal} from '@/components/ui';
 import {api,message} from '@/lib/client';
-import {money,formatR,signedPercent} from '@/lib/format';
+import {formatDate,money,formatR,signedPercent} from '@/lib/format';
 import {useLanguage,type MessageKey} from '@/lib/i18n';
 import {accountsScopeKey} from '@/lib/scope';
 import type {AccountGroup,CountBy,Period,TradingAccount,Units} from '@/types/trading';
@@ -145,7 +145,7 @@ function GroupDialog({group,initialIds,onClose}:{group?:AccountGroup;initialIds:
 // The shared (i) tooltip (hover, focus and tap; never clipped).
 export {InfoTip};
 export function ScopeBar({units:showUnits=true,period:showPeriod=true,explain=true,stage:showStage=false}:{units?:boolean;period?:boolean;explain?:boolean;stage?:boolean}){
- const {scopedAccounts,countBy,units,period,setCountBy,setUnits,setPeriod,mixedCurrency,loading,stages,stage,setStage}=useWorkspace(),{t}=useLanguage();
+ const {scopedAccounts,countBy,units,period,setCountBy,setUnits,setPeriod,mixedCurrency,loading,stages,stage,setStage,timezone}=useWorkspace(),{t}=useLanguage();
  const multi=scopedAccounts.length>1;
  const segmented=<T extends string>(label:string,value:T,options:[T,string][],onChange:(v:T)=>void)=><div className="segmented" role="group" aria-label={label}>{options.map(([v,text])=><button type="button" key={v} aria-pressed={value===v} className={value===v?'selected':''} disabled={loading} onClick={()=>value!==v&&onChange(v)}>{text}</button>)}</div>;
  return <section className="scope-bar" data-tour="scope" aria-label={t('scope.showing')}>
@@ -156,7 +156,7 @@ export function ScopeBar({units:showUnits=true,period:showPeriod=true,explain=tr
   <div className="scope-bar-controls">
    {multi&&<><span className="scope-bar-label">{t('scope.countBy')}<InfoTip label={t('scope.countBy')} text={`${t('scope.explainIdea')}\n\n${t('scope.explainExecution')}`}/></span>{segmented<CountBy>(t('scope.countBy'),countBy,[['idea',t('scope.idea')],['execution',t('scope.execution')]],v=>void setCountBy(v).catch(()=>{}))}</>}
    {showUnits&&segmented<Units>(t('scope.units'),units,[['usd','$'],['pct','%'],['r','R']],setUnits)}
-   {showStage&&stages.length>0&&<select className="filter-control scope-period" aria-label={t('statistics.stage')} value={stage||''} disabled={loading} onChange={e=>void setStage(e.target.value||null).catch(()=>{})}><option value="">{t('statistics.stageAll')}</option>{stages.filter(st=>st.stage!=='breached').map(st=><option key={st.id} value={st.id}>{stageLabel({accountType:null,currentPhase:null,activeStage:st},t)} · {st.startedAt.slice(0,10)}</option>)}</select>}
+   {showStage&&stages.length>0&&<select className="filter-control scope-period" aria-label={t('statistics.stage')} value={stage||''} disabled={loading} onChange={e=>void setStage(e.target.value||null).catch(()=>{})}><option value="">{t('statistics.stageAll')}</option>{stages.filter(st=>st.stage!=='breached').map(st=><option key={st.id} value={st.id}>{stageLabel({accountType:null,currentPhase:null,activeStage:st},t)} · {fill(t('stages.since'),{date:st.startsAt?formatDate(st.startsAt,{timeZone:timezone}):formatDate(st.startedAt.slice(0,10))})}</option>)}</select>}
    {showPeriod&&<select className="filter-control scope-period" aria-label={t('scope.period')} value={period} disabled={loading} onChange={e=>void setPeriod(e.target.value as Period).catch(()=>{})}>{(['all','month','30d','ytd'] as Period[]).map(p=><option key={p} value={p}>{t(`scope.period.${p}` as MessageKey)}</option>)}</select>}
   </div>
   {multi&&explain&&<p className="scope-bar-note">{t(countBy==='idea'?'scope.explainIdea':'scope.explainExecution')}</p>}

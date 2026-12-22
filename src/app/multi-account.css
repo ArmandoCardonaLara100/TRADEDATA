@@ -1385,3 +1385,18 @@ button.text-link{background:none;border:0;padding:0;cursor:pointer;font:inherit;
 .stage-menu-list button{display:block;width:100%;text-align:left;border:0;background:none;color:var(--text);font:inherit;font-size:13px;padding:9px 10px;border-radius:7px;cursor:pointer;min-height:40px}
 .stage-menu-list button:hover,.stage-menu-list button:focus-visible{background:var(--card)}
 .stop-keep{margin:0;color:var(--profit)}
+/* Stages loading (spec 1.1): a skeleton in the page's shape, then a retry if nothing arrives. */
+.stages-skeleton{display:grid;gap:12px;margin-top:18px}
+.stages-skeleton-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:8px}
+.stages-skeleton-layout{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(260px,1fr);gap:16px}
+.stages-skeleton-card{display:grid;gap:10px;align-content:start;padding:16px;border:1px solid var(--border);border-radius:12px;background:var(--card)}
+.stages-skeleton-card.tall{min-height:220px}.stages-skeleton .skeleton.block{height:150px}
+.stages-failed{margin-top:18px}.stages-failed-body{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:18px 20px}
+.stages-failed-body p{margin:0;display:grid;gap:4px;font-size:14px}.stages-failed-body small{font-size:12px;color:var(--text-2)}
+@media(max-width:767px){.stages-skeleton-row{grid-template-columns:1fr}.stages-skeleton-layout{grid-template-columns:1fr}.stages-failed-body .button{width:100%}}
+/* A lost account's former rules (spec 1.3): collapsed by default, no live figures. */
+.former-rules{padding:0}.former-rules>summary{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:16px 20px;cursor:pointer;list-style:none;font-weight:600;font-size:15px}
+.former-rules>summary::-webkit-details-marker{display:none}.former-rules>summary::after{content:'';width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);margin-left:auto;transition:transform .15s}
+.former-rules[open]>summary::after{transform:rotate(225deg)}.former-rules>summary small{font-weight:500;color:var(--text-2);font-size:12px}
+.former-rules-note{margin:0;padding:0 20px 6px;font-size:12px;color:var(--text-2)}.former-rules .stat-list{padding:0 20px 14px}
+@media(prefers-reduced-motion:reduce){.former-rules>summary::after{transition:none}}

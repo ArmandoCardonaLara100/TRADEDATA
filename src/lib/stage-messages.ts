@@ -67,6 +67,8 @@ export const stageMessages={
   'phase.passConfirm':'That trade is the last one of this phase. Later trades count in the next one.','phase.burnConfirm':'That trade is the last one that counts. Later trades are left out and count in no phase.',
   'stages.moreActions':'More actions','stages.stopTracking':'Stop tracking stages','stages.stopText':'The account becomes a regular account again. Its phases are archived, not deleted.',
   'stages.stopKeep':'Your trades are not deleted','stages.stopType':'The account goes back to','stages.stopUnknown':'We don’t know which type it had before tracking its stages: choose it.','stages.stopChoose':'Choose a type','stages.stopBefore':'before','stages.stopped':'This account no longer tracks stages. Its trades are all still there.',
+  'stages.since':'from {date}','stages.formerRules':'Rules it had','stages.formerRulesNote':'These were its rules before it was lost. They no longer apply.',
+  'stages.loadFailed':'We couldn’t load the stages.','stages.retry':'Retry',
   'statistics.stage':'Stage','statistics.stageAll':'Whole account',
  },
  es:{
@@ -136,6 +138,8 @@ export const stageMessages={
   'phase.passConfirm':'Esa operación es la última de esta fase. Las posteriores cuentan en la siguiente.','phase.burnConfirm':'Esa operación es la última que cuenta. Las posteriores quedan fuera y no cuentan en ninguna fase.',
   'stages.moreActions':'Más acciones','stages.stopTracking':'Dejar de seguir etapas','stages.stopText':'La cuenta vuelve a ser una cuenta normal. Sus fases se archivan, no se borran.',
   'stages.stopKeep':'Tus operaciones no se borran','stages.stopType':'La cuenta vuelve a ser','stages.stopUnknown':'No sabemos qué tipo tenía antes de seguir sus etapas: elígelo.','stages.stopChoose':'Elige un tipo','stages.stopBefore':'antes','stages.stopped':'Esta cuenta ya no sigue etapas. Todas sus operaciones siguen ahí.',
+  'stages.since':'desde {date}','stages.formerRules':'Reglas que tenía','stages.formerRulesNote':'Estas eran sus reglas antes de perderla. Ya no se aplican.',
+  'stages.loadFailed':'No pudimos cargar las etapas.','stages.retry':'Reintentar',
   'statistics.stage':'Etapa','statistics.stageAll':'Toda la cuenta',
  },
 };

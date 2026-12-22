@@ -1,3 +1,4 @@
+import type {ServerTimer} from './timing';
 import {z} from 'zod';
 import {createHash} from 'node:crypto';
 import {readCsv,ImportFileError,MAX_COLUMNS} from '../import/csv';
@@ -190,15 +191,19 @@ export async function getWorkspace(userId:string,options:WorkspaceOptions={}){
  return {...base,analytics,overview,recent:[...lifetime].sort(chronological).slice(-6).reverse()};
 }
 /** The account page: stages, withdrawals, per-stage ledgers and templates. */
-export async function getAccountStages(userId:string,accountId:string,today?:string|null){
- const db=await supabaseServer();
- const [{accounts,stages,withdrawals},templatesResult]=await Promise.all([loadAccountsAndGroups(db,userId),db.from('firm_templates').select('*').order('sort_order')]);
+export async function getAccountStages(userId:string,accountId:string,today?:string|null,timer?:ServerTimer){
+ const db=await supabaseServer(),step=<T,>(name:string,work:Promise<T>)=>timer?timer.step(name,work):work;
+ // Independent reads run together (spec 1.1): accounts with stages, templates, this account's trades and where
+ // the rule would place each trade (the review card proposes it; nothing is saved). Ownership is checked below.
+ const [{accounts,stages,withdrawals},templatesResult,trades,proposals]=await Promise.all([
+  step('accounts',loadAccountsAndGroups(db,userId)),step('templates',Promise.resolve(db.from('firm_templates').select('*').order('sort_order'))),
+  step('trades',loadTrades(db,userId,[accountId])),step('proposals',Promise.resolve(db.rpc('phase_proposals',{p_account_id:accountId}))),
+ ]);
  check(templatesResult.error);
  const account=accounts.find(a=>a.id===accountId);if(!account)throw new HttpError(404,'Trading account not found.');
+ check(proposals.error);
  const own=stages.filter(st=>st.accountId===accountId),ownWithdrawals=withdrawals.filter(w=>w.accountId===accountId);
- const trades=await loadTrades(db,userId,[accountId]),view=accountStages(account,trades,own,ownWithdrawals,validDay(today));
- // Where the rule would place each trade (the review card proposes it; nothing is saved).
- const proposals=await db.rpc('phase_proposals',{p_account_id:accountId});check(proposals.error);
+ const view=accountStages(account,trades,own,ownWithdrawals,validDay(today));
  const listed=phaseTrades(trades,own,account,new Map((proposals.data||[]).map(p=>[p.trade_id,{stageId:p.stage_id,certain:p.certain}])));
  const totals=new Map<string,{r:number;withR:number}>();for(const t of listed)if(t.stageId&&t.pnl!==null){const x=totals.get(t.stageId)||{r:0,withR:0};if(t.r!==null){x.r+=t.r;x.withR++;}totals.set(t.stageId,x);}
  const phaseCount=Math.max(account.rules.filter(r=>r.phaseNumber!==null).length,...own.map(st=>stagePhase(st.stage)??0),own.length?1:0);
