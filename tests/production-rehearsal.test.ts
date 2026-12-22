@@ -198,6 +198,14 @@ describe.skipIf(!dir||!existsSync(dir))('production data rehearsal',()=>{
   }
   console.info(`Rehearsal: ${rows.filter(r=>r.phaseId).length}/${rows.length} trades have a phase; ${rows.filter(r=>r.phaseStatus==='review').length} need review`);
  });
+ test.skipIf(migration!=='20261222120000')('the review migration only flags: no trade changes phase, status or anything else',async()=>{
+  const rows=(await h.db.query<{id:string;phaseId:string|null;phaseStatus:string;phaseReview:string|null;version:number;accountId:string}>('select id,"phaseId","phaseStatus","phaseReview",version,"accountId" from public.trades')).rows;
+  expect(rows.every(r=>r.phaseStatus!=='excluded')).toBe(true);
+  expect(strip((await snapshot()).trades)).toEqual(strip(before.trades));
+  const flagged=rows.filter(r=>r.phaseReview==='boundary_day');
+  const zones=(await h.db.query<{n:number}>('select count(*)::int n from public.account_stages where needs_zone_review')).rows[0].n;
+  console.info(`Rehearsal: ${flagged.length} boundary-day trades flagged in ${new Set(flagged.map(r=>r.accountId)).size} accounts; ${zones} boundaries without a saved time zone`);
+ });
  test('existing write paths still work on real accounts',async()=>{
   const owner=before.accounts[0] as {id:string;user_id:string};
   await h.asUser(owner.user_id,async()=>{

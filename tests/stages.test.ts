@@ -101,3 +101,28 @@ describe('account view',()=>{
   expect(nextStages({stage:'breached'},2)).toEqual([]);
  });
 });
+
+describe('Test F — each phase counts only its own trades (spec C12)',()=>{
+ const p1=stage('f1',1,'phase_1','2026-12-01 00:00:00','2026-12-14 17:00:00'),p2=stage('f2',2,'phase_2','2026-12-14 17:00:00','2026-12-16 11:30:00',{profitTargetPct:'5'}),burned=stage('fb',3,'breached','2026-12-16 11:30:00',null,{profitTargetPct:null});
+ const at=(id:string,date:string,time:string,pnl:string,extra:Partial<Trade>={})=>({...trade(date,time,pnl),...extra,id});
+ const list=[at('a','2026-12-10','10:00','300',{phaseId:'f1'}),at('b','2026-12-14','16:30','-100',{phaseId:'f1'}),at('c','2026-12-15','09:00','120',{phaseId:'f2'}),at('d','2026-12-16','11:00','-400',{phaseId:'f2'}),
+  at('e','2026-12-16','12:00','50',{phaseId:'fb'}),at('x','2026-12-16','13:00','999',{phaseId:null,phaseStatus:'excluded'})];
+ const view=accountStages(account,list,[p1,p2,burned],[]);
+ const ledger=(id:string)=>view.ledgers.find(l=>l.stage.id===id)!.ledger;
+ test('P&L, trades and the daily and maximum loss rules use only that phase',()=>{
+  expect([ledger('f1').net,ledger('f1').operations]).toEqual([200,2]);
+  expect([ledger('f2').net,ledger('f2').operations,ledger('f2').balance]).toEqual([-280,2,4720]);
+  expect(ledger('f2').loss.room).toBe(4720-4600);
+ });
+ test('statistics per phase: win rate and results of that phase alone',()=>{
+  const s1=view.statistics('f1'),s2=view.statistics('f2');
+  expect([s1.total,s1.wins,s1.losses,s1.netProfit,s1.winRate]).toEqual([2,1,1,200,0.5]);
+  expect([s2.total,s2.netProfit]).toEqual([2,-280]);
+ });
+ test('trades after the burn count in no phase; one taken out of the record counts nowhere',()=>{
+  expect(tradesByStage(list,[p1,p2,burned]).get('fb')!.map(t=>t.id)).toEqual(['e']);
+  expect(stageOfTrade(list[5],[p1,p2,burned])).toBeNull();
+  expect([...tradesByStage(list,[p1,p2,burned]).values()].flat().map(t=>t.id).sort()).toEqual(['a','b','c','d','e']);
+  expect(view.statistics('f2').netProfit+view.statistics('f1').netProfit).toBe(-80);
+ });
+});

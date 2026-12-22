@@ -28,9 +28,9 @@ describe('existing data',()=>{
   const now=await q<Record<string,unknown>>('select * from public.trading_sessions order by id');
   expect(now.map(r=>{const {template:_t,pre_answers:_p,post_answers:_o,lesson:_l,execution_rating:_e,post_completed_at:_c,plan_answers:_pa,...rest}=r;return rest;})).toEqual(before);
   expect(now[0]).toMatchObject({template:null,pre_answers:{},post_answers:{},plan_answers:{},lesson:'',execution_rating:null,post_completed_at:null});
-  // Later migrations may only add the exact times and the phase; every original column keeps its value.
+  // Later migrations may only add the exact times, the phase and its review flag; every original column keeps its value.
   const trades=await q<Record<string,unknown>>('select * from public.trades order by id');
-  expect(trades.map(r=>{const {openedAt:_op,closedAt:_cl,phaseId:_ph,phaseStatus:_ps,...rest}=r;return rest;})).toEqual(tradesBefore);
+  expect(trades.map(r=>{const {openedAt:_op,closedAt:_cl,phaseId:_ph,phaseStatus:_ps,phaseReview:_pr,...rest}=r;return rest;})).toEqual(tradesBefore);
  });
 });
 

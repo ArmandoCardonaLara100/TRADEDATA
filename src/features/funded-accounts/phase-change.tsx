@@ -7,6 +7,7 @@ import {formatDate,signedMoney} from '@/lib/format';
 import {useLanguage,type MessageKey} from '@/lib/i18n';
 import {stagePhase} from '@/lib/analytics/stages';
 import {fill} from '@/features/workspace/account-scope';
+import {MoveConfirm,tradeAction} from './phase-overview';
 import type {PhaseChange,PhaseMove,PhaseTrade} from '@/lib/server/repository';
 import type {AccountStage} from '@/types/trading';
 
@@ -22,9 +23,9 @@ export function phaseError(error:unknown,t:Translate){
  if(/withdrawals first/.test(text))return t('phase.errorWithdrawals');
  return text;
 }
-type TradeLike=Pick<PhaseTrade,'sequence'|'symbol'|'direction'|'pnl'|'date'|'time'|'at'|'closeKnown'|'futureDated'>;
+export type TradeLike=Pick<PhaseTrade,'sequence'|'symbol'|'direction'|'pnl'|'date'|'time'|'at'|'closeKnown'|'futureDated'>;
 /** Date, time, number, instrument, direction and net result of one trade. */
-function TradeLine({trade,currency,zone,t}:{trade:TradeLike;currency:string;zone:string;t:Translate}){
+export function TradeLine({trade,currency,zone,t}:{trade:TradeLike;currency:string;zone:string;t:Translate}){
  const when=trade.at?formatDate(trade.at,{timeZone:zone,withTime:true}):trade.date?`${formatDate(trade.date)}, ${t('phase.noTime')}`:'—',net=trade.pnl===null?null:Number(trade.pnl);
  return <span className="phase-trade">
   <span className="phase-trade-main"><strong>#{trade.sequence} {trade.symbol||'—'}</strong>{trade.direction&&<small>{t(trade.direction==='long'?'journal.long':'journal.short')}</small>}</span>
@@ -89,31 +90,32 @@ export function ChangePreview({accountId,request,initial,currency,danger,first,o
 }
 
 /** The account's trades and the phase each one counts in; unclear ones first, to confirm. */
-export function PhaseTrades({trades,stages,currency,zone,onMoved}:{trades:PhaseTrade[];stages:AccountStage[];currency:string;zone:string;onMoved:(text:string)=>void}){
- const {t}=useLanguage(),review=trades.filter(tr=>tr.status==='review').length;
- const [choice,setChoice]=useState<string|null>(null),[shown,setShown]=useState(10),[busy,setBusy]=useState(''),[error,setError]=useState('');
+export function PhaseTrades({trades:all,stages,currency,zone,onMoved,choice,onChoice}:{trades:PhaseTrade[];stages:AccountStage[];currency:string;zone:string;onMoved:(text:string)=>void;choice:string|null;onChoice:(value:string)=>void}){
+ // Trades outside the funded record are listed after the burn, not here.
+ const {t}=useLanguage(),trades=all.filter(tr=>tr.status!=='excluded'),review=trades.filter(tr=>tr.status==='review').length;
+ const setChoice=onChoice,[moving,setMoving]=useState<{trade:PhaseTrade;to:string}|null>(null),[shown,setShown]=useState(10),[busy,setBusy]=useState(''),[error,setError]=useState('');
  const filter=choice==='review'&&!review?'all':choice??(review?'review':'all');
  const list=trades.filter(tr=>filter==='all'||(filter==='review'?tr.status==='review':tr.stageId===filter));
  const name=(id:string|null)=>{const stage=stages.find(s=>s.id===id);return stage?phaseLabel(stage.stage,t):'—';};
  async function move(trade:PhaseTrade,stageId:string){
   setBusy(trade.id);setError('');
-  try{await api(`/api/trades/${trade.id}/phase`,{method:'PATCH',body:JSON.stringify({stageId})});onMoved(fill(t('phase.moved'),{n:trade.sequence,phase:name(stageId)}));}
+  try{await tradeAction(trade.id,{stageId});onMoved(fill(t('phase.moved'),{n:trade.sequence,phase:name(stageId)}));}
   catch(e){setError(phaseError(e,t));}finally{setBusy('');}
  }
  return <Panel className="phase-trades-panel" title={t('phase.trades')} description={t('phase.tradesHint')} actions={<select className="filter-control" aria-label={t('phase.filter')} value={filter} onChange={e=>{setChoice(e.target.value);setShown(10);}}>
    {review>0&&<option value="review">{fill(t('phase.filterReview'),{count:review})}</option>}<option value="all">{t('phase.filterAll')}</option>{stages.map(s=><option key={s.id} value={s.id}>{phaseLabel(s.stage,t)}</option>)}</select>}>
   <div className="phase-trades">
    <ErrorMessage error={error}/>
-   {review>0&&<div className="phase-review-note" role="status"><TriangleAlert size={16}/><span><strong>{fill(t('phase.reviewBanner'),{count:review})}</strong><small>{t('phase.reviewBannerText')}</small></span></div>}
    {!list.length&&<Empty title={t('phase.trades')} description={t('phase.emptyFilter')}/>}
    <ul>{list.slice(0,shown).map(tr=><li key={tr.id}>
     <TradeLine trade={tr} currency={currency} zone={zone} t={t}/>
     <span className="phase-trade-actions">
      {tr.status==='review'&&!tr.closeKnown&&tr.at&&<small className="phase-tag">{t('phase.noClose')}</small>}{tr.status==='manual'&&<small className="phase-tag">{t('phase.manualTag')}</small>}
      {tr.status==='review'&&tr.stageId&&<Button variant="secondary" loading={busy===tr.id} onClick={()=>void move(tr,tr.stageId!)}>{fill(t('phase.confirmHere'),{phase:name(tr.stageId)})}</Button>}
-     {stages.length>1&&<select className="filter-control" aria-label={fill(t('phase.moveTo'),{n:tr.sequence})} disabled={busy===tr.id} value={tr.stageId??''} onChange={e=>void move(tr,e.target.value)}>{stages.map(s=><option key={s.id} value={s.id}>{phaseLabel(s.stage,t)}</option>)}</select>}
+     {stages.length>1&&<select className="filter-control" aria-label={fill(t('phase.moveTo'),{n:tr.sequence})} disabled={busy===tr.id} value={tr.stageId??''} onChange={e=>{const to=e.target.value;if(to&&to!==tr.stageId)setMoving({trade:tr,to});}}>{stages.map(s=><option key={s.id} value={s.id}>{phaseLabel(s.stage,t)}</option>)}</select>}
     </span></li>)}</ul>
    {list.length>shown&&<Button variant="ghost" onClick={()=>setShown(n=>n+20)}>{t('phase.showMore')}</Button>}
   </div>
+  {moving&&<MoveConfirm trade={moving.trade} from={name(moving.trade.stageId)} to={name(moving.to)} currency={currency} zone={zone} onCancel={()=>setMoving(null)} onConfirm={async()=>{await tradeAction(moving.trade.id,{stageId:moving.to});setMoving(null);onMoved(fill(t('phase.moved'),{n:moving.trade.sequence,phase:name(moving.to)}));}}/>}
  </Panel>;
 }

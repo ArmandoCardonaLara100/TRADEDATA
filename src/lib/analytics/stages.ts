@@ -1,5 +1,6 @@
 import {D,sum} from '../calculations/decimal';
 import {calculateAnalytics} from './journal';
+import {realizedR} from './risk';
 import type {AccountStage,Trade,TradingAccount,Withdrawal} from '@/types/trading';
 
 /**
@@ -27,6 +28,8 @@ function closingMoment(trade:Pick<Trade,'date'|'tradeTime'|'duration'|'pnl'>){
 export function stageOfTrade(trade:Pick<Trade,'id'|'date'|'tradeTime'|'duration'|'pnl'|'phaseId'>,stages:AccountStage[]){
  const ordered=sortStages(stages);
  if(!ordered.length)return null;
+ // Out of the funded record (after the burn): no phase at all.
+ if((trade as Pick<Trade,'phaseStatus'>).phaseStatus==='excluded')return null;
  const saved=ordered.find(s=>s.id===trade.phaseId)??ordered.find(s=>s.endedByTradeId===trade.id);
  if(saved)return saved;
  const moment=closingMoment(trade);
@@ -41,10 +44,13 @@ export function tradesByStage(trades:Trade[],stages:AccountStage[]){
  return map;
 }
 
-/** The account's trades, newest first by closing time, with the phase each one counts in. */
-export function phaseTrades(trades:Trade[],stages:AccountStage[]){
+/**
+ * The account's trades, newest first by closing time, with the phase each one counts in, its realized R
+ * (the one definition of R) and, when given, where the rule would put it and how sure that is.
+ */
+export function phaseTrades(trades:Trade[],stages:AccountStage[],account?:Pick<TradingAccount,'initialBalance'|'defaultRiskPercent'>,proposals?:Map<string,{stageId:string|null;certain:boolean}>){
  const at=(t:Trade)=>t.closedAt??t.openedAt??null;
- return trades.map(t=>({id:t.id,sequence:t.sequence,symbol:t.symbol,direction:t.direction,pnl:t.pnl,date:t.date,time:t.tradeTime,at:at(t),closeKnown:Boolean(t.closedAt),
+ return trades.map(t=>({r:account?realizedR(t,account):null,review:t.phaseReview??null,proposedId:proposals?.get(t.id)?.stageId??null,proposedCertain:proposals?.get(t.id)?.certain??true,id:t.id,sequence:t.sequence,symbol:t.symbol,direction:t.direction,pnl:t.pnl,date:t.date,time:t.tradeTime,at:at(t),closeKnown:Boolean(t.closedAt),
   futureDated:Boolean(t.openedAt&&t.savedAt&&Date.parse(t.openedAt)>Date.parse(t.savedAt)+3600000),stageId:stageOfTrade(t,stages)?.id??null,status:t.phaseStatus??'auto' as const}))
   .sort((a,b)=>(b.at?Date.parse(b.at):b.date?Date.parse(`${b.date}T00:00:00Z`):0)-(a.at?Date.parse(a.at):a.date?Date.parse(`${a.date}T00:00:00Z`):0)||b.sequence-a.sequence);
 }

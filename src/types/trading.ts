@@ -24,8 +24,11 @@ export interface Trade {
  openedAt?: string | null; closedAt?: string | null; savedAt?: string | null;
  /** Phase of the account this trade counts in. 'review': the user must confirm it. */
  phaseId?: string | null; phaseStatus?: PhaseStatus;
+ /** 'boundary_day': on the day a phase boundary falls; listed for the user to confirm. */
+ phaseReview?: 'boundary_day' | null;
 }
-export type PhaseStatus = 'auto' | 'manual' | 'review';
+/** 'excluded': after the burn, taken out of the funded record; it stays in the journal. */
+export type PhaseStatus = 'auto' | 'manual' | 'review' | 'excluded';
 export interface SavedInstrument {id:string;name:string;createdAt:string;updatedAt:string;}
 export interface SavedStrategy {id:string;name:string;}
 export interface TradingAccount {
@@ -46,6 +49,8 @@ export interface AccountStage {
  drawdownType: DrawdownType; profitSplitPct: string | null; templateId: string | null; note: string;
  /** Exact boundaries in UTC, and the trades that set them. */
  startsAt?: string | null; endsAt?: string | null; startedAfterTradeId?: string | null; endedByTradeId?: string | null;
+ /** The start was read in UTC because the user's time zone was never saved: the user confirms it. */
+ needsZoneReview?: boolean;
 }
 export interface Withdrawal {
  id: string; accountId: string; stageId: string; withdrawnAt: string; date: string;

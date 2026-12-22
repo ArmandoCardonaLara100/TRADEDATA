@@ -68,7 +68,7 @@ export const phaseChangeSchema=z.object({
  action:z.enum(['start','transition','edit','undo']),confirm:z.boolean().default(false),token:z.string().regex(/^[0-9a-f]{32}$/).nullable().default(null),
  keep:z.array(z.uuid()).max(5000).default([]),data:z.unknown().optional(),
 });
-export const movePhaseSchema=z.object({stageId:z.uuid()});
+export const movePhaseSchema=z.union([z.object({stageId:z.uuid()}).strict(),z.object({excluded:z.boolean()}).strict(),z.object({accountId:z.uuid()}).strict()]);
 /** Rules and start of an account stage (phase 1, phase 2, funded, breached). */
 export const stageSchema=z.object({
  stage:z.string().regex(/^(phase_([1-9]|1[0-9]|20)|funded|breached)$/).optional(),

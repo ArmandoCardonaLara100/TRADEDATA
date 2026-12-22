@@ -66,7 +66,7 @@ function tradeDto(raw:unknown):Trade {
  if(!t?.id||(t.pnl!==null&&typeof t.pnl!=='string')||(t.grossPnl!=null&&typeof t.grossPnl!=='string')||(t.commission!=null&&typeof t.commission!=='string'))throw new Error('Invalid operation response.');
  return {...t,tradeTime:t.tradeTime??null,grossPnl:t.grossPnl??t.pnl,commission:t.commission??'0',ideaId:t.ideaId||t.id,
   entryPrice:t.entryPrice??null,stopPrice:t.stopPrice??null,targetPrice:t.targetPrice??null,exitPrice:t.exitPrice??null,lots:t.lots??null,sessionId:t.sessionId??null,instrumentId:t.instrumentId??null,
-  openedAt:t.openedAt??null,closedAt:t.closedAt??null,savedAt:t.savedAt??null,phaseId:t.phaseId??null,phaseStatus:t.phaseStatus??'auto'};
+  openedAt:t.openedAt??null,closedAt:t.closedAt??null,savedAt:t.savedAt??null,phaseId:t.phaseId??null,phaseStatus:t.phaseStatus??'auto',phaseReview:t.phaseReview??null};
 }
 function instrumentDto(raw:unknown):SavedInstrument {
  const item=raw as {id?:string;name?:string;created_at?:string;updated_at?:string};
@@ -99,7 +99,7 @@ function stageDto(raw:Record<string,unknown>):AccountStage{
  return {id:String(raw.id),accountId:String(raw.account_id),stage:String(raw.stage),stageOrder:Number(raw.stage_order),startedAt:String(raw.started_at),endedAt:(raw.ended_at as string)||null,
   startingBalance:raw.starting_balance as string,profitTargetPct:(raw.profit_target_pct as string)??null,maxLossPct:String(raw.max_loss_pct),dailyLossPct:(raw.daily_loss_pct as string)??null,
   drawdownType:raw.drawdown_type==='trailing'?'trailing':'static',profitSplitPct:(raw.profit_split_pct as string)??null,templateId:(raw.template_id as string)??null,note:String(raw.note??''),
-  startsAt:(raw.starts_at as string)??null,endsAt:(raw.ends_at as string)??null,startedAfterTradeId:(raw.started_after_trade_id as string)??null,endedByTradeId:(raw.ended_by_trade_id as string)??null};
+  startsAt:(raw.starts_at as string)??null,endsAt:(raw.ends_at as string)??null,startedAfterTradeId:(raw.started_after_trade_id as string)??null,endedByTradeId:(raw.ended_by_trade_id as string)??null,needsZoneReview:raw.needs_zone_review===true};
 }
 function withdrawalDto(raw:Record<string,unknown>):Withdrawal{
  if(!raw.id||typeof raw.gross_profit_withdrawn!=='string')throw new Error('Invalid withdrawal response.');
@@ -197,15 +197,19 @@ export async function getAccountStages(userId:string,accountId:string,today?:str
  const account=accounts.find(a=>a.id===accountId);if(!account)throw new HttpError(404,'Trading account not found.');
  const own=stages.filter(st=>st.accountId===accountId),ownWithdrawals=withdrawals.filter(w=>w.accountId===accountId);
  const trades=await loadTrades(db,userId,[accountId]),view=accountStages(account,trades,own,ownWithdrawals,validDay(today));
+ // Where the rule would place each trade (the review card proposes it; nothing is saved).
+ const proposals=await db.rpc('phase_proposals',{p_account_id:accountId});check(proposals.error);
+ const listed=phaseTrades(trades,own,account,new Map((proposals.data||[]).map(p=>[p.trade_id,{stageId:p.stage_id,certain:p.certain}])));
+ const totals=new Map<string,{r:number;withR:number}>();for(const t of listed)if(t.stageId&&t.pnl!==null){const x=totals.get(t.stageId)||{r:0,withR:0};if(t.r!==null){x.r+=t.r;x.withR++;}totals.set(t.stageId,x);}
  const phaseCount=Math.max(account.rules.filter(r=>r.phaseNumber!==null).length,...own.map(st=>stagePhase(st.stage)??0),own.length?1:0);
  const templates:FirmTemplate[]=(templatesResult.data||[]).map(t=>({id:t.id,firm:t.firm,program:t.program,note:t.note,phases:t.phases as FirmTemplate['phases'],funded:t.funded as FirmTemplate['funded']}));
  return {
   account,stages:own,withdrawals:ownWithdrawals,templates,phaseCount,
-  ledgers:view.ledgers.map(({ledger})=>({...ledger,points:ledger.points.length>600?ledger.points.filter((_,i,all)=>i%Math.ceil(all.length/600)===0||i===all.length-1):ledger.points})),
+  ledgers:view.ledgers.map(({ledger})=>({...ledger,totalR:totals.get(ledger.stageId)?.withR?totals.get(ledger.stageId)!.r:null,points:ledger.points.length>600?ledger.points.filter((_,i,all)=>i%Math.ceil(all.length/600)===0||i===all.length-1):ledger.points})),
   activeStageId:view.active?.stage.id??null,withdrawn:view.withdrawn,
   next:nextStages(view.active?.stage??null,phaseCount),
   totalOperations:trades.filter(t=>t.pnl!==null).length,
-  trades:phaseTrades(trades,own),
+  trades:listed,
  };
 }
 export type {PhaseTrade} from '../analytics/stages';
@@ -220,9 +224,21 @@ export async function changePhase(userId:string,accountId:string,raw:unknown){
  stageError(result.error);return result.data as unknown as PhaseChange;
 }
 /** Place one trade in a phase by hand, or confirm the one it is in. */
+/**
+ * One trade: place it in a phase (or confirm the one it is in), take it out of the funded record after the
+ * burn (it stays in the journal), put it back, or move it to another of the user's accounts.
+ */
 export async function moveTradeToPhase(userId:string,tradeId:string,raw:unknown){
- const {stageId}=movePhaseSchema.parse(raw),db=await supabaseServer(),result=await db.rpc('move_trade_to_phase',{p_trade_id:tradeId,p_stage_id:stageId});
+ const body=movePhaseSchema.parse(raw),db=await supabaseServer();
+ const result='stageId' in body?await db.rpc('move_trade_to_phase',{p_trade_id:tradeId,p_stage_id:body.stageId})
+  :'excluded' in body?await db.rpc('set_trade_excluded',{p_trade_id:tradeId,p_excluded:body.excluded})
+  :await db.rpc('move_trade_to_account',{p_trade_id:tradeId,p_account_id:body.accountId});
  stageError(result.error);return result.data;
+}
+/** The user confirms a boundary that was read without their saved time zone. */
+export async function confirmPhaseBoundary(userId:string,stageId:string){
+ const db=await supabaseServer(),result=await db.rpc('confirm_phase_boundary',{p_stage_id:stageId});
+ stageError(result.error);return {stageId:result.data};
 }
 function stageError(error:{code:string;message:string}|null){
  if(error?.code==='22023')throw new HttpError(422,error.message);

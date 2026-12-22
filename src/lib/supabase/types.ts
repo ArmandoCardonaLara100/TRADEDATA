@@ -690,7 +690,7 @@ export type Database = {
         Relationships: []
       }
       account_stage_records: {
-        Row: { account_id: string | null; daily_loss_pct: string | null; drawdown_type: string | null; ended_at: string | null; id: string | null; max_loss_pct: string | null; note: string | null; profit_split_pct: string | null; profit_target_pct: string | null; stage: string | null; stage_order: number | null; started_at: string | null; starting_balance: string | null; template_id: string | null; user_id: string | null; starts_at: string | null; ends_at: string | null; boundary_zone: string | null; started_after_trade_id: string | null; ended_by_trade_id: string | null }
+        Row: { account_id: string | null; daily_loss_pct: string | null; drawdown_type: string | null; ended_at: string | null; id: string | null; max_loss_pct: string | null; note: string | null; profit_split_pct: string | null; profit_target_pct: string | null; stage: string | null; stage_order: number | null; started_at: string | null; starting_balance: string | null; template_id: string | null; user_id: string | null; starts_at: string | null; ends_at: string | null; boundary_zone: string | null; started_after_trade_id: string | null; ended_by_trade_id: string | null; needs_zone_review: boolean | null }
         Relationships: []
       }
       withdrawal_records: {
@@ -819,6 +819,7 @@ export type Database = {
           closedAt: string | null
           phaseId: string | null
           phaseStatus: string | null
+          phaseReview: string | null
           savedAt: string | null
           entryPrice: string | null
           lots: string | null
@@ -961,6 +962,10 @@ export type Database = {
       transition_account_stage: { Args: { p_account_id: string; p_data: Json }; Returns: string }
       change_account_phase: { Args: { p_account_id: string; p_action: string; p_data: Json; p_confirm?: boolean; p_keep?: string[]; p_token?: string | null }; Returns: Json }
       move_trade_to_phase: { Args: { p_trade_id: string; p_stage_id: string }; Returns: Json }
+      set_trade_excluded: { Args: { p_trade_id: string; p_excluded: boolean }; Returns: Json }
+      move_trade_to_account: { Args: { p_trade_id: string; p_account_id: string }; Returns: Json }
+      confirm_phase_boundary: { Args: { p_stage_id: string }; Returns: string }
+      phase_proposals: { Args: { p_account_id: string }; Returns: { trade_id: string; stage_id: string | null; certain: boolean }[] }
       undo_last_stage: { Args: { p_account_id: string }; Returns: string }
       update_active_stage: { Args: { p_account_id: string; p_data: Json }; Returns: string }
       link_trade_executions: { Args: { p_trade_ids: string[] }; Returns: string }
