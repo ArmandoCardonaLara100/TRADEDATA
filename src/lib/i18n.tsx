@@ -6,6 +6,7 @@ import {adminMessages} from './admin-messages';
 import {multiAccountMessages} from './multi-account-messages';
 import {stageMessages} from './stage-messages';
 import {simulatorMessages} from './simulator-messages';
+import {communityMessages} from './community-messages';
 import {sessionMessages} from './session-messages';
 import {whatWorksMessages} from './what-works-messages';
 import {agendaMessages} from './agenda-messages';
@@ -31,6 +32,7 @@ const messages={
   ...multiAccountMessages.en,
   ...stageMessages.en,
   ...simulatorMessages.en,
+  ...communityMessages.en,
   ...sessionMessages.en,
   ...whatWorksMessages.en,
   ...agendaMessages.en,
@@ -65,6 +67,7 @@ const messages={
   ...multiAccountMessages.es,
   ...stageMessages.es,
   ...simulatorMessages.es,
+  ...communityMessages.es,
   ...sessionMessages.es,
   ...whatWorksMessages.es,
   ...agendaMessages.es,

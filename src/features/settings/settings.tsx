@@ -18,6 +18,7 @@ import {ExportPdfDialog} from '@/features/report/export-pdf';
 import {ImportHistory} from '@/features/import/import-menu';
 import {descriptionsOn} from '@/components/sidebar';
 import type {HelpModule} from '@/lib/help-content';
+import {CommunitySettings} from '@/features/community/community-settings';
 
 export const SETTINGS_TABS=['profile','accounts','alerts','appearance','data','help'] as const;
 export type SettingsTab=typeof SETTINGS_TABS[number];
@@ -97,6 +98,7 @@ function ProfileTab(){
     </Field>
    </div>
   </Panel>
+  <CommunitySettings/>
   <Panel title={t('settings.privacy')}><div className="panel-body"><ul className="metadata-list"><li><ShieldCheck size={16} style={{verticalAlign:'middle',marginRight:8}}/>{t('settings.privacy1')}</li><li>{t('settings.privacy2')}</li><li>{t('settings.privacy3')}</li><li>{t('settings.privacy4')}</li></ul></div></Panel>
  </>;
 }

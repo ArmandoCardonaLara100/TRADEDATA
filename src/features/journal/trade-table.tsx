@@ -1,6 +1,6 @@
 'use client';
 import {Fragment,useState} from 'react';
-import {ArrowUpRight,ChevronDown,ChevronRight,NotebookPen} from 'lucide-react';
+import {ArrowUpRight,ChevronDown,ChevronRight,NotebookPen,Share2} from 'lucide-react';
 import {classify} from '@/lib/analytics/journal';
 import {executionR,ideaOutcome} from '@/lib/analytics/multi-account';
 import {rSource} from '@/lib/analytics/r-multiple';
@@ -27,7 +27,7 @@ export function RealizedR({r,estimated,risk}:{r:number|null;estimated:boolean;ri
  * of one trade sit under one row, whose R is the average of its accounts' R. `compact` (Resumen) keeps
  * the essentials.
  */
-export function TradeTable({trades,band,currency,onSelect,compact=false,accounts,groups}:{trades:Trade[];band?:string;currency?:string;onSelect:(t:Trade)=>void;compact?:boolean;showContext?:boolean;accounts?:TradingAccount[];groups?:string[][]}){
+export function TradeTable({trades,band,currency,onSelect,onShare,compact=false,accounts,groups}:{trades:Trade[];band?:string;currency?:string;onSelect:(t:Trade)=>void;onShare?:(t:Trade)=>void;compact?:boolean;showContext?:boolean;accounts?:TradingAccount[];groups?:string[][]}){
  const {t}=useLanguage(),ws=useWorkspace(),[open,setOpen]=useState<Record<string,boolean>>({});
  const all=accounts?.length?accounts:ws.accounts;
  const accountOf=(trade:Trade)=>all.find(a=>a.id===trade.accountId);
@@ -57,7 +57,7 @@ export function TradeTable({trades,band,currency,onSelect,compact=false,accounts
    <td className="numeric"><RealizedR {...r}/></td>
    {!compact&&<td className="muted col-setup">{trade.strategy||'—'}</td>}
    {!compact&&<td className="col-notes">{!child&&notes([trade])}</td>}
-   <td className="col-open">{!child&&<button className="icon-button" onClick={()=>onSelect(trade)} aria-label={fill(t('journal.viewOperation'),{number:String(trade.sequence)})}><ArrowUpRight size={16}/></button>}</td></tr>;
+   <td className="col-open">{!child&&<span className="row-actions">{onShare&&<button className="icon-button" onClick={()=>onShare(trade)} aria-label={fill(t('journal.shareOperation'),{number:String(trade.sequence)})} title={t('share.title')}><Share2 size={15}/></button>}<button className="icon-button" onClick={()=>onSelect(trade)} aria-label={fill(t('journal.viewOperation'),{number:String(trade.sequence)})}><ArrowUpRight size={16}/></button></span>}</td></tr>;
  };
  return <div className="table-scroll" tabIndex={0} role="region" aria-label={t('journal.tableLabel')}><table className="journal-table"><thead><tr><th className="col-num">#</th>{showAccount&&<th>{groups?t('ideas.accountsColumn'):t('ideas.account')}</th>}{!compact&&<th className="col-date">{t('journal.dateColumn')}</th>}<th>{t('journal.instrument')}</th>{!compact&&<th className="col-dir">{t('journal.directionColumn')}</th>}<th>{t('journal.result')}</th><th className="numeric">{t('journal.netPnl')}</th><th className="numeric">{t('journal.realizedRColumn')}</th>{!compact&&<th className="col-setup">{t('journal.setupColumn')}</th>}{!compact&&<th className="col-notes"><span className="sr-only">{t('journal.notesColumn')}</span></th>}<th className="col-open"><span className="sr-only">{t('journal.details')}</span></th></tr></thead><tbody>
   {rows.map(executions=>{

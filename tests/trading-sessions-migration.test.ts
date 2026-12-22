@@ -22,6 +22,8 @@ beforeAll(async()=>{
  await h.asUser(b,async()=>{ids.other=(await h.db.query<{save_trading_account:string}>('select save_trading_account($1::jsonb)',[JSON.stringify({name:'b',currency:'USD',initialBalance:'5000',breakEvenBand:'15',accountType:'demo',currentPhase:null,rules:[]})])).rows[0].save_trading_account;});
  before=await snapshot();
  await h.migrate(file=>file>=MIGRATION);
+ // Part 4: sharing a premarket needs 18+ and the community rules.
+ for(const u of [a,b]){await h.db.query(`insert into public.profiles(id,name) values($1,'x') on conflict do nothing`,[u]);await h.asUser(u,async()=>{await h.db.query('select public.confirm_age()');await h.db.query(`select public.accept_community_rules(public.community_rules_version(),'es')`);});}
 });
 afterAll(()=>h.db.close());
 

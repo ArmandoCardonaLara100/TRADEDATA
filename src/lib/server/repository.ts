@@ -1,4 +1,5 @@
 import type {ServerTimer} from './timing';
+import {realizedR} from '../analytics/risk';
 import {rSample} from '../simulation/funding-input';
 import {z} from 'zod';
 import {createHash} from 'node:crypto';
@@ -45,6 +46,8 @@ import {allEvidencePaths,EVIDENCE_BUCKET} from '../evidence';
 type DbError={code:string;message:string;details?:string};
 export function check(error:DbError|null) {
  if(!error)return;
+ // Community gate (Part 4): rules, 18+ or suspension, with the reason for the screen.
+ const gate=/^(COMMUNITY_[A-Z]+): (.*)$/.exec(error.message??'');if(gate)throw new HttpError(403,gate[2],gate[1]);
  if(error.code==='PT409')throw new HttpError(409,'This operation changed or was removed. Refresh before editing again.');
  if(error.code==='P0002')throw new HttpError(404,'Trading account not found.');
  if(error.code==='42501')throw new HttpError(403,'You do not have access to this record.');
@@ -581,6 +584,7 @@ export async function checkRiskAlerts(userId:string,accountIds:string[],today?:s
  }
 }
 function friendError(error:{code:string;message:string}|null){
+ if(error)check(error.message?.startsWith('COMMUNITY_')?error:null);
  if(error?.code==='P0002')throw new HttpError(404,error.message);
  if(error?.code==='22023')throw new HttpError(422,error.message);
  if(error?.code==='23505')throw new HttpError(409,error.message);
@@ -1597,3 +1601,43 @@ export async function deleteImport(userId:string,id:string){
  check((await db.from('import_jobs').delete().eq('id',id).eq('user_id',userId)).error);
 }
 const sha256Bytes=(b:Uint8Array)=>createHash('sha256').update(b).digest('hex');
+
+/**
+ * Verified profile statistics (spec 4.2.2). Computed on every request from the owner's own journal records with
+ * the same analytics as Resumen (scopedAnalytics, opening equity before the period), so they follow any change
+ * and there is no stored copy to edit. Only the metrics the owner enabled leave the server; money only when the
+ * owner turned it on. The account must belong to the owner (checked in profile_stats_config).
+ */
+export async function verifiedProfileStats(ownerId:string,today:string){
+ const admin=(await import('./supabase-admin')).supabaseAdmin();
+ const cfg=await (admin.rpc as unknown as (n:string,a:Record<string,unknown>)=>Promise<{data:{accountId:string;period:string;metrics:string[];showMoney:boolean}|null;error:{message:string}|null}>)('profile_stats_config',{p_user:ownerId});
+ if(cfg.error)throw new Error(cfg.error.message);
+ const c=cfg.data;if(!c||!c.metrics.length)return null;
+ const [accountResult,rulesResult]=await Promise.all([admin.from('account_records').select('*').eq('user_id',ownerId).eq('id',c.accountId).maybeSingle(),admin.from('account_rule_records').select('*').eq('user_id',ownerId).eq('account_id',c.accountId)]);
+ if(accountResult.error||!accountResult.data)return null;
+ const account=accountDto(accountResult.data,(rulesResult.data||[]).map(ruleDto));
+ const records:Trade[]=[];
+ for(let offset=0;;offset+=1000){const {data,error}=await admin.from('trade_records').select('*').eq('user_id',ownerId).eq('accountId',account.id).order('id').range(offset,offset+999);if(error)throw new Error(error.message);records.push(...(data||[]).map(tradeDto));if((data?.length||0)<1000)break;}
+ return profileStats(records,account,c,today);
+}
+
+/** The pure part of verifiedProfileStats: period, opening equity, the enabled metrics only, money only when allowed. */
+export function profileStats(records:Trade[],account:TradingAccount,c:{period:string;metrics:string[];showMoney:boolean},today:string){
+ const from=(()=>{const d=new Date(`${today}T12:00:00Z`);if(c.period==='all')return null;if(c.period==='ytd')return `${today.slice(0,4)}-01-01`;d.setUTCMonth(d.getUTCMonth()-Number(c.period.replace('m','')));return d.toISOString().slice(0,10);})();
+ const inView=records.filter(t=>!from||(t.date!==null&&t.date>=from&&t.date<=today));
+ const prior=netBefore(records,from),opening=prior?Number(account.initialBalance)+prior:undefined;
+ const a=scopedAnalytics(inView,[account],'idea',opening);
+ const want=new Set(c.metrics),out:Record<string,unknown>={period:c.period,currency:account.currency,closed:a.total};
+ if(want.has('trades'))out.trades=a.total;
+ if(want.has('win_rate'))out.winRate=a.winRate;
+ if(want.has('avg_r'))out.averageR=a.averageR;
+ if(want.has('profit_factor'))out.profitFactor=a.profitFactor;
+ if(want.has('max_drawdown'))out.maxDrawdownPct=a.maxDrawdown;
+ if(want.has('r_curve')){
+  // Cumulative realized R, trade by trade (the same R as "R promedio"); at most 200 points.
+  let total=0;const points=inView.filter(t=>t.pnl!==null).sort(chronological).flatMap(t=>{const r=realizedR(t,account);if(r===null)return [];total+=r;return [Math.round(total*100)/100];});
+  const step=Math.max(1,Math.ceil(points.length/200));out.rCurve=[0,...points.filter((_,i)=>i%step===step-1||i===points.length-1)];
+ }
+ if(c.showMoney)out.netProfit=a.netProfit;
+ return out;
+}

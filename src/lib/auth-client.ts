@@ -8,8 +8,8 @@ async function request(path:string,data?:unknown):Promise<AuthResult>{
 export const authClient={
  signIn:{
   email:(data:{email:string;password:string})=>request('/api/auth/sign-in/email',data),
-  google:(data?:{acceptedTerms:true})=>request('/api/auth/sign-in/google',data),
+  google:(data?:{acceptedTerms:true;ageConfirmed?:boolean})=>request('/api/auth/sign-in/google',data),
  },
- signUp:{email:(data:{email:string;password:string;name:string;acceptedTerms:true})=>request('/api/auth/sign-up/email',data)},
+ signUp:{email:(data:{email:string;password:string;name:string;acceptedTerms:true;ageConfirmed?:boolean})=>request('/api/auth/sign-up/email',data)},
  signOut:()=>request('/api/auth/sign-out'),
 };

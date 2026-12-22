@@ -1,24 +1,20 @@
 import type {Outcome} from './trading';
 
+/** A shared trade card (Part 4, spec 4.2.3): an explicit public allowlist. Money only when the owner enabled it. */
 export interface SharedTrade {
- sequence:number;
+ shareId:string;
+ access:'owner'|'public'|'friend';
+ visibility:'private'|'friends'|'public';
+ state:'visible'|'pending'|'hidden';
  date:string|null;
- tradeTime:string|null;
  symbol:string;
- riskPercent:string|null;
- rewardRisk:string|null;
- duration:number|null;
- pnl:string|null;
- grossPnl:string|null;
- commission:string;
- notes:string;
- feelings:string;
- strategy:string;
- setupGrade:''|'A+'|'A'|'B+'|'B';
- mindset:''|'euphoria'|'trust'|'neutral'|'fear'|'fomo'|'anxiety';
  direction:'long'|'short'|'';
- session:string;
- currency:string;
  outcome:Outcome;
+ realizedR:number|null;
+ /** Net result in the account's currency; null unless the owner chose to show amounts. */
+ result:string|null;
+ currency:string;
+ note:string;
  evidence:[boolean,boolean,boolean,boolean];
+ owner:{username:string|null;name:string;id:string|null};
 }

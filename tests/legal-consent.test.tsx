@@ -129,3 +129,16 @@ describe('the legal documents in /legal',()=>{
   expect(out).toContain('<a href="https://www.tradingdata.tech/aviso-de-privacidad">tradingdata.tech/aviso-de-privacidad</a>.');
  });
 });
+
+describe('18+ in the consent token (Part 4)',()=>{
+ beforeAll(()=>{process.env.SUPABASE_SECRET_KEY??='test-secret-key-for-consent-tokens';});
+ test('the age flag is signed: present only when confirmed, and cannot be flipped',async()=>{
+  const {readConsentToken}=await import('@/lib/server/legal-consent');
+  const now=Date.now(),yes=createConsentToken(now,true),no=createConsentToken(now);
+  expect(readConsentToken(yes,now)).toEqual({valid:true,ageConfirmed:true});
+  expect(readConsentToken(no,now)).toEqual({valid:true,ageConfirmed:false});
+  const parts=no.split('.');parts[3]='1';
+  expect(readConsentToken(parts.join('.'),now)).toEqual({valid:false,ageConfirmed:false});
+  expect(verifyConsentToken(yes,now)).toBe(true);
+ });
+});

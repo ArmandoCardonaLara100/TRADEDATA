@@ -1,4 +1,6 @@
 'use client';
+import {ReportBlock} from '@/features/community/report-block';
+import {Connections} from '@/features/community/connections';
 import {useCallback,useEffect,useMemo,useState,type FormEvent} from 'react';
 import {Bookmark,Check,Copy,Heart,MessageCircle,Trash2,X} from 'lucide-react';
 import {Button,Empty,ErrorMessage,Field,Modal,PageHeading,Panel} from '@/components/ui';
@@ -18,7 +20,7 @@ type Perms={overview:boolean;journal:boolean;statistics:boolean;calendar:boolean
 type AccessRequest={id:string;user:Person;modules:FriendModule[];message:string;createdAt:string};
 type Overview={me:Person&{inviteCode:string};incoming:{id:string;user:Person}[];outgoing:{id:string;user:Person}[];friends:{id:string;user:Person;mine:Perms;theirs:Perms}[];blocked:{id:string;user:Person}[];accessRequests?:AccessRequest[]};
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Post={id:string;kind:'premarket'|'trade'|'recap';createdAt:string;author:Person;mine:boolean;amounts:boolean;content:Record<string,any>;likes:number;liked:boolean;saved:boolean;commentCount:number;comments:{id:string;author:Person;body:string;createdAt:string;mine:boolean}[]};
+type Post={id:string;kind:'premarket'|'trade'|'recap';createdAt:string;author:Person;authorId?:string;state?:'visible'|'pending'|'hidden';mine:boolean;amounts:boolean;content:Record<string,any>;likes:number;liked:boolean;saved:boolean;commentCount:number;comments:{id:string;author:Person;authorId?:string;state?:'visible'|'pending'|'hidden';body:string;createdAt:string;mine:boolean}[]};
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Profile=Record<string,any>;
 type Translate=(key:MessageKey)=>string;
@@ -57,6 +59,7 @@ export function Friends(){
      <button type="button" className="icon-button" aria-label={t('access.decline')} disabled={Boolean(busy)} onClick={()=>void act(r.id+'decline',()=>api(`/api/friends/access/${r.id}`,{method:'PATCH',body:JSON.stringify({action:'decline'})}),t('access.declined'))}><X size={15}/></button></li>)}</ul></Panel>}
     <Panel tour="friends-list" title={`${t('friends.list')} · ${overview.friends.length}`}>{!overview.friends.length?<p className="panel-body muted">{t('friends.none')}</p>:<ul className="people selectable">{overview.friends.map(f=>{const shared=PERMS.filter(p=>p!=='show_amounts'&&f.theirs[p]);return <li key={f.id}>
      <button type="button" className={selected===f.user.id?'selected':''} onClick={()=>setSelected(f.user.id)}><span className="avatar">{initials(f.user)}</span><span className="person"><strong>{f.user.name}</strong><small>{shared.length?fill(t('friends.shares'),{what:shared.map(p=>t(`friends.what.${p}` as MessageKey)).join(', ')}):t('friends.sharesNothing')}</small></span></button></li>;})}</ul>}</Panel>
+    <Connections/>
     {overview.friends.length>0&&<Panel title={t('access.manage')} description={t('access.manageText')}><ul className="people grants">{overview.friends.map(f=>{const on=FRIEND_MODULES.filter(m=>f.mine[m]);return <li key={f.id}>
      <span className="avatar">{initials(f.user)}</span><span className="person"><strong>{f.user.name}</strong><small>{on.length?on.map(m=>t(`friendView.module.${m}` as MessageKey)).join(', '):t('access.nothing')}</small></span>
      <Button variant="ghost" onClick={()=>setSelected(f.user.id)}>{t('journal.edit')}</Button>
@@ -97,19 +100,21 @@ function Feed({t,onError}:{t:Translate;onError:(e:string)=>void}){
   <div className="feed-bar"><div className="chip-group">{(['','premarket','trade','recap'] as const).map(k=><button type="button" key={k||'all'} aria-pressed={kind===k} className={`choice ${kind===k?'selected':''}`} onClick={()=>setKind(k)}>{t(`friends.filter.${k||'all'}` as MessageKey)}</button>)}</div>
    <Button variant="secondary" onClick={()=>setSharing(s=>!s)}>{t('friends.shareRecap')}</Button></div>
   {sharing&&<Panel><div className="panel-body form-stack"><Field label={t('friends.shareRecapNote')}><textarea rows={2} maxLength={600} value={note} onChange={e=>setNote(e.target.value)}/></Field><div className="dialog-actions"><Button onClick={()=>void shareRecap()}>{t('friends.shareRecap')}</Button></div></div></Panel>}
-  {posts===null?<p className="table-status">{t('common.loading')}</p>:!posts.length?<Panel><Empty title={t('friends.title')} description={t('friends.feedEmpty')}/></Panel>:posts.map(post=><PostCard key={post.id} post={post} t={t} onReact={react} onDelete={async()=>{try{await api(`/api/feed/${post.id}`,{method:'DELETE'});await load();}catch(e){onError(message(e));}}} onDeleteComment={async id=>{try{await api(`/api/feed/comments/${id}`,{method:'DELETE'});await load();}catch(e){onError(message(e));}}}/>)}
+  {posts===null?<p className="table-status">{t('common.loading')}</p>:!posts.length?<Panel><Empty title={t('friends.title')} description={t('friends.feedEmpty')}/></Panel>:posts.map(post=><PostCard key={post.id} post={post} t={t} onReact={react} onHide={()=>void load()} onDelete={async()=>{try{await api(`/api/feed/${post.id}`,{method:'DELETE'});await load();}catch(e){onError(message(e));}}} onDeleteComment={async id=>{try{await api(`/api/feed/comments/${id}`,{method:'DELETE'});await load();}catch(e){onError(message(e));}}}/>)}
   {more&&posts&&<Button variant="secondary" onClick={()=>void load(posts.at(-1)!.createdAt)}>{t('friends.more')}</Button>}
  </section>;
 }
 
-function PostCard({post,t,onReact,onDelete,onDeleteComment}:{post:Post;t:Translate;onReact:(p:Post,a:string,b?:string)=>Promise<void>;onDelete:()=>void;onDeleteComment:(id:string)=>void}){
+function PostCard({post,t,onReact,onDelete,onDeleteComment,onHide}:{post:Post;t:Translate;onReact:(p:Post,a:string,b?:string)=>Promise<void>;onDelete:()=>void;onDeleteComment:(id:string)=>void;onHide:()=>void}){
  const [open,setOpen]=useState(false),[body,setBody]=useState(''),c=post.content;
  const verb=t(post.kind==='premarket'?'friends.sharedPremarket':post.kind==='trade'?'friends.sharedTrade':'friends.sharedRecap');
  const r=(v:unknown)=>v===null||v===undefined?'—':`${formatR(Number(v))}`;
  const tag=post.kind==='trade'?`${c.symbol||''} · ${r(c.r)}`:post.kind==='premarket'?(c.instruments?.[0]?`${c.instruments[0].symbol} · ${t(`session.bias.${c.instruments[0].bias}` as MessageKey)}`:''):`${t('friends.filter.recap')}`;
  return <article className="post panel">
   <header><span className="avatar">{initials(post.author)}</span><div><strong>{post.author.name}</strong> <span className="muted">{verb}</span><small>{timeAgo(post.createdAt,t)}</small></div>{tag&&<span className={`post-tag ${post.kind==='trade'&&Number(c.r)<0?'down':''}`}>{tag}</span>}
-   {post.mine&&<button type="button" className="icon-button" aria-label={t('friends.deletePost')} onClick={onDelete}><Trash2 size={14}/></button>}</header>
+   {post.mine&&<button type="button" className="icon-button" aria-label={t('friends.deletePost')} onClick={onDelete}><Trash2 size={14}/></button>}
+   {!post.mine&&post.authorId&&<ReportBlock targetType="post" targetId={post.id} userId={post.authorId} name={post.author.name} onBlocked={onHide}/>}</header>
+  {post.mine&&post.state&&post.state!=='visible'&&<p className="state-note">{t(post.state==='pending'?'cm.state.pending':'cm.state.hidden')}</p>}
   <div className="post-body">
    {post.kind==='premarket'&&<>{c.notes&&<p>{c.notes}</p>}{c.intention&&<p className="muted">“{c.intention}”</p>}<div className="bias-chips">{(c.instruments||[]).map((i:{symbol:string;bias:string;levels:string})=><span key={i.symbol} className={`bias-chip ${i.bias}`} title={i.levels}>{i.symbol} · {t(`session.bias.${i.bias}` as MessageKey)}{i.levels?` · ${i.levels}`:''}</span>)}</div></>}
    {post.kind==='trade'&&<><p><strong>{c.symbol} · {c.direction==='long'?t('session.buy'):c.direction==='short'?t('session.sell'):''} {c.time?`· ${c.time}`:''} {c.strategy?`· ${c.strategy}`:''}</strong></p>{c.notes&&<p>{c.notes}</p>}
@@ -119,7 +124,7 @@ function PostCard({post,t,onReact,onDelete,onDeleteComment}:{post:Post;t:Transla
   <footer><button type="button" className={post.liked?'active':''} onClick={()=>void onReact(post,post.liked?'unlike':'like')}><Heart size={13}/>{t('friends.like')} · {post.likes}</button>
    <button type="button" onClick={()=>setOpen(o=>!o)}><MessageCircle size={13}/>{t('friends.comment')} · {post.commentCount}</button>
    {!post.mine&&<button type="button" className={post.saved?'active':''} onClick={()=>void onReact(post,post.saved?'unsave':'save')}><Bookmark size={13}/>{t(post.saved?'friends.saved':'friends.save')}</button>}</footer>
-  {(open||post.comments.length>0)&&<div className="comments">{post.comments.map(cm=><p key={cm.id}><strong>{cm.author.name}</strong> {cm.body}{cm.mine||post.mine?<button type="button" className="icon-button" aria-label={t('friends.deleteComment')} onClick={()=>onDeleteComment(cm.id)}><X size={11}/></button>:null}</p>)}
+  {(open||post.comments.length>0)&&<div className="comments">{post.comments.map(cm=><p key={cm.id}><strong>{cm.author.name}</strong> {cm.body}{cm.mine&&cm.state&&cm.state!=='visible'&&<small className="state-inline"> · {t(cm.state==='pending'?'cm.state.pending':'cm.state.hidden')}</small>}{cm.mine||post.mine?<button type="button" className="icon-button" aria-label={t('friends.deleteComment')} onClick={()=>onDeleteComment(cm.id)}><X size={11}/></button>:null}{!cm.mine&&cm.authorId&&<ReportBlock targetType="comment" targetId={cm.id} userId={cm.authorId} name={cm.author.name} onBlocked={onHide}/>}</p>)}
    {open&&<form onSubmit={e=>{e.preventDefault();if(body.trim())void onReact(post,'comment',body).then(()=>setBody(''));}}><input aria-label={t('friends.commentPlaceholder')} placeholder={t('friends.commentPlaceholder')} maxLength={1000} value={body} onChange={e=>setBody(e.target.value)}/><Button variant="secondary">{t('friends.send')}</Button></form>}</div>}
  </article>;
 }

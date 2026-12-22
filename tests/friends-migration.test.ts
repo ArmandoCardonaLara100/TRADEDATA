@@ -13,6 +13,8 @@ beforeAll(async()=>{
  await h.migrate(()=>true);
  for(const [user,name] of [[a,'Ana'],[b,'Beto'],[c,'Caro']] as const){
   await h.db.query('insert into public.profiles(id,name) values($1,$2)',[user,name]);
+  // Part 4: sharing with others needs 18+ and the community rules.
+  await h.asUser(user,async()=>{await h.db.query('select public.confirm_age()');await h.db.query(`select public.accept_community_rules(public.community_rules_version(),'es')`);});
   await h.asUser(user,async()=>{
    ids[name]=(await h.db.query<{save_trading_account:string}>('select save_trading_account($1::jsonb)',[JSON.stringify({name:`${name} FTMO`,currency:'USD',initialBalance:'10000',breakEvenBand:'15',accountType:'funded',currentPhase:null,rules:[{phaseNumber:null,profitTarget:'1',maxLossLimit:'10',dailyLossLimit:'5',drawdownType:'static'}]})])).rows[0].save_trading_account;
    await h.db.query('select save_trade($1::jsonb)',[JSON.stringify({accountId:ids[name],date:new Date().toISOString().slice(0,10),symbol:'GBPUSD',direction:'short',riskPercent:'0.005',grossPnl:name==='Ana'?'100':'-50',notes:'secret notes'})]);

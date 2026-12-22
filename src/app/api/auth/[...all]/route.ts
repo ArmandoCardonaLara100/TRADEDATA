@@ -6,8 +6,8 @@ import {NextResponse} from 'next/server';
 import {admitUser,consentCookieOptions,CONSENT_COOKIE,createConsentToken,recordAcceptance} from '@/lib/server/legal-consent';
 import {supabaseAdmin} from '@/lib/server/supabase-admin';
 export const runtime='nodejs';
-const credentials=z.object({email:z.email().max(254),password:z.string().min(1).max(128),name:z.string().trim().min(1).max(80).optional(),acceptedTerms:z.boolean().optional()});
-const googleStart=z.object({acceptedTerms:z.boolean().optional()});
+const credentials=z.object({email:z.email().max(254),password:z.string().min(1).max(128),name:z.string().trim().min(1).max(80).optional(),acceptedTerms:z.boolean().optional(),ageConfirmed:z.boolean().optional()});
+const googleStart=z.object({acceptedTerms:z.boolean().optional(),ageConfirmed:z.boolean().optional()});
 const termsRequired=()=>new HttpError(422,'Accept the Terms and Conditions and the Privacy Notice to create your account.','TERMS_REQUIRED');
 export const POST=(request:Request)=>handle(async()=>{
  verifyOrigin(request);
@@ -18,14 +18,14 @@ export const POST=(request:Request)=>handle(async()=>{
   return Response.json({});
  }
  if(path==='/api/auth/sign-in/google'){
-  const {acceptedTerms}=googleStart.parse(await readJson(request).catch(()=>({})));
+  const {acceptedTerms,ageConfirmed}=googleStart.parse(await readJson(request).catch(()=>({})));
   const callback=new URL('/auth/callback',appUrl());
   callback.searchParams.set('flow','google');
   const {data,error}=await client.auth.signInWithOAuth({provider:'google',options:{redirectTo:callback.href}});
   if(error||!data.url)throw new HttpError(503,'Google sign-in could not be started. Please try again.');
   const response=NextResponse.json({url:data.url});
   // Consent from /register rides along the Google redirect in a signed, HTTP-only cookie; sign-ins from /login carry none.
-  if(acceptedTerms===true)response.cookies.set(CONSENT_COOKIE,createConsentToken(),consentCookieOptions);
+  if(acceptedTerms===true)response.cookies.set(CONSENT_COOKIE,createConsentToken(Date.now(),ageConfirmed===true),consentCookieOptions);
   else response.cookies.set(CONSENT_COOKIE,'',{...consentCookieOptions,maxAge:0});
   return response;
  }
@@ -45,7 +45,7 @@ export const POST=(request:Request)=>handle(async()=>{
   const registrationCreated=Boolean(result.user&&(result.session||(result.user.identities?.length??0)>0));
   // A new account gets its acceptance at creation (server time). An address that is already registered gets nothing.
   if(registrationCreated&&result.user){
-   try{await recordAcceptance(result.user);}
+   try{await recordAcceptance(result.user,data.ageConfirmed===true);}
    catch{
     await client.auth.signOut({scope:'local'});
     await supabaseAdmin().auth.admin.deleteUser(result.user.id);

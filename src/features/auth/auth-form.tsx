@@ -29,6 +29,8 @@ export function AuthForm({register = false, initialErrorKey, privacyNotice}: {re
   const [confirmationSent,setConfirmationSent]=useState(false);
   // Registration only: both sign-up buttons stay disabled until the Terms and the Privacy Notice are accepted (the server checks too).
   const [accepted,setAccepted]=useState(false);
+  // 18+ (Part 4): optional at sign-up; without it the journal works but community posting stays closed.
+  const [adult,setAdult]=useState(false);
   const blocked=register&&!accepted;
   const submitting=useRef(false);
   const registrationTracked=useRef(false);
@@ -60,7 +62,7 @@ export function AuthForm({register = false, initialErrorKey, privacyNotice}: {re
         password: String(form.get('password')),
       };
       const result = register
-        ? await authClient.signUp.email({...credentials, name: String(form.get('name')).trim(), acceptedTerms: true})
+        ? await authClient.signUp.email({...credentials, name: String(form.get('name')).trim(), acceptedTerms: true, ageConfirmed: adult})
         : await authClient.signIn.email(credentials);
       if(result.error){const key=authErrorKey(result.error.code);if(key)setErrorKey(key);else setError(result.error.message||t('auth.signInFailure'));return;}
       if(register&&result.registrationCreated&&!registrationTracked.current){registrationTracked.current=true;trackCompleteRegistration();}
@@ -81,7 +83,7 @@ export function AuthForm({register = false, initialErrorKey, privacyNotice}: {re
     setError('');
     setErrorKey(undefined);
     setNotice('');
-    const result = await authClient.signIn.google(register ? {acceptedTerms: true} : undefined);
+    const result = await authClient.signIn.google(register ? {acceptedTerms: true, ageConfirmed: adult} : undefined);
     if (result.error || !result.url) {
       setErrorKey('auth.googleError');
       setGoogleBusy(false);
@@ -123,6 +125,7 @@ export function AuthForm({register = false, initialErrorKey, privacyNotice}: {re
           </div>
         </div>
         {register && <div className="consent-check"><input id="accept-terms" name="acceptedTerms" type="checkbox" checked={accepted} required onChange={event=>setAccepted(event.target.checked)}/><label htmlFor="accept-terms"><ConsentLabel/></label></div>}
+        {register && <div className="consent-check"><input id="confirm-age" name="ageConfirmed" type="checkbox" checked={adult} onChange={event=>setAdult(event.target.checked)}/><label htmlFor="confirm-age">{t('auth.ageConfirm')}</label></div>}
         <Button loading={busy} disabled={googleBusy||confirmationSent||blocked} className="full-width">{confirmationSent?t('auth.confirmationSent'):(register ? t('auth.createButton') : t('auth.signIn'))}<ArrowRight size={17}/></Button>
         <p className="auth-switch">{register ? t('auth.existing') : t('auth.new')} <Link href={register ? '/login' : '/register'}>{register ? t('auth.signInLink') : t('auth.createLink')}</Link></p>
         {register && privacyNotice && <p className="auth-privacy-notice">{privacyNotice}</p>}
