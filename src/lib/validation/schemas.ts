@@ -6,7 +6,7 @@ const evidenceLink=z.union([z.literal(''),z.url().max(2048).refine(v=>['https:',
 const accountRuleSchema=z.object({
  phaseNumber:z.number().int().min(1).max(20).nullable(),
  profitTarget:decimal(0.01,100),maxLossLimit:decimal(0.01,100),dailyLossLimit:decimal(0.01,100),
- drawdownType:z.enum(['static','trailing']),
+ drawdownType:z.enum(['static','trailing','trailing_eod','trailing_intraday']),
 }).refine(rule=>Number(rule.dailyLossLimit)<=Number(rule.maxLossLimit),{path:['dailyLossLimit'],message:'Daily loss cannot exceed the maximum loss limit.'});
 export const accountIdentitySchema=z.object({
  name:z.string().trim().min(1).max(80),currency:z.enum(['USD','EUR','GBP','MXN']).default('USD'),
@@ -76,7 +76,8 @@ export const stageSchema=z.object({
  stage:z.string().regex(/^(phase_([1-9]|1[0-9]|20)|funded|breached)$/).optional(),
  startedAt:wallClock.optional(),boundaryTradeId:z.uuid().nullable().optional(),startingBalance:decimal(0.01,1e12),
  profitTargetPct:optionalPct,maxLossPct:decimal(0.00000001,100),dailyLossPct:optionalPct,
- drawdownType:z.enum(['static','trailing']).default('static'),profitSplitPct:optionalPct,
+ drawdownType:z.enum(['static','trailing','trailing_eod','trailing_intraday']).default('static'),profitSplitPct:optionalPct,
+ minTradingDays:z.preprocess(v=>v===''||v===undefined||v===null?null:v,z.coerce.number().int().min(0).max(365).nullable()).optional().transform(v=>v===null||v===undefined?'':String(v)),
  templateId:z.preprocess(v=>v===''?null:v,z.string().regex(/^[a-z0-9-]{2,60}$/).nullable()).optional(),note:z.string().trim().max(500).default(''),
 }).refine(s=>s.dailyLossPct===null||Number(s.dailyLossPct)<=Number(s.maxLossPct),{path:['dailyLossPct'],message:'Daily loss cannot exceed the maximum loss limit.'});
 export const withdrawalSchema=z.object({

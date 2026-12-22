@@ -63,7 +63,7 @@ export function Statistics(){
   return ()=>abort.abort();},[account,scopeQuery,period,countBy,stage]);
  const list=useMemo(()=>units??[],[units]);
  const zone=timezone||Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
- if(!account||!a)return <><PageHeading eyebrow={t('page.statisticsEyebrow')} title={t('page.statisticsTitle')}/><Panel><Empty title={t('statistics.noData')} description={t('statistics.noDataText')} action={<Link href="/dashboard" className="button primary">{t('statistics.openOverview')}</Link>}/></Panel></>;
+ if(!account||!a)return <><PageHeading eyebrow={t('page.statisticsEyebrow')} title={t('page.statisticsTitle')}/><Panel tour="page-empty"><Empty title={t('statistics.noData')} description={t('statistics.noDataText')} action={<Link href="/dashboard" className="button primary">{t('statistics.openOverview')}</Link>}/></Panel></>;
  const cur=account.currency,cash=(v:number|null)=>money(v,cur),band=Number(account.breakEvenBand);
  const dayName=(k:string)=>t(`works.day.${k}` as MessageKey),sessionName=(k:string)=>t(`stats.session.${k}` as MessageKey),dirName=(k:string)=>t(`journal.${k}` as MessageKey);
  const loading=<p className="table-status" role="status">{t('common.loading')}</p>;

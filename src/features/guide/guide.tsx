@@ -8,14 +8,14 @@ import {api} from '@/lib/client';
 import {useLanguage,type MessageKey} from '@/lib/i18n';
 import {trackAnalytics} from '@/lib/analytics/client';
 import {FULL_TOUR,FULL_TOUR_KEY,FULL_TOUR_VERSION,revealTour,stepBox} from '@/lib/full-tour';
-import {helpFor,moduleForPath,type HelpModule} from '@/lib/help-content';
+import {helpFor,moduleForPath,TOUR_PAGES,type HelpModule} from '@/lib/help-content';
 import {useWorkspace} from '@/features/workspace/context';
 import {fill} from '@/features/workspace/account-scope';
 
 export type FullTourState={status:'completed'|'skipped';lastStep:number;version:number};
 export type NavState={descriptions:boolean|null;rail:boolean;closed:string[]};
 export type JournalFilters={outcome?:string;symbol?:string;side?:string;setup?:string;from?:string;to?:string;account?:string};
-export type GuideState={welcomeSeen:boolean;tours:Record<string,'done'|'skipped'>;tips:boolean;checklistHidden:boolean;full?:FullTourState|null;nav?:NavState;overviewHidden?:boolean|null;journalFilters?:JournalFilters;statsTab?:'summary'|'instrument'|'time'|'setup'|'risk'|null};
+export type GuideState={welcomeSeen:boolean;tours:Record<string,'done'|'skipped'>;tips:boolean;checklistHidden:boolean;full?:FullTourState|null;nav?:NavState;overviewHidden?:boolean|null;journalFilters?:JournalFilters;statsTab?:'summary'|'instrument'|'time'|'setup'|'risk'|null;settingsTab?:'profile'|'accounts'|'alerts'|'appearance'|'data'|'help'|null};
 type GuidePatch=Partial<Omit<GuideState,'nav'>>&{nav?:Partial<NavState>};
 export const NO_NAV:NavState={descriptions:null,rail:false,closed:[]};
 type GuideContext={guide:GuideState;update:(patch:GuidePatch)=>void;reset:()=>void;startTour:(module?:HelpModule|null)=>void;startFullTour:()=>void;openHelp:(focus?:'r')=>void;showOverview:()=>void;module:HelpModule|null;touring:boolean};
@@ -44,8 +44,11 @@ export function GuideProvider({children}:{children:ReactNode}){
  const {language,t}=useLanguage(),lang=language==='es'?'es':'en';
  const update=useCallback((patch:GuidePatch)=>{setGuide(g=>({...g,...patch,tours:{...g.tours,...(patch.tours||{})},nav:{...NO_NAV,...g.nav,...(patch.nav||{})}}));void api('/api/preferences',{method:'PATCH',body:JSON.stringify({guide:patch})}).catch(()=>{});},[]);
  const reset=useCallback(()=>{setGuide(g=>({...g,tours:{},tips:true,checklistHidden:false}));void api('/api/preferences',{method:'PATCH',body:JSON.stringify({guide:{tours:{},tips:true,checklistHidden:false,replaceTours:true}})}).catch(()=>{});},[]);
+ const pendingPage=useRef<HelpModule|null>(null);
  const startTour=useCallback((m?:HelpModule|null)=>{const target=m??module;if(!target)return;const topic=helpFor(lang,target);if(!topic?.tour.length)return;
-  setHelp(false);setFinished(false);setTour({key:target,module:target,index:0,steps:topic.tour.map(s=>({targets:[s.target],title:s.title,text:s.text}))});},[module,lang]);
+  // From another page (Configuración › Ayuda): go to the tour's page first, then start.
+  const page=TOUR_PAGES[target];if(page&&target!==module){pendingPage.current=target;setHelp(false);router.push(page);return;}
+  setHelp(false);setFinished(false);setTour({key:target,module:target,index:0,steps:topic.tour.map(s=>({targets:Array.isArray(s.target)?s.target:[s.target],title:s.title,text:s.text}))});},[module,lang,router]);
  const fullSteps=useCallback(():OverlayStep[]=>FULL_TOUR.map(s=>({targets:s.targets,all:s.all,title:t(`tour.s${s.n}.title` as MessageKey),text:t(`tour.s${s.n}.text` as MessageKey),
   link:s.link?{href:s.link.href,label:t(`tour.s${s.n}.link` as MessageKey)}:undefined})),[t]);
  // The full tour runs on Resumen; from any other screen it goes there first.
@@ -54,6 +57,7 @@ export function GuideProvider({children}:{children:ReactNode}){
   if(!onOverview){pendingFull.current=true;router.push('/dashboard');return;}
   track('tour_started',FULL_TOUR_KEY);setTour({key:FULL_TOUR_KEY,module:null,index:0,steps:fullSteps()});},[pathname,router,fullSteps]);
  useEffect(()=>{if(pathname==='/dashboard'&&pendingFull.current){pendingFull.current=false;const timer=setTimeout(()=>{track('tour_started',FULL_TOUR_KEY);setTour({key:FULL_TOUR_KEY,module:null,index:0,steps:fullSteps()});},300);return ()=>clearTimeout(timer);}},[pathname,fullSteps]);
+ useEffect(()=>{const waiting=pendingPage.current;if(!waiting||module!==waiting)return;pendingPage.current=null;const timer=setTimeout(()=>startTour(waiting),400);return ()=>clearTimeout(timer);},[module,startTour]);
  // A language change while touring shows the same step in the new language.
  useEffect(()=>{setTour(x=>x&&x.key===FULL_TOUR_KEY?{...x,steps:fullSteps()}:x);},[fullSteps]);
  const finish=(how:'done'|'skipped'|'import')=>{

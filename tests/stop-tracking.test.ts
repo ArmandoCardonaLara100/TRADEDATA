@@ -83,8 +83,57 @@ describe('0.4 — Dejar de seguir etapas',()=>{
   await h.asUser(b,async()=>{await expect(h.db.query('select stop_tracking_stages($1,$2)',[id,'demo'])).rejects.toThrow(/Account not found/);});
   await h.asUser(a,async()=>{await expect(h.db.query('select stop_tracking_stages($1,$2)',[id,'casino'])).rejects.toThrow(/account type/);});
  });
- test('running the migration again changes nothing',async()=>{
+ test('running the migrations again changes nothing',async()=>{
   const snap=async()=>JSON.stringify([(await h.db.query('select * from public.account_stages order by id')).rows,(await h.db.query('select id,"accountType","typeBeforeStages" from public.trading_accounts order by id')).rows]);
-  const before=await snap();await h.db.exec(readFileSync(new URL(`../supabase/migrations/${MIGRATION}`,import.meta.url),'utf8'));expect(await snap()).toBe(before);
+  // Every migration from this one on, run again in order (each must be safe to repeat).
+  const before=await snap();for(const f of h.files.filter(f=>f>=MIGRATION))await h.db.exec(readFileSync(new URL(`../supabase/migrations/${f}`,import.meta.url),'utf8'));expect(await snap()).toBe(before);
  });
+});
+
+describe('Part 2 — drawdown types, minimum days and template sources',()=>{
+ test('three drawdown types and minimum trading days are saved; old “trailing” is still accepted',async()=>h.asUser(a,async()=>{
+  const id=await make('Step 6','challenge');await h.db.query(`update public.account_stages set started_at='2026-12-01 00:00' where account_id=$1`,[id]);
+  for(const d of ['trailing_eod','trailing_intraday','trailing','static']){
+   await apply(id,'edit',stage({startedAt:'2026-12-01 00:00',drawdownType:d,minTradingDays:'5'}));
+   expect((await h.db.query<{drawdown_type:string;min_trading_days:number}>('select drawdown_type,min_trading_days from public.account_stage_records where account_id=$1',[id])).rows[0]).toEqual({drawdown_type:d,min_trading_days:5});
+  }
+  await expect(apply(id,'edit',stage({startedAt:'2026-12-01 00:00',drawdownType:'weekly'}))).rejects.toThrow(/Invalid stage rules/);
+  await expect(apply(id,'edit',stage({startedAt:'2026-12-01 00:00',minTradingDays:'-1'}))).rejects.toThrow(/Invalid stage rules/);
+ }));
+ test('every template names its source and check date; unverified values are listed, never invented',async()=>h.asUser(a,async()=>{
+  const rows=(await h.db.query<{id:string;source_urls:string[];verified_on:string|null;unverified:string[];funded:{profitSplitPct:number|null};phases:{minTradingDays:number}[]}>('select id,source_urls,verified_on::text,unverified,funded,phases from public.firm_templates order by sort_order')).rows;
+  expect(rows.map(r=>r.id)).toEqual(['fundednext-stellar-2-step','fundednext-stellar-lite-2-step','ftmo-2-step']);
+  for(const r of rows){expect(r.source_urls.length).toBeGreaterThan(0);expect(r.verified_on).toBe('2026-12-22');expect(r.phases.every(p=>Number.isInteger(p.minTradingDays))).toBe(true);}
+  const ftmo=rows.find(r=>r.id==='ftmo-2-step')!;expect(ftmo.funded.profitSplitPct).toBeNull();expect(ftmo.unverified).toEqual(['funded.profitSplitPct']);
+ }));
+});
+
+describe('Part 2 — Configuración: archive, picture, time zone',()=>{
+ test('archiving keeps every trade; only the owner can archive',async()=>{
+  const id=await h.asUser(a,async()=>{const id=await make('To archive','demo');await trade(id,'2026-12-02','09:00','120');return id;});
+  // Another user's update matches no row (RLS).
+  const other=await h.asUser(b,async()=>(await h.db.query(`update public.trading_accounts set archived_at=now() where id=$1 returning id`,[id])).rows.length);
+  expect(other).toBe(0);
+  await h.asUser(a,async()=>{
+   const before=(await h.db.query('select * from public.trades where "accountId"=$1 order by id',[id])).rows;
+   expect((await h.db.query(`update public.trading_accounts set archived_at=now() where id=$1 returning id`,[id])).rows.length).toBe(1);
+   expect((await h.db.query('select * from public.trades where "accountId"=$1 order by id',[id])).rows).toEqual(before);
+   await h.db.query(`update public.trading_accounts set archived_at=null where id=$1`,[id]);
+  });
+ });
+ test('the profile picture must be a small JPG, PNG or WebP; nobody else can set it',async()=>{
+  const ok='data:image/jpeg;base64,'+'A'.repeat(200);
+  await h.asUser(a,async()=>{
+   await h.db.query(`insert into public.profiles(id,name) values($1,'A') on conflict (id) do nothing`,[a]);
+   expect((await h.db.query('update public.profiles set avatar_data=$1 where id=$2 returning id',[ok,a])).rows.length).toBe(1);
+   await expect(h.db.query('update public.profiles set avatar_data=$1 where id=$2',['data:text/html;base64,PHNjcmlwdD4=',a])).rejects.toThrow(/avatar_data/);
+   await expect(h.db.query('update public.profiles set avatar_data=$1 where id=$2',['data:image/png;base64,'+'A'.repeat(70000),a])).rejects.toThrow(/avatar_data/);
+  });
+  const touched=await h.asUser(b,async()=>(await h.db.query('update public.profiles set avatar_data=null where id=$1 returning id',[a])).rows.length);
+  expect(touched).toBe(0);
+ });
+ test('time zone follows the browser by default',async()=>h.asUser(a,async()=>{
+  await h.db.query(`insert into public.preferences(user_id) values($1) on conflict (user_id) do nothing`,[a]);
+  expect((await h.db.query<{timezone_auto:boolean}>('select timezone_auto from public.preferences where user_id=$1',[a])).rows[0].timezone_auto).toBe(true);
+ }));
 });

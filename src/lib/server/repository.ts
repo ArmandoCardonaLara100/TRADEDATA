@@ -100,7 +100,7 @@ function stageDto(raw:Record<string,unknown>):AccountStage{
  return {id:String(raw.id),accountId:String(raw.account_id),stage:String(raw.stage),stageOrder:Number(raw.stage_order),startedAt:String(raw.started_at),endedAt:(raw.ended_at as string)||null,
   startingBalance:raw.starting_balance as string,profitTargetPct:(raw.profit_target_pct as string)??null,maxLossPct:String(raw.max_loss_pct),dailyLossPct:(raw.daily_loss_pct as string)??null,
   drawdownType:raw.drawdown_type==='trailing'?'trailing':'static',profitSplitPct:(raw.profit_split_pct as string)??null,templateId:(raw.template_id as string)??null,note:String(raw.note??''),
-  startsAt:(raw.starts_at as string)??null,endsAt:(raw.ends_at as string)??null,startedAfterTradeId:(raw.started_after_trade_id as string)??null,endedByTradeId:(raw.ended_by_trade_id as string)??null,needsZoneReview:raw.needs_zone_review===true};
+  startsAt:(raw.starts_at as string)??null,endsAt:(raw.ends_at as string)??null,startedAfterTradeId:(raw.started_after_trade_id as string)??null,endedByTradeId:(raw.ended_by_trade_id as string)??null,needsZoneReview:raw.needs_zone_review===true,minTradingDays:(raw.min_trading_days as number|null)??null};
 }
 function withdrawalDto(raw:Record<string,unknown>):Withdrawal{
  if(!raw.id||typeof raw.gross_profit_withdrawn!=='string')throw new Error('Invalid withdrawal response.');
@@ -108,21 +108,26 @@ function withdrawalDto(raw:Record<string,unknown>):Withdrawal{
   amountReceived:String(raw.amount_received),balanceBefore:String(raw.balance_before),balanceAfter:String(raw.balance_after),resetsBalance:Boolean(raw.resets_balance),note:String(raw.note??'')};
 }
 async function loadAccountsAndGroups(db:Db,userId:string){
- const [accountsResult,rulesResult,groupsResult,membersResult,stagesResult,withdrawalsResult]=await Promise.all([
+ const [accountsResult,rulesResult,groupsResult,membersResult,stagesResult,withdrawalsResult,archivedResult]=await Promise.all([
   db.from('account_records').select('*').eq('user_id',userId).order('createdAt'),
   db.from('account_rule_records').select('*').eq('user_id',userId).order('phase_number'),
   db.from('account_groups').select('id,name').eq('user_id',userId).order('name'),
   db.from('account_group_members').select('group_id,account_id').eq('user_id',userId),
   db.from('account_stage_records').select('*').eq('user_id',userId).order('stage_order'),
   db.from('withdrawal_records').select('*').eq('user_id',userId).order('withdrawn_at'),
+  db.from('trading_accounts').select('id,archived_at' as 'id').eq('user_id',userId),
  ]);
- check(accountsResult.error);check(rulesResult.error);check(groupsResult.error);check(membersResult.error);check(stagesResult.error);check(withdrawalsResult.error);
+ check(accountsResult.error);check(archivedResult.error);
+ // Archived accounts (spec 2.2.2) leave every list and scope; their data stays untouched.
+ const archivedAt=new Map(((archivedResult.data||[]) as unknown as {id:string;archived_at:string|null}[]).filter(a=>a.archived_at).map(a=>[a.id,a.archived_at!]));check(rulesResult.error);check(groupsResult.error);check(membersResult.error);check(stagesResult.error);check(withdrawalsResult.error);
  const stages=(stagesResult.data||[]).map(raw=>stageDto(raw as Record<string,unknown>)),withdrawals=(withdrawalsResult.data||[]).map(raw=>withdrawalDto(raw as Record<string,unknown>));
  const rulesByAccount=new Map<string,AccountRule[]>();
  for(const raw of rulesResult.data||[]){if(!raw.account_id)continue;const rules=rulesByAccount.get(raw.account_id)||[];rules.push(ruleDto(raw));rulesByAccount.set(raw.account_id,rules);}
- const accounts=(accountsResult.data||[]).map((raw,index)=>({...accountDto(raw,rulesByAccount.get(raw.id!)||[],index),activeStage:stages.find(st=>st.accountId===raw.id&&st.endedAt===null)??null}));
+ const all=(accountsResult.data||[]).map((raw,index)=>({...accountDto(raw,rulesByAccount.get(raw.id!)||[],index),activeStage:stages.find(st=>st.accountId===raw.id&&st.endedAt===null)??null}));
+ const accounts=all.filter(a=>!archivedAt.has(a.id));
+ const archived=all.filter(a=>archivedAt.has(a.id)).map(a=>({...a,archivedAt:archivedAt.get(a.id)!}));
  const groups:AccountGroup[]=(groupsResult.data||[]).map(g=>({id:g.id,name:g.name,accountIds:accounts.filter(a=>(membersResult.data||[]).some(m=>m.group_id===g.id&&m.account_id===a.id)).map(a=>a.id)}));
- return {accounts,groups,stages,withdrawals};
+ return {accounts,groups,stages,withdrawals,archived};
 }
 /** Every trade of the given accounts, paginated past PostgREST's row cap. */
 async function loadTrades(db:Db,userId:string,accountIds:string[],range?:{start:string;end:string}){
@@ -155,7 +160,7 @@ function downsampleEquity<T extends {sequence:number;balance:number}>(original:T
 export interface WorkspaceOptions {scope?:string|null;countBy?:string|null;period?:string|null;today?:string|null;stage?:string|null}
 export async function getWorkspace(userId:string,options:WorkspaceOptions={}){
  const db=await supabaseServer();
- const [{accounts,groups,stages,withdrawals},preferencesResult,instrumentsResult,strategiesResult,openSessionResult,favoritesResult]=await Promise.all([
+ const [{accounts,groups,stages,withdrawals,archived},preferencesResult,instrumentsResult,strategiesResult,openSessionResult,favoritesResult]=await Promise.all([
   loadAccountsAndGroups(db,userId),
   db.from('preferences').select('*').eq('user_id',userId).maybeSingle(),
   db.from('saved_instruments').select('*').eq('user_id',userId).order('name'),
@@ -175,7 +180,7 @@ export async function getWorkspace(userId:string,options:WorkspaceOptions={}){
  const accountStagesList=scoped.length===1?stages.filter(st=>st.accountId===scoped[0].id):[];
  const selectedStage=accountStagesList.find(st=>st.id===options.stage)??null;
  const base={accounts,groups,scope,countBy,units,period,instruments,strategies,theme:preference?.theme||'system',account,scopedAccounts:scoped,mixedCurrency:new Set(scoped.map(a=>a.currency)).size>1,
-  stages:accountStagesList,stage:selectedStage?.id??null,openSession,favorites:(favoritesResult.data||[]).map(f=>f.instrument_id),guide:guideDto((preference as {guide?:unknown}|null)?.guide),progress:await guideProgress(db,userId),pendingFriends:await pendingFriendRequests(),timezone:validTimeZone(preference?.timezone)?preference!.timezone:'UTC'};
+  stages:accountStagesList,stage:selectedStage?.id??null,openSession,favorites:(favoritesResult.data||[]).map(f=>f.instrument_id),guide:guideDto((preference as {guide?:unknown}|null)?.guide),progress:await guideProgress(db,userId),pendingFriends:await pendingFriendRequests(),timezone:validTimeZone(preference?.timezone)?preference!.timezone:'UTC',timezoneAuto:(preference as {timezone_auto?:boolean}|null)?.timezone_auto!==false,archivedAccounts:archived,profile:await profileDto(db,userId)};
  if(!account)return {...base,analytics:null,overview:null,recent:[] as Trade[]};
  const today=validDay(options.today),lifetime=await loadTrades(db,userId,scope.accountIds),bounds=periodBounds(period,today);
  // With a phase selected, only its trades count: the ones in the period, and the ones before it for the opening equity.
@@ -207,7 +212,8 @@ export async function getAccountStages(userId:string,accountId:string,today?:str
  const listed=phaseTrades(trades,own,account,new Map((proposals.data||[]).map(p=>[p.trade_id,{stageId:p.stage_id,certain:p.certain}])));
  const totals=new Map<string,{r:number;withR:number}>();for(const t of listed)if(t.stageId&&t.pnl!==null){const x=totals.get(t.stageId)||{r:0,withR:0};if(t.r!==null){x.r+=t.r;x.withR++;}totals.set(t.stageId,x);}
  const phaseCount=Math.max(account.rules.filter(r=>r.phaseNumber!==null).length,...own.map(st=>stagePhase(st.stage)??0),own.length?1:0);
- const templates:FirmTemplate[]=(templatesResult.data||[]).map(t=>({id:t.id,firm:t.firm,program:t.program,note:t.note,phases:t.phases as FirmTemplate['phases'],funded:t.funded as FirmTemplate['funded']}));
+ const templates:FirmTemplate[]=(templatesResult.data||[]).map(raw=>{const t=raw as typeof raw&{source_name?:string;source_urls?:string[];verified_on?:string|null;unverified?:string[];rules_note?:string};
+  return {id:t.id,firm:t.firm,program:t.program,note:t.note,phases:t.phases as FirmTemplate['phases'],funded:t.funded as FirmTemplate['funded'],sourceName:t.source_name??'',sourceUrls:t.source_urls??[],verifiedOn:t.verified_on??null,unverified:t.unverified??[],rulesNote:t.rules_note??''};});
  return {
   account,stages:own,withdrawals:ownWithdrawals,templates,phaseCount,
   ledgers:view.ledgers.map(({ledger})=>({...ledger,totalR:totals.get(ledger.stageId)?.withR?totals.get(ledger.stageId)!.r:null,points:ledger.points.length>600?ledger.points.filter((_,i,all)=>i%Math.ceil(all.length/600)===0||i===all.length-1):ledger.points})),
@@ -874,7 +880,7 @@ export async function removeScenario(userId:string,id:string){
  const db=await supabaseServer(),{data,error}=await db.from('scenarios').delete().eq('user_id',userId).eq('id',id).select('id');
  check(error);if(!data?.length)throw new HttpError(404,'Scenario not found.');
 }
-export interface PreferencePatch {theme?:'light'|'dark'|'system';accountId?:string|null;scope?:string|null;countBy?:CountBy;units?:Units;timezone?:string;guide?:Partial<Omit<GuideState,'nav'>>&{nav?:Partial<NavState>}}
+export interface PreferencePatch {timezoneAuto?:boolean;theme?:'light'|'dark'|'system';accountId?:string|null;scope?:string|null;countBy?:CountBy;units?:Units;timezone?:string;guide?:Partial<Omit<GuideState,'nav'>>&{nav?:Partial<NavState>}}
 /** What the user guide remembers per account: welcome seen, tours finished or skipped, tips on/off. */
 /** `full`: the 12-step tour, finished or skipped (with the step reached and the tour version). */
 export interface FullTourState {status:'completed'|'skipped';lastStep:number;version:number}
@@ -883,17 +889,18 @@ export interface FullTourState {status:'completed'|'skipped';lastStep:number;ver
 export interface NavState {descriptions:boolean|null;rail:boolean;closed:string[]}
 /** Journal filters the user left set (redesign step 4), restored on their next visit. */
 export interface JournalFilters {outcome?:string;symbol?:string;side?:string;setup?:string;from?:string;to?:string;account?:string}
-export interface GuideState {welcomeSeen:boolean;tours:Record<string,'done'|'skipped'>;tips:boolean;checklistHidden:boolean;full:FullTourState|null;nav:NavState;overviewHidden:boolean|null;journalFilters:JournalFilters;statsTab:StatsTab|null}
+export interface GuideState {welcomeSeen:boolean;tours:Record<string,'done'|'skipped'>;tips:boolean;checklistHidden:boolean;full:FullTourState|null;nav:NavState;overviewHidden:boolean|null;journalFilters:JournalFilters;statsTab:StatsTab|null;settingsTab:SettingsTab|null}
 export type StatsTab='summary'|'instrument'|'time'|'setup'|'risk';
+export const SETTINGS_TABS=['profile','accounts','alerts','appearance','data','help'] as const;type SettingsTab=typeof SETTINGS_TABS[number];
 const STATS_TABS:StatsTab[]=['summary','instrument','time','setup','risk'];
-export const defaultGuide=():GuideState=>({welcomeSeen:false,tours:{},tips:true,checklistHidden:false,full:null,nav:{descriptions:null,rail:false,closed:[]},overviewHidden:null,journalFilters:{},statsTab:null});
+export const defaultGuide=():GuideState=>({welcomeSeen:false,tours:{},tips:true,checklistHidden:false,full:null,nav:{descriptions:null,rail:false,closed:[]},overviewHidden:null,journalFilters:{},statsTab:null,settingsTab:null});
 const NAV_SECTIONS=new Set(['trading','tools','community','account']);
 function journalFiltersDto(raw:unknown):JournalFilters{const f=(raw&&typeof raw==='object'?raw:{}) as Record<string,unknown>;const out:JournalFilters={};
  for(const k of ['outcome','symbol','side','setup','from','to','account'] as const){const v=f[k];if(typeof v==='string'&&v&&v.length<=80)out[k]=v;}return out;}
 function navDto(raw:unknown):NavState{const n=(raw&&typeof raw==='object'?raw:{}) as Partial<NavState>;return {descriptions:typeof n.descriptions==='boolean'?n.descriptions:null,rail:n.rail===true,closed:Array.isArray(n.closed)?[...new Set(n.closed.filter(x=>typeof x==='string'&&NAV_SECTIONS.has(x)))]:[]};}
 function guideDto(raw:unknown):GuideState{const g=(raw&&typeof raw==='object'?raw:{}) as Partial<GuideState>;const tours=g.tours&&typeof g.tours==='object'?Object.fromEntries(Object.entries(g.tours).filter(([k,v])=>/^[a-z_-]{1,30}$/.test(k)&&(v==='done'||v==='skipped'))):{};const f=g.full as Partial<FullTourState>|null|undefined;
  const full=f&&(f.status==='completed'||f.status==='skipped')&&Number.isInteger(f.lastStep)&&Number.isInteger(f.version)?{status:f.status,lastStep:Number(f.lastStep),version:Number(f.version)}:null;
- return {welcomeSeen:g.welcomeSeen===true,tours,tips:g.tips!==false,checklistHidden:g.checklistHidden===true,full,nav:navDto(g.nav),overviewHidden:typeof g.overviewHidden==='boolean'?g.overviewHidden:null,journalFilters:journalFiltersDto(g.journalFilters),statsTab:STATS_TABS.includes(g.statsTab as StatsTab)?g.statsTab as StatsTab:null};}
+ return {welcomeSeen:g.welcomeSeen===true,tours,tips:g.tips!==false,checklistHidden:g.checklistHidden===true,full,nav:navDto(g.nav),overviewHidden:typeof g.overviewHidden==='boolean'?g.overviewHidden:null,journalFilters:journalFiltersDto(g.journalFilters),statsTab:STATS_TABS.includes(g.statsTab as StatsTab)?g.statsTab as StatsTab:null,settingsTab:SETTINGS_TABS.includes(g.settingsTab as SettingsTab)?g.settingsTab as SettingsTab:null};}
 /** Facts for the "Getting started" checklist. */
 async function guideProgress(db:Db,userId:string){
  const [templates,closed,trades]=await Promise.all([
@@ -903,6 +910,30 @@ async function guideProgress(db:Db,userId:string){
   db.from('trades').select('id',{count:'exact',head:true}).eq('user_id',userId),
  ]);
  return {templates:templates.count??0,closedSessions:closed.count??0,trades:trades.count??0};
+}
+/** Perfil (spec 2.2.1): name, username and picture of the signed-in user only. */
+async function profileDto(db:Db,userId:string){
+ const {data,error}=await db.from('profiles').select('name,username,avatar_data,created_at' as 'name').eq('id',userId).maybeSingle();check(error);
+ const row=(data||{}) as {name?:string|null;username?:string|null;avatar_data?:string|null;created_at?:string|null};
+ return {name:row.name??'',username:row.username??null,avatar:row.avatar_data??null,createdAt:row.created_at??null};
+}
+const AVATAR=/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+export async function saveProfile(userId:string,raw:unknown){
+ const data=z.object({name:z.string().trim().min(1,'Write your name.').max(80).optional(),avatar:z.string().max(70000).regex(AVATAR,'Use a JPG, PNG or WebP picture.').nullable().optional()}).strict().parse(raw);
+ const db=await supabaseServer(),update:Record<string,unknown>={};
+ if(data.name!==undefined)update.name=data.name;
+ if(data.avatar!==undefined)update.avatar_data=data.avatar;
+ if(Object.keys(update).length){const r=await db.from('profiles').update(update as never).eq('id',userId).select('id');check(r.error);if(!r.data?.length)throw new HttpError(404,'Profile not found.');}
+ // The name in the menu comes from the sign-in record; keep both the same.
+ if(data.name!==undefined){const u=await db.auth.updateUser({data:{name:data.name}});if(u.error)throw new HttpError(502,'We could not update your name. Try again.');}
+ return profileDto(db,userId);
+}
+/** Archive or restore a trading account (spec 2.2.2). Nothing is deleted. */
+export async function setAccountArchived(userId:string,id:string,archived:boolean){
+ const db=await supabaseServer();
+ const r=await db.from('trading_accounts').update({archived_at:archived?new Date().toISOString():null} as never).eq('id',id).eq('user_id',userId).select('id');
+ check(r.error);if(!r.data?.length)throw new HttpError(404,'Trading account not found.');
+ return {ok:true};
 }
 export async function savePreferences(userId:string,patch:PreferencePatch){
  const db=await supabaseServer(),update:Record<string,unknown>={user_id:userId,updated_at:new Date().toISOString()};
@@ -915,6 +946,7 @@ export async function savePreferences(userId:string,patch:PreferencePatch){
  if(patch.countBy)update.countBy=patch.countBy;
  if(patch.units)update.units=patch.units;
  if(patch.timezone){if(!validTimeZone(patch.timezone))throw new HttpError(422,'Choose a valid timezone.');update.timezone=patch.timezone;}
+ if(typeof patch.timezoneAuto==='boolean')update.timezone_auto=patch.timezoneAuto;
  if(patch.guide){const current=await db.from('preferences').select('guide').eq('user_id',userId).maybeSingle();check(current.error);const before=guideDto(current.data?.guide);
   const {replaceTours,...rest}=patch.guide as Partial<GuideState>&{replaceTours?:boolean};update.guide={...before,...rest,tours:replaceTours?(rest.tours||{}):{...before.tours,...(rest.tours||{})},nav:navDto({...before.nav,...(rest.nav||{})})};}
  const r=await db.from('preferences').upsert(update as {user_id:string});

@@ -1400,3 +1400,22 @@ button.text-link{background:none;border:0;padding:0;cursor:pointer;font:inherit;
 .former-rules[open]>summary::after{transform:rotate(225deg)}.former-rules>summary small{font-weight:500;color:var(--text-2);font-size:12px}
 .former-rules-note{margin:0;padding:0 20px 6px;font-size:12px;color:var(--text-2)}.former-rules .stat-list{padding:0 20px 14px}
 @media(prefers-reduced-motion:reduce){.former-rules>summary::after{transition:none}}
+.template-source{display:grid;gap:4px;padding:10px 12px;border:1px solid var(--border);border-radius:9px;background:var(--card-raised);font-size:12px}
+.template-source p{margin:0}.template-source ul{list-style:none;margin:0;padding:0;display:grid;gap:2px}.template-source a{font-size:11px;word-break:break-all}
+.template-unverified{color:var(--warning)}
+/* Funded header (spec 2.1.4): phase, two distinct bars, today's room, minimum days. */
+.funded-header{display:grid;grid-template-columns:minmax(120px,.7fr) 1fr 1fr minmax(180px,.9fr);gap:14px 20px;align-items:center;padding:14px 16px;margin-bottom:14px;border:1px solid var(--border);border-radius:12px;background:var(--card)}
+.funded-header-phase{display:grid;gap:2px}.funded-header-phase strong{font-size:15px}
+.funded-bar{display:grid;gap:6px;min-width:0}
+.funded-bar-top{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--text-2)}.funded-bar-top strong{color:var(--text);font-variant-numeric:tabular-nums;white-space:nowrap}
+.funded-track{height:8px;border-radius:99px;background:var(--card-raised);border:1px solid var(--border);overflow:hidden}
+.funded-track span{display:block;height:100%;border-radius:99px}
+.funded-bar.target .funded-track span{background:var(--profit)}
+.funded-bar.loss .funded-track span{background:var(--warning)}
+.funded-bar.loss.near .funded-track span{background:var(--loss)}
+.funded-header-facts{display:grid;gap:6px;font-size:12px}
+.funded-header-facts div{display:flex;justify-content:space-between;gap:10px;color:var(--text-2)}.funded-header-facts strong{color:var(--text);font-variant-numeric:tabular-nums}
+.funded-header-facts strong.positive{color:var(--profit)}
+.empty-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+@media (max-width:900px){.funded-header{grid-template-columns:1fr 1fr}}
+@media (max-width:560px){.funded-header{grid-template-columns:1fr}}

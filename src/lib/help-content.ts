@@ -4,11 +4,14 @@
  * ES and EN must have the same modules, steps and questions (tested).
  */
 export type HelpModule='overview'|'journal'|'statistics'|'calendar'|'monte_carlo'|'sessions'|'templates'|'friends'|'news'|'funded'|'settings';
-export interface TourStep{target:string;title:string;text:string}
+/** `target`: a tour anchor, or several in order of preference (the first on screen is highlighted). */
+export interface TourStep{target:string|string[];title:string;text:string}
 export interface HelpTopic{module:HelpModule;title:string;tour:TourStep[];faq:{q:string;a:string}[]}
 type Lang='en'|'es';
 
 /** Which module a route belongs to. */
+/** Where each page tour runs (Configuración › Ayuda starts a tour from any page). */
+export const TOUR_PAGES:Partial<Record<HelpModule,string>>={overview:'/dashboard',journal:'/journal',statistics:'/statistics',calendar:'/calendar',funded:'/funded-accounts'};
 export function moduleForPath(path:string):HelpModule|null{
  if(path.startsWith('/dashboard'))return 'overview';
  if(path.startsWith('/journal'))return 'journal';
@@ -26,10 +29,10 @@ export function moduleForPath(path:string):HelpModule|null{
 
 const en:HelpTopic[]=[
  {module:'overview',title:'Overview',tour:[
-  {target:'scope',title:'Choose what you look at',text:'Pick one account, several, a group or all of them. Every number on the page follows this choice.'},
-  {target:'metric-net',title:'Your result in R and in $',text:'We add up the accounts you chose. Tap “How is it calculated?” to see each account and the checks behind your R.'},
-  {target:'curve',title:'Explore the curve trade by trade',text:'Hover or drag over the chart, or use the slider and arrow keys. The detail on the right shows the trade and the running total.'},
-  {target:'breakdown',title:'Each account on its own',text:'Rules, targets and loss limits stay per account. The yellow one is closest to its limit.'},
+  {target:['scope','start-account','account-picker'],title:'Choose what you look at',text:'Pick one account, several, a group or all of them. Every number on the page follows this choice.'},
+  {target:['metric-net','start-import'],title:'Your result in R and in $',text:'We add up the accounts you chose. With no trades yet, import your history or record the first one.'},
+  {target:['curve','start-import'],title:'Explore the curve trade by trade',text:'Hover or drag over the chart, or use the slider and arrow keys. The detail shows the trade and the running total.'},
+  {target:['breakdown','start-account'],title:'Each account on its own',text:'Rules, targets and loss limits stay per account. The yellow one is closest to its limit.'},
  ],faq:[
   {q:'What is R?',a:'Your result measured in risk. If you risk $50 and make $100, that is +2R. It lets you compare accounts of different sizes.'},
   {q:'Why can R be positive while $ is negative?',a:'When you risk different amounts per trade. Winning 2R with $25 at risk (+$50) and losing 1R with $100 at risk (−$100) is +1R but −$50.'},
@@ -38,10 +41,10 @@ const en:HelpTopic[]=[
   {q:'Why does an account show in yellow?',a:'It has used the largest share of its loss limit among the selected accounts.'},
  ]},
  {module:'journal',title:'Trading journal',tour:[
-  {target:'record',title:'Record a trade',text:'Instrument, result and risk are enough. Add prices, notes and up to four screenshots when you want.'},
-  {target:'journal-filters',title:'Find any trade',text:'Search by instrument, notes or strategy, filter by result or dates, and sort.'},
-  {target:'journal-table',title:'One row per trade',text:'A trade on several accounts is one row; open it to see the result of each account.'},
-  {target:'works-tab',title:'What works for you',text:'Groups your trades by R:R, hour, weekday, setup and more to show what pays.'},
+  {target:['record','journal-filters','nav-journal'],title:'Record a trade',text:'Instrument, result and risk are enough. Add prices, notes and up to four screenshots when you want.'},
+  {target:['journal-filters','nav-journal'],title:'Find any trade',text:'Search by instrument, notes or strategy, filter by result or dates, and sort.'},
+  {target:['journal-table','journal-filters','nav-journal'],title:'One row per trade',text:'A trade on several accounts is one row; open it to see the result of each account.'},
+  {target:['works-tab','nav-journal'],title:'What works for you',text:'Groups your trades by R:R, hour, weekday, setup and more to show what pays.'},
  ],faq:[
   {q:'What is the difference between gross result, commission and net?',a:'Net = gross result − commission. Statistics always use the net result.'},
   {q:'What is the risk %?',a:'The share of the account’s starting balance you risked. It defines 1R for that trade.'},
@@ -49,8 +52,8 @@ const en:HelpTopic[]=[
   {q:'How do I link a trade copied on several accounts?',a:'Use “Link positions”: we suggest positions with the same day, instrument and direction within 10 minutes. Nothing is linked until you confirm.'},
  ]},
  {module:'statistics',title:'Statistics',tour:[
-  {target:'stats-metrics',title:'The headline numbers',text:'Net result, expectancy and average R of the selection.'},
-  {target:'stats-grid',title:'Outcomes, returns and consistency',text:'Counts and averages. Totals add up; averages divide by the number of trades.'},
+  {target:['stats-metrics','page-empty','nav-statistics'],title:'The headline numbers',text:'Net result, expectancy and average R of the selection. They appear once you have closed trades.'},
+  {target:['stats-grid','page-empty','nav-statistics'],title:'Outcomes, returns and consistency',text:'Counts and averages by tab: instrument, time, setup and risk. Totals add up; averages divide by the number of trades.'},
  ],faq:[
   {q:'Expectancy vs average R?',a:'Expectancy is what you make per trade on average, in $ or R. Average R is the mean R of the trades that have a risk.'},
   {q:'Total R vs average R?',a:'Total R adds the R of every trade. Average R divides that total by the trades with R.'},
@@ -58,8 +61,8 @@ const en:HelpTopic[]=[
   {q:'Max drawdown?',a:'The largest drop from a peak of your balance, in %.'},
  ]},
  {module:'calendar',title:'Calendar',tour:[
-  {target:'calendar-grid',title:'Your days at a glance',text:'Green days closed positive, red negative. Open a day to see its trades.'},
-  {target:'calendar-grid',title:'Trading sessions',text:'Days with a session show a small icon. Open the day and choose View pre-market or View post-market.'},
+  {target:['calendar-grid','page-empty','nav-calendar'],title:'Your days at a glance',text:'Green days closed positive, red negative. Open a day to see its trades.'},
+  {target:['calendar-grid','page-empty','nav-calendar'],title:'Trading sessions',text:'Days with a session show a small icon. Open the day and choose View pre-market or View post-market.'},
  ],faq:[{q:'Which date does a trade use?',a:'The trade date you recorded, never shifted by timezone.'},{q:'Why is a day blue?',a:'It has open trades without a result yet.'}]},
  {module:'monte_carlo',title:'Monte Carlo',tour:[
   {target:'mc-controls',title:'Your assumptions',text:'Win rate, reward-to-risk and risk per trade. “Use my history” fills them from your journal.'},
@@ -87,16 +90,21 @@ const en:HelpTopic[]=[
   {target:'friends-permissions',title:'You decide what they see',text:'Turn each section on or off per friend. Amounts stay hidden unless you share them.'},
  ],faq:[{q:'Can a friend change my data?',a:'Never. Profiles are read-only and checked on our servers.'},{q:'How do I ask for access?',a:'Open their profile, choose a locked section and tap Request access.'}]},
  {module:'news',title:'Economic calendar',tour:[{target:'news-main',title:'Economic calendar',text:'Events that move your instruments, in your timezone, as soon as the data provider is connected.'}],faq:[{q:'Why “Coming soon”?',a:'We only show verified, live data from a licensed provider.'}]},
- {module:'funded',title:'Funded accounts',tour:[{target:'funded-main',title:'The cost of the opportunity',text:'Relate evaluation costs and your pass rate to the expected return.'}],faq:[{q:'What is the pass probability?',a:'From your Monte Carlo or your own estimate.'}]},
+ {module:'funded',title:'Funded accounts',tour:[
+  {target:['stages-picker','funded-tabs','nav-funded-accounts'],title:'Choose the account',text:'Each funded account follows its own phases: challenge, verification and funded.'},
+  {target:['funded-header','page-empty','stages-picker'],title:'Your progress in the phase',text:'Profit target, max loss used, the daily loss you have left today and the minimum days.'},
+  {target:['stage-rules','page-empty'],title:'The phase rules',text:'From the firm’s template or your own. Edit them when the firm changes them.'},
+  {target:['phase-trades','page-empty'],title:'Trades by phase',text:'Each trade counts in the phase it was opened in. You can move one if it landed in the wrong phase.'},
+ ],faq:[{q:'What is the pass probability?',a:'From your Monte Carlo or your own estimate.'}]},
  {module:'settings',title:'Settings',tour:[{target:'settings-main',title:'Your workspace',text:'Theme, language, accounts, timezone and the guide preferences.'}],faq:[{q:'How do I restart the guide?',a:'Open Help (?) and choose “See the tour again”, or reset all tours here.'}]},
 ];
 
 const es:HelpTopic[]=[
  {module:'overview',title:'Resumen',tour:[
-  {target:'scope',title:'Elige qué quieres ver',text:'Una cuenta, varias, un grupo o todas. Cada número de la página sigue esta elección.'},
-  {target:'metric-net',title:'Tu resultado en R y en $',text:'Sumamos las cuentas elegidas. Toca «¿Cómo se calcula?» para ver cada cuenta y la revisión de tu R.'},
-  {target:'curve',title:'Recorre la curva trade por trade',text:'Pasa el mouse o arrastra sobre la gráfica, o usa el deslizador y las flechas. El detalle a la derecha muestra el trade y el acumulado.'},
-  {target:'breakdown',title:'Cada cuenta por separado',text:'Reglas, objetivos y límites de pérdida son por cuenta. La amarilla es la más cerca de su límite.'},
+  {target:['scope','start-account','account-picker'],title:'Elige qué quieres ver',text:'Una cuenta, varias, un grupo o todas. Cada número de la página sigue esta elección.'},
+  {target:['metric-net','start-import'],title:'Tu resultado en R y en $',text:'Sumamos las cuentas elegidas. Si aún no tienes trades, importa tu historial o registra el primero.'},
+  {target:['curve','start-import'],title:'Recorre la curva trade por trade',text:'Pasa el mouse o arrastra sobre la gráfica, o usa el deslizador y las flechas. El detalle muestra el trade y el acumulado.'},
+  {target:['breakdown','start-account'],title:'Cada cuenta por separado',text:'Reglas, objetivos y límites de pérdida son por cuenta. La amarilla es la más cerca de su límite.'},
  ],faq:[
   {q:'¿Qué es el R?',a:'Tu resultado medido en riesgos. Si arriesgas $50 y ganas $100, ganaste 2R. Sirve para comparar cuentas de distinto tamaño.'},
   {q:'¿Por qué el R puede ser positivo y el $ negativo?',a:'Cuando arriesgas montos distintos por trade. Ganar 2R arriesgando $25 (+$50) y perder 1R arriesgando $100 (−$100) da +1R pero −$50.'},
@@ -105,10 +113,10 @@ const es:HelpTopic[]=[
   {q:'¿Por qué una cuenta sale en amarillo?',a:'Es la que ha usado la mayor parte de su límite de pérdida entre las cuentas elegidas.'},
  ]},
  {module:'journal',title:'Diario de trading',tour:[
-  {target:'record',title:'Registra un trade',text:'Con instrumento, resultado y riesgo basta. Agrega precios, notas y hasta cuatro capturas cuando quieras.'},
-  {target:'journal-filters',title:'Encuentra cualquier trade',text:'Busca por instrumento, notas o estrategia, filtra por resultado o fechas y ordena.'},
-  {target:'journal-table',title:'Una fila por trade',text:'Un trade en varias cuentas es una sola fila; ábrelo para ver el resultado de cada cuenta.'},
-  {target:'works-tab',title:'Qué te funciona',text:'Agrupa tus trades por R:R, hora, día, setup y más para ver qué paga.'},
+  {target:['record','journal-filters','nav-journal'],title:'Registra un trade',text:'Con instrumento, resultado y riesgo basta. Agrega precios, notas y hasta cuatro capturas cuando quieras.'},
+  {target:['journal-filters','nav-journal'],title:'Encuentra cualquier trade',text:'Busca por instrumento, notas o estrategia, filtra por resultado o fechas y ordena.'},
+  {target:['journal-table','journal-filters','nav-journal'],title:'Una fila por trade',text:'Un trade en varias cuentas es una sola fila; ábrelo para ver el resultado de cada cuenta.'},
+  {target:['works-tab','nav-journal'],title:'Qué te funciona',text:'Agrupa tus trades por R:R, hora, día, setup y más para ver qué paga.'},
  ],faq:[
   {q:'¿Diferencia entre resultado bruto, comisión y neto?',a:'Neto = resultado bruto − comisión. Las estadísticas usan siempre el neto.'},
   {q:'¿Qué es el % de riesgo?',a:'La parte del saldo inicial de la cuenta que arriesgaste. Define 1R para ese trade.'},
@@ -116,8 +124,8 @@ const es:HelpTopic[]=[
   {q:'¿Cómo vinculo un trade copiado en varias cuentas?',a:'Usa «Vincular posiciones»: sugerimos posiciones con el mismo día, instrumento y dirección en menos de 10 minutos. No se vincula nada hasta que confirmes.'},
  ]},
  {module:'statistics',title:'Estadísticas',tour:[
-  {target:'stats-metrics',title:'Las cifras principales',text:'Resultado neto, expectativa y R promedio de la selección.'},
-  {target:'stats-grid',title:'Resultados, rendimiento y consistencia',text:'Conteos y promedios. Los totales suman; los promedios dividen entre el número de trades.'},
+  {target:['stats-metrics','page-empty','nav-statistics'],title:'Las cifras principales',text:'Resultado neto, expectativa y R promedio de la selección. Aparecen cuando tienes trades cerrados.'},
+  {target:['stats-grid','page-empty','nav-statistics'],title:'Resultados, rendimiento y consistencia',text:'Conteos y promedios por pestaña: instrumento, horario, setup y riesgo. Los totales suman; los promedios dividen entre el número de trades.'},
  ],faq:[
   {q:'¿Expectativa o R promedio?',a:'La expectativa es lo que ganas en promedio por trade, en $ o R. El R promedio es la media del R de los trades con riesgo.'},
   {q:'¿R total o R promedio?',a:'El R total suma el R de cada trade. El R promedio divide ese total entre los trades con R.'},
@@ -125,8 +133,8 @@ const es:HelpTopic[]=[
   {q:'¿Drawdown máximo?',a:'La mayor caída desde un máximo de tu saldo, en %.'},
  ]},
  {module:'calendar',title:'Calendario',tour:[
-  {target:'calendar-grid',title:'Tus días de un vistazo',text:'Los días verdes cerraron en positivo y los rojos en negativo. Abre un día para ver sus trades.'},
-  {target:'calendar-grid',title:'Sesiones operativas',text:'Los días con sesión muestran un pequeño ícono. Abre el día y elige Ver premarket o Ver post-market.'},
+  {target:['calendar-grid','page-empty','nav-calendar'],title:'Tus días de un vistazo',text:'Los días verdes cerraron en positivo y los rojos en negativo. Abre un día para ver sus trades.'},
+  {target:['calendar-grid','page-empty','nav-calendar'],title:'Sesiones operativas',text:'Los días con sesión muestran un pequeño ícono. Abre el día y elige Ver premarket o Ver post-market.'},
  ],faq:[{q:'¿Qué fecha usa un trade?',a:'La fecha del trade que registraste, sin moverse por zona horaria.'},{q:'¿Por qué un día sale en azul?',a:'Tiene trades abiertos sin resultado todavía.'}]},
  {module:'monte_carlo',title:'Monte Carlo',tour:[
   {target:'mc-controls',title:'Tus supuestos',text:'Porcentaje de acierto, beneficio/riesgo y riesgo por trade. «Usar mi historial» los llena con tu diario.'},
@@ -154,7 +162,12 @@ const es:HelpTopic[]=[
   {target:'friends-permissions',title:'Tú decides qué ven',text:'Activa o desactiva cada sección por amigo. Los montos quedan ocultos salvo que los compartas.'},
  ],faq:[{q:'¿Un amigo puede cambiar mis datos?',a:'Nunca. Los perfiles son de solo lectura y se verifican en nuestros servidores.'},{q:'¿Cómo pido acceso?',a:'Abre su perfil, elige una sección bloqueada y toca Solicitar acceso.'}]},
  {module:'news',title:'Agenda económica',tour:[{target:'news-main',title:'Agenda económica',text:'Los eventos que mueven tus instrumentos, en tu zona horaria, en cuanto el proveedor de datos esté conectado.'}],faq:[{q:'¿Por qué «Próximamente»?',a:'Solo mostramos datos verificados y en vivo de un proveedor con licencia.'}]},
- {module:'funded',title:'Cuentas de fondeo',tour:[{target:'funded-main',title:'El costo de la oportunidad',text:'Relaciona el costo de las evaluaciones y tu probabilidad de pasar con el rendimiento esperado.'}],faq:[{q:'¿Qué es la probabilidad de pasar?',a:'Sale de tu Monte Carlo o de tu propia estimación.'}]},
+ {module:'funded',title:'Cuentas de fondeo',tour:[
+  {target:['stages-picker','funded-tabs','nav-funded-accounts'],title:'Elige la cuenta',text:'Cada cuenta de fondeo sigue sus propias fases: challenge, verificación y fondeada.'},
+  {target:['funded-header','page-empty','stages-picker'],title:'Tu progreso en la fase',text:'Objetivo de ganancia, pérdida máxima usada, la pérdida diaria que te queda hoy y los días mínimos.'},
+  {target:['stage-rules','page-empty'],title:'Las reglas de la fase',text:'De la plantilla de la firma o las tuyas. Edítalas cuando la firma las cambie.'},
+  {target:['phase-trades','page-empty'],title:'Trades por fase',text:'Cada trade cuenta en la fase en que se abrió. Puedes moverlo si quedó en la fase equivocada.'},
+ ],faq:[{q:'¿Qué es la probabilidad de pasar?',a:'Sale de tu Monte Carlo o de tu propia estimación.'}]},
  {module:'settings',title:'Configuración',tour:[{target:'settings-main',title:'Tu espacio',text:'Tema, idioma, cuentas, zona horaria y las preferencias de la guía.'}],faq:[{q:'¿Cómo reinicio la guía?',a:'Abre Ayuda (?) y elige «Ver el recorrido otra vez», o reinicia todos los recorridos aquí.'}]},
 ];
 

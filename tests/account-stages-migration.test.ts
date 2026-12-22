@@ -46,7 +46,7 @@ describe('migration',()=>{
  test('firm templates are readable reference data',async()=>{
   await h.asUser(a,async()=>{
    const rows=(await h.db.query<{id:string}>('select id from public.firm_templates order by sort_order')).rows;
-   expect(rows.map(r=>r.id)).toEqual(['fundednext-stellar-2-step','ftmo-2-step']);
+   expect(rows.map(r=>r.id)).toEqual(['fundednext-stellar-2-step','fundednext-stellar-lite-2-step','ftmo-2-step']);
    await expect(h.db.query(`insert into public.firm_templates(id,firm,program,phases,funded) values('x','x','x','[]','{}')`)).rejects.toThrow(/permission denied|row-level/);
   });
  });

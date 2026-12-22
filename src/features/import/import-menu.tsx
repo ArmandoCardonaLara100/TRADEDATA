@@ -35,6 +35,8 @@ export function ImportHistory(){
  const load=useCallback(async()=>{try{setJobs((await api<{imports:Job[]}>('/api/imports')).imports);}catch(e){setError(message(e));}},[]);
  useEffect(()=>{void load();},[load]);
  const day=(iso:string)=>formatDate(iso);
+ // Spec 2.2.5: successful imports (10, then “Ver más”); attempts that imported nothing grouped and collapsed. Nothing is deleted here.
+ const [shown,setShown]=useState(10),done=(jobs||[]).filter(j=>j.status==='imported'||j.status==='undone'),attempts=(jobs||[]).filter(j=>j.status!=='imported'&&j.status!=='undone');
  async function undo(job:Job){
   if(!window.confirm(t('jimport.undoConfirm')))return;
   setBusy(job.id);setError('');
@@ -46,11 +48,17 @@ export function ImportHistory(){
  return <div className="import-history">
   <div className="setting-row"><div><h3>{t('jimport.historyTitle')}</h3><p>{t('jimport.historyText')}</p></div><Link className="button secondary" href="/journal/import"><Upload size={15}/>{t('jimport.newImport')}</Link></div>
   <ErrorMessage error={error}/>
-  {jobs===null?<p className="table-status" role="status">{t('common.loading')}</p>:!jobs.length?<p className="muted">{t('jimport.historyEmpty')}</p>:
-   <ul className="import-history-list">{jobs.map(j=>{const canUndo=j.status==='imported'&&j.undoUntil&&new Date(j.undoUntil).getTime()>Date.now();const notImported=['uploaded','mapping','ready','failed'].includes(j.status);
+  {jobs===null?<p className="table-status" role="status">{t('common.loading')}</p>:!jobs.length?<p className="muted">{t('jimport.historyEmpty')}</p>:<>
+   {done.length>0&&<ul className="import-history-list">{done.slice(0,shown).map(j=>{const canUndo=j.status==='imported'&&j.undoUntil&&new Date(j.undoUntil).getTime()>Date.now();
     return <li key={j.id}><div><strong>{j.fileName}</strong><small>{[sourceByKey(j.source)?.name||t('jimport.anyCsv'),day(j.createdAt),j.status==='imported'||j.status==='undone'?fill(t('jimport.h.trades'),{count:j.trades}):''].filter(Boolean).join(' · ')}{canUndo?` · ${fill(t('jimport.h.undoUntil'),{date:day(j.undoUntil!)})}`:''}</small></div>
      <span className={`import-pill ${j.status==='imported'?'matched':j.status==='failed'?'check':'ignored'}`}>{t(`jimport.h.status.${j.status}` as MessageKey)}</span>
-     {canUndo&&<Button variant="secondary" loading={busy===j.id} onClick={()=>void undo(j)}><Undo2 size={14}/>{t('jimport.undo')}</Button>}
-     {notImported&&<button type="button" className="icon-button" aria-label={`${t('jimport.h.delete')} ${j.fileName}`} disabled={busy===j.id} onClick={()=>void remove(j)}><Trash2 size={14}/></button>}</li>;})}</ul>}
+     {canUndo&&<Button variant="secondary" loading={busy===j.id} onClick={()=>void undo(j)}><Undo2 size={14}/>{t('jimport.undo')}</Button>}</li>;})}</ul>}
+   {done.length>shown&&<Button variant="ghost" className="import-more" onClick={()=>setShown(n=>n+10)}>{fill(t('jimport.h.more'),{count:done.length-shown})}</Button>}
+   {attempts.length>0&&<details className="import-attempts"><summary>{fill(t('jimport.h.attempts'),{count:attempts.length})}</summary><p className="muted">{t('jimport.h.attemptsNote')}</p>
+    <ul className="import-history-list">{attempts.map(j=>{const canUndo=false;
+    return <li key={j.id}><div><strong>{j.fileName}</strong><small>{[sourceByKey(j.source)?.name||t('jimport.anyCsv'),day(j.createdAt),j.status==='imported'||j.status==='undone'?fill(t('jimport.h.trades'),{count:j.trades}):''].filter(Boolean).join(' · ')}{canUndo?` · ${fill(t('jimport.h.undoUntil'),{date:day(j.undoUntil!)})}`:''}</small></div>
+     <span className={`import-pill ${j.status==='imported'?'matched':j.status==='failed'?'check':'ignored'}`}>{t(`jimport.h.status.${j.status}` as MessageKey)}</span>
+     {canUndo&&<Button variant="secondary" loading={busy===j.id} onClick={()=>void undo(j)}><Undo2 size={14}/>{t('jimport.undo')}</Button>}</li>;})}</ul></details>}
+  </>}
  </div>;
 }

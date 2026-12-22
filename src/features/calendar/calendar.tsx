@@ -138,7 +138,7 @@ export function Calendar() {
   const today=new Date();
   const todayKey=`${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
 
-  if(!account)return <><PageHeading eyebrow={t('calendar.eyebrow')} title={t('calendar.title')} description={t('calendar.description')}/><Panel><Empty icon={<CalendarDays size={25}/>} title={t('calendar.noAccount')} description={t('calendar.noAccountText')} action={<Link className="button primary" href="/dashboard">{t('calendar.overview')}</Link>}/></Panel></>;
+  if(!account)return <><PageHeading eyebrow={t('calendar.eyebrow')} title={t('calendar.title')} description={t('calendar.description')}/><Panel tour="page-empty"><Empty icon={<CalendarDays size={25}/>} title={t('calendar.noAccount')} description={t('calendar.noAccountText')} action={<Link className="button primary" href="/dashboard">{t('calendar.overview')}</Link>}/></Panel></>;
 
   const dayAmount=(day:CalendarDay)=>day.closed?unit.value(measure(day.trades)):t('calendar.noResult');
   const monthMeasure=measure(trades);

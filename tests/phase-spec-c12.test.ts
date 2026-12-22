@@ -1,4 +1,6 @@
 import {readFileSync} from 'node:fs';
+// Rerunning a migration reruns the later ones too, in order (each must be safe to repeat; later views add columns).
+const rerunFrom=async(first:string)=>{await h.db.exec('drop view if exists public.account_stage_records');for(const f of h.files.filter(f=>f>=first))await h.db.exec(readFileSync(new URL(`../supabase/migrations/${f}`,import.meta.url),'utf8'));};
 import {afterAll,beforeAll,describe,expect,test} from 'vitest';
 import {createSupabaseHarness} from './supabase-harness';
 
@@ -35,7 +37,7 @@ beforeAll(async()=>{
  await h.migrate(f=>f>=PHASES);
  // Test G: the follow-up migration run a second time on the same data changes nothing.
  const first=[await snapshot(),(await h.db.query('select * from public.account_stages order by id')).rows];
- await h.db.exec(readFileSync(new URL(`../supabase/migrations/${FOLLOW_UP}`,import.meta.url),'utf8'));
+ await rerunFrom(FOLLOW_UP);
  legacy.rerun=JSON.stringify([await snapshot(),(await h.db.query('select * from public.account_stages order by id')).rows])===JSON.stringify(first);
 },90000);
 afterAll(()=>h.db.close());
@@ -123,7 +125,7 @@ describe('Test G — the trade that ended a phase is never flagged',()=>{
  test('on a boundary day, the chosen trade stays out of the review; the others are listed',async()=>{
   const id=await h.asUser(a,async()=>{const id=await account('G anchor');const morning=await trade(id,'2026-12-18','09:00',5),pass=await trade(id,'2026-12-18','12:00',5);
    await apply(id,'transition',stage({stage:'phase_2',boundaryTradeId:pass}));legacy.morning=morning;legacy.pass=pass;return id;});
-  await h.db.exec(readFileSync(new URL(`../supabase/migrations/${FOLLOW_UP}`,import.meta.url),'utf8'));
+  await rerunFrom(FOLLOW_UP);
   expect([(await phase(legacy.pass as string)).review,(await phase(legacy.morning as string)).review]).toEqual([null,'boundary_day']);
   expect(id).toBeTruthy();
  });

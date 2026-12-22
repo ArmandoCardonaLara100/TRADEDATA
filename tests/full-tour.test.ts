@@ -46,7 +46,19 @@ describe('the 12-step tour',()=>{
   expect(FULL_TOUR[0].link?.href).toBe('/journal/import');
  });
  test('every page tour target exists somewhere in the app (missing ones show the centered card)',()=>{
-  const ids=sourceTargets(),missing=[...new Set(Object.values(HELP).flat().flatMap(topic=>topic.tour.map(s=>s.target)))].filter(t=>!ids.has(t));
+  const ids=sourceTargets(),missing=[...new Set(Object.values(HELP).flat().flatMap(topic=>topic.tour.flatMap(s=>Array.isArray(s.target)?s.target:[s.target])))].filter(t=>!ids.has(t));
   expect(missing).toEqual([]);
+ });
+});
+
+describe('page tours with no data (spec 2.3)',()=>{
+ test('every step of the five page tours has a target that exists with zero data or a menu item',()=>{
+  // Present with no accounts and no trades: page-empty (Estadísticas, Calendario, Cuentas fondeadas), the Resumen start
+  // cards, the account picker, the journal filters/record button, and the menu items (always rendered).
+  const always=new Set(['page-empty','start-account','start-import','account-picker','stages-picker','funded-tabs','nav-journal','nav-statistics','nav-calendar','nav-funded-accounts']);
+  for(const lang of ['en','es'] as const)for(const module of ['overview','journal','statistics','calendar','funded'] as const){
+   const topic=HELP[lang].find(t=>t.module===module)!;expect(topic.tour.length).toBeGreaterThan(0);
+   for(const step of topic.tour){const targets=Array.isArray(step.target)?step.target:[step.target];expect(targets.some(t=>always.has(t)),`${lang} ${module}: ${step.title}`).toBe(true);}
+  }
  });
 });

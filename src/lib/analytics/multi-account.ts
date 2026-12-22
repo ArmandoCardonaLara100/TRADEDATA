@@ -2,6 +2,7 @@ import {D,mean,sum} from '../calculations/decimal';
 import {calculateAnalytics,classify} from './journal';
 import type {AccountRule,AccountStage,CountBy,Outcome,Period,Trade,TradingAccount,Withdrawal} from '@/types/trading';
 import {stageLedger,tradesByStage} from './stages';
+import {drawdownKind,drawdownTracker} from './drawdown';
 import {initialRisk,realizedR,type RiskTrade} from './risk';
 
 /**
@@ -119,9 +120,9 @@ export const activeRule=(account:Pick<TradingAccount,'accountType'|'currentPhase
 export function lossRoom(trades:Trade[],account:Pick<TradingAccount,'initialBalance'|'accountType'|'currentPhase'|'rules'>){
  const rule=activeRule(account);if(!rule)return null;
  const initial=new D(account.initialBalance),limit=initial.times(rule.maxLossLimit).div(100);
- let balance=initial,peak=initial;
- for(const t of trades.filter(t=>t.pnl!==null).sort(chronological)){balance=balance.plus(t.pnl!);peak=D.max(peak,balance);}
- const floor=rule.drawdownType==='trailing'?D.min(peak.minus(limit),initial):initial.minus(limit);
+ let balance=initial;const tracker=drawdownTracker(drawdownKind(rule.drawdownType),initial);
+ for(const t of trades.filter(t=>t.pnl!==null).sort(chronological)){balance=balance.plus(t.pnl!);tracker.move(balance,t.date);}
+ const floor=tracker.floor(limit);
  const room=balance.minus(floor);
  return {
   limit:limit.toNumber(),floor:floor.toNumber(),room:room.toNumber(),

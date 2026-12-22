@@ -1,6 +1,7 @@
 import {D,sum} from '../calculations/decimal';
 import {calculateAnalytics} from './journal';
 import {realizedR} from './risk';
+import {drawdownKind,drawdownTracker} from './drawdown';
 import type {AccountStage,Trade,TradingAccount,Withdrawal} from '@/types/trading';
 
 /**
@@ -65,28 +66,30 @@ export function stageLedger(stage:AccountStage,trades:Trade[],withdrawals:Withdr
   ...trades.filter(t=>t.pnl!==null).map((t):Event=>({at:tradeMoment(t),order:0,trade:t})),
   ...withdrawals.filter(w=>w.stageId===stage.id).map((w):Event=>({at:normalize(w.withdrawnAt),order:1,withdrawal:w})),
  ].sort((a,b)=>(a.at??'0000').localeCompare(b.at??'0000')||a.order-b.order||(a.trade&&b.trade?a.trade.sequence-b.trade.sequence:0));
- let balance=starting,peak=starting,anchor=starting;
+ let balance=starting,anchor=starting;const tracker=drawdownTracker(drawdownKind(stage.drawdownType),starting);
  const points:LedgerPoint[]=[{at:normalize(stage.startedAt),balance:starting.toNumber(),kind:'start',label:normalize(stage.startedAt).slice(0,10)}];
  for(const event of events){
-  if(event.trade){balance=balance.plus(event.trade.pnl!);peak=D.max(peak,balance);points.push({at:event.at,balance:balance.toNumber(),kind:'trade',label:event.trade.date??''});}
+  if(event.trade){balance=balance.plus(event.trade.pnl!);tracker.move(balance,event.trade.date);points.push({at:event.at,balance:balance.toNumber(),kind:'trade',label:event.trade.date??''});}
   else if(event.withdrawal){
    const w=event.withdrawal;
-   if(w.resetsBalance){balance=starting;peak=starting;anchor=starting;}
-   else{balance=balance.minus(w.grossProfitWithdrawn);anchor=balance;}
+   if(w.resetsBalance){balance=starting;tracker.reset(starting);anchor=starting;}
+   else{balance=balance.minus(w.grossProfitWithdrawn);tracker.move(balance,w.date);anchor=balance;}
    points.push({at:event.at,balance:balance.toNumber(),kind:'withdrawal',label:w.date});
   }
  }
  const closed=trades.filter(t=>t.pnl!==null),net=sum(closed.map(t=>t.pnl!));
  const own=withdrawals.filter(w=>w.stageId===stage.id);
  const limit=starting.times(stage.maxLossPct).div(100);
- const floor=stage.drawdownType==='trailing'?D.min(peak.minus(limit),starting):starting.minus(limit);
+ const floor=tracker.floor(limit,today);
+ // Trading days in the stage: days with at least one closed trade (for the minimum-days rule).
+ const tradingDays=new Set(closed.map(t=>t.date).filter(Boolean)).size;
  const room=balance.minus(floor);
  const target=stage.profitTargetPct===null?null:Number(stage.profitTargetPct),netPct=net.div(starting).times(100).toNumber();
  const dailyLimit=stage.dailyLossPct===null?null:starting.times(stage.dailyLossPct).div(100);
  const todayNet=today?sum(closed.filter(t=>t.date===today).map(t=>t.pnl!)):new D(0);
  const profitAvailable=D.max(0,balance.minus(anchor));
  return {
-  stageId:stage.id,points,operations:closed.length,open:trades.length-closed.length,
+  stageId:stage.id,points,operations:closed.length,tradingDays,minTradingDays:stage.minTradingDays??null,open:trades.length-closed.length,
   balance:balance.toNumber(),net:net.toNumber(),netPct,
   target:target===null?null:{targetPct:target,reachedPct:netPct,progressPct:Math.max(0,Math.min(100,netPct/target*100)),reached:netPct>=target},
   loss:{limit:limit.toNumber(),floor:floor.toNumber(),room:room.toNumber(),roomPctOfSize:room.div(starting).times(100).toNumber(),
@@ -141,4 +144,19 @@ export function nextStages(active:Pick<AccountStage,'stage'>|null,phaseCount:num
  if(active.stage==='funded')return ['breached'];
  const phase=stagePhase(active.stage)!;
  return [phase<phaseCount?`phase_${phase+1}`:'funded','breached'];
+}
+
+/**
+ * The funded header's figures (spec 2.1.4). The daily room today never exceeds what is left before the
+ * max-loss floor; a burned stage has no live progress (null).
+ */
+export function headerFigures(stage:Pick<AccountStage,'stage'>,ledger:Pick<ReturnType<typeof stageLedger>,'target'|'loss'|'daily'|'tradingDays'|'minTradingDays'>|null){
+ if(!ledger||stage.stage==='breached')return null;
+ const dailyRoom=ledger.daily===null?null:Math.max(0,Math.min(ledger.daily.room,ledger.loss.room));
+ return {
+  target:ledger.target?{progressPct:ledger.target.progressPct,reachedPct:ledger.target.reachedPct,targetPct:ledger.target.targetPct,reached:ledger.target.reached}:null,
+  loss:{usedPct:ledger.loss.usedPct,room:Math.max(0,ledger.loss.room),limit:ledger.loss.limit,breached:ledger.loss.breached},
+  dailyRoom,
+  days:ledger.minTradingDays===null||ledger.minTradingDays===undefined||ledger.minTradingDays===0?null:{done:ledger.tradingDays,required:ledger.minTradingDays,met:ledger.tradingDays>=ledger.minTradingDays},
+ };
 }

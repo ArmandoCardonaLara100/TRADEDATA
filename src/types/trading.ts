@@ -1,6 +1,7 @@
 export type Outcome = 'win' | 'loss' | 'breakeven' | 'open';
 export type AccountType = 'challenge' | 'funded' | 'own_capital' | 'demo';
-export type DrawdownType = 'static' | 'trailing';
+/** 'trailing' (older rows) means trailing_intraday; see lib/analytics/drawdown. */
+export type DrawdownType = 'static' | 'trailing' | 'trailing_eod' | 'trailing_intraday';
 export interface AccountRule {
  phaseNumber: number | null; profitTarget: string; maxLossLimit: string;
  dailyLossLimit: string; drawdownType: DrawdownType;
@@ -53,6 +54,8 @@ export interface AccountStage {
  startsAt?: string | null; endsAt?: string | null; startedAfterTradeId?: string | null; endedByTradeId?: string | null;
  /** The start was read in UTC because the user's time zone was never saved: the user confirms it. */
  needsZoneReview?: boolean;
+ /** Minimum trading days to pass this stage; null: no minimum. */
+ minTradingDays?: number | null;
 }
 export interface Withdrawal {
  id: string; accountId: string; stageId: string; withdrawnAt: string; date: string;
@@ -61,8 +64,10 @@ export interface Withdrawal {
 }
 export interface FirmTemplate {
  id: string; firm: string; program: string; note: string;
- phases: {profitTargetPct: number | null; maxLossPct: number; dailyLossPct: number | null; drawdownType: DrawdownType}[];
- funded: {profitTargetPct: number | null; maxLossPct: number; dailyLossPct: number | null; drawdownType: DrawdownType; profitSplitPct: number | null; resetsBalance: boolean};
+ phases: {profitTargetPct: number | null; maxLossPct: number; dailyLossPct: number | null; drawdownType: DrawdownType; minTradingDays?: number | null}[];
+ funded: {profitTargetPct: number | null; maxLossPct: number; dailyLossPct: number | null; drawdownType: DrawdownType; profitSplitPct: number | null; resetsBalance: boolean; minTradingDays?: number | null};
+ /** Where the values come from and when they were checked; `unverified` lists values the source does not state (e.g. 'funded.profitSplitPct'). */
+ sourceName?: string; sourceUrls?: string[]; verifiedOn?: string | null; unverified?: string[]; rulesNote?: string;
 }
 export type CountBy = 'idea' | 'execution';
 export type Units = 'usd' | 'pct' | 'r';
