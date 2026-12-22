@@ -964,6 +964,7 @@ export type Database = {
       move_trade_to_phase: { Args: { p_trade_id: string; p_stage_id: string }; Returns: Json }
       set_trade_excluded: { Args: { p_trade_id: string; p_excluded: boolean }; Returns: Json }
       move_trade_to_account: { Args: { p_trade_id: string; p_account_id: string }; Returns: Json }
+      stop_tracking_stages: { Args: { p_account_id: string; p_type: string }; Returns: Json }
       confirm_phase_boundary: { Args: { p_stage_id: string }; Returns: string }
       phase_proposals: { Args: { p_account_id: string }; Returns: { trade_id: string; stage_id: string | null; certain: boolean }[] }
       undo_last_stage: { Args: { p_account_id: string }; Returns: string }

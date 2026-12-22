@@ -39,6 +39,8 @@ export interface TradingAccount {
  color: string; defaultRiskPercent: string | null;
  /** Active stage, when the account tracks stages. */
  activeStage?: AccountStage | null;
+ /** Type before its stages were tracked ('unclassified' = none); null when not recorded. */
+ typeBeforeStages?: string | null;
 }
 export type StageKey = `phase_${number}` | 'funded' | 'breached';
 export interface AccountStage {

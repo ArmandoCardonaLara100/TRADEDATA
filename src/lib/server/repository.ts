@@ -33,7 +33,7 @@ import {toInsightUnit} from '../analytics/what-works';
 import {addDays,currenciesFor,localParts,newsHistory,newsWindowHits,nextHighImpact,toLocal,validTimeZone,weekStart} from '../analytics/economic';
 import {ensureCalendar,readEvents} from './economic-calendar';
 import {buildUnits,executionR} from '../analytics/multi-account';
-import {accountSchema,accountIdentitySchema,accountGroupSchema,stageSchema,phaseChangeSchema,movePhaseSchema,withdrawalSchema,ideaLevelsSchema,sessionStartSchema,sessionCloseSchema,sessionUpdateSchema,templateSchema,answersSchema,sessionRulesSchema,instrumentSpecSchema,tradeSchema,tradeIdeaSchema,scenarioSchema,reviewSubmissionSchema,reviewModerationSchema} from '../validation/schemas';
+import {accountSchema,accountIdentitySchema,accountGroupSchema,stageSchema,phaseChangeSchema,movePhaseSchema,stopTrackingSchema,withdrawalSchema,ideaLevelsSchema,sessionStartSchema,sessionCloseSchema,sessionUpdateSchema,templateSchema,answersSchema,sessionRulesSchema,instrumentSpecSchema,tradeSchema,tradeIdeaSchema,scenarioSchema,reviewSubmissionSchema,reviewModerationSchema} from '../validation/schemas';
 import type {AccountGroup,Bias,AccountRule,AccountStage,AccountType,AppNotification,CountBy,FirmTemplate,InstrumentSpec,Market,NotificationKind,NotificationPreference,NotificationType,TradingSession,SessionSummary,Withdrawal,DrawdownType,Period,SavedInstrument,SavedStrategy,Trade,TradingAccount,Units} from '@/types/trading';
 import type {Json} from '../supabase/types';
 import type {parseWorkbook} from '../import/workbook';
@@ -233,6 +233,11 @@ export async function moveTradeToPhase(userId:string,tradeId:string,raw:unknown)
  const result='stageId' in body?await db.rpc('move_trade_to_phase',{p_trade_id:tradeId,p_stage_id:body.stageId})
   :'excluded' in body?await db.rpc('set_trade_excluded',{p_trade_id:tradeId,p_excluded:body.excluded})
   :await db.rpc('move_trade_to_account',{p_trade_id:tradeId,p_account_id:body.accountId});
+ stageError(result.error);return result.data;
+}
+/** "Dejar de seguir etapas": the stages are archived (never deleted), the trades stay, the account takes the chosen type. */
+export async function stopTrackingStages(userId:string,accountId:string,raw:unknown){
+ const {accountType}=stopTrackingSchema.parse(raw),db=await supabaseServer(),result=await db.rpc('stop_tracking_stages',{p_account_id:accountId,p_type:accountType});
  stageError(result.error);return result.data;
 }
 /** The user confirms a boundary that was read without their saved time zone. */

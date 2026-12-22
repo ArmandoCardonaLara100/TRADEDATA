@@ -2,7 +2,7 @@ import {describe,expect,test} from 'vitest';
 import {calculateAnalytics} from '@/lib/analytics/journal';
 import {initialRisk,plannedR,realizedR} from '@/lib/analytics/risk';
 import {rSource} from '@/lib/analytics/r-multiple';
-import {formatR,money,percent,setFormatLanguage,signedMoney} from '@/lib/format';
+import {axisMoney,formatMonth,formatR,money,percent,setFormatLanguage,signedMoney} from '@/lib/format';
 import {scopedAnalytics} from '@/lib/analytics/multi-account';
 import {netBefore,stageAccount,tradesByStage} from '@/lib/analytics/stages';
 import type {AccountStage} from '@/types/trading';
@@ -100,5 +100,18 @@ describe('R and drawdown inside a phase',()=>{
   expect(netBefore(second,null)).toBe(0);
   const last=second.filter(t=>t.date!>='2026-11-25');
   expect(scopedAnalytics(last,[stageAccount(ACCOUNT_2_1,p2)],'idea',5000+netBefore(second,'2026-11-25')).maxDrawdown).toBeCloseTo(-250/5400*100,10);
+ });
+});
+
+describe('Part 0 — months and chart axes in the app’s language',()=>{
+ test('“2026-11” reads “nov 2026” / “Nov 2026”',()=>{
+  setFormatLanguage('es');expect(formatMonth('2026-11')).toBe('nov 2026');
+  setFormatLanguage('en');expect(formatMonth('2026-11')).toBe('Nov 2026');
+  expect(formatMonth('not a month')).toBe('not a month');setFormatLanguage('es');
+ });
+ test('negative axis money uses the minus sign and the currency: “−$400”',()=>{
+  for(const lang of ['es','en'] as const){setFormatLanguage(lang);
+   expect(axisMoney(-400)).toBe('−$400');expect(axisMoney(6900)).toBe('$6,900');expect(axisMoney(0)).toBe('$0');expect(axisMoney(-1250.4)).toBe('−$1,250');}
+  setFormatLanguage('en');expect(axisMoney(12500)).toBe('$12.5K');setFormatLanguage('es');expect(axisMoney(12500).replace(/\u00a0/g,' ')).toBe('$12.5 k');
  });
 });

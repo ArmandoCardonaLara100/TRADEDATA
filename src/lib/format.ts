@@ -34,6 +34,15 @@ export const money=(value:number|null,currency='USD')=>{
  // es-MX would write "USD 6,900.00": the narrow symbol keeps "$6,900.00" in both languages.
  return minus(nf(locale,{style:'currency',currency,currencyDisplay:locale==='es-MX'?'narrowSymbol':'symbol',minimumFractionDigits:2,maximumFractionDigits:2}).format(value));
 };
+/** A chart axis in money, without cents: "−$400", "$6,900", "$12.5K" (compact from 10,000). 'PCT' axes show %. */
+export const axisMoney=(value:number,currency='USD')=>{
+ if(!Number.isFinite(value))return '';
+ if(currency==='PCT')return percent(value);
+ const locale=formatLocale(),big=Math.abs(value)>=10000;
+ return minus(nf(locale,{style:'currency',currency,currencyDisplay:locale==='es-MX'?'narrowSymbol':'symbol',notation:big?'compact':'standard',maximumFractionDigits:big?1:0}).format(value));
+};
+/** A calendar month ("2026-11") as "nov 2026" / "Nov 2026"; anything else is returned unchanged. */
+export const formatMonth=(value:string)=>/^\d{4}-\d{2}$/.test(value)?df(formatLocale(),{month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(`${value}-15T12:00:00Z`)).replace(/\.(?=\s|$)/g,''):value;
 /** P&L: always signed ("+$500.00", "−$250.00"); zero stays unsigned (break-even). */
 export const signedMoney=(value:number,currency='USD')=>`${value>0?'+':''}${money(value,currency)}`;
 /** A plain number in the app's locale ("2,634.10", "12,500", "−109"). */

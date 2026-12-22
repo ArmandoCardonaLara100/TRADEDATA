@@ -25,8 +25,9 @@ function statusOf(stage:AccountStage,next:AccountStage|undefined):'active'|'pass
 export function PhaseTimeline({data,zone,currency,selected,onSelect}:{data:Data;zone:string;currency:string;selected:string|null;onSelect:(stageId:string)=>void}){
  const {t}=useLanguage(),stages=[...data.stages].sort((a,b)=>a.stageOrder-b.stageOrder);
  const when=(v:string|null|undefined)=>v?formatDate(v,{timeZone:zone,withTime:true}):t('phase.now');
- return <ol className="phase-timeline" aria-label={t('phase.timeline')}>{stages.map((stage,i)=>{
-  const ledger=data.ledgers.find(l=>l.stageId===stage.id),after=stage.stage==='breached',status=statusOf(stage,stages[i+1]);
+ // After the burn there is no phase: its trades are listed apart (spec 0.2).
+ return <ol className="phase-timeline" aria-label={t('phase.timeline')}>{stages.filter(s=>s.stage!=='breached').map(stage=>{
+  const ledger=data.ledgers.find(l=>l.stageId===stage.id),after=stage.stage==='breached',status=statusOf(stage,stages.find(s=>s.stageOrder===stage.stageOrder+1));
   const net=ledger?.net??0,count=after?data.trades.filter(tr=>tr.stageId===stage.id).length:ledger?.operations??0;
   return <li key={stage.id} className={`${after?'after-burn':`is-${status}`}${selected===stage.id?' selected':''}`}>
    <button type="button" onClick={()=>onSelect(stage.id)} aria-pressed={selected===stage.id}>

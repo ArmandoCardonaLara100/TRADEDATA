@@ -68,6 +68,8 @@ export const phaseChangeSchema=z.object({
  action:z.enum(['start','transition','edit','undo']),confirm:z.boolean().default(false),token:z.string().regex(/^[0-9a-f]{32}$/).nullable().default(null),
  keep:z.array(z.uuid()).max(5000).default([]),data:z.unknown().optional(),
 });
+/** "Dejar de seguir etapas": the type the account goes back to. */
+export const stopTrackingSchema=z.object({accountType:z.enum(['challenge','funded','own_capital','demo','unclassified'])}).strict();
 export const movePhaseSchema=z.union([z.object({stageId:z.uuid()}).strict(),z.object({excluded:z.boolean()}).strict(),z.object({accountId:z.uuid()}).strict()]);
 /** Rules and start of an account stage (phase 1, phase 2, funded, breached). */
 export const stageSchema=z.object({

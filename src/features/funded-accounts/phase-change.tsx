@@ -36,13 +36,14 @@ export function TradeLine({trade,currency,zone,t}:{trade:TradeLike;currency:stri
 
 export interface Boundary {tradeId:string|null;manual:boolean;startedAt:string}
 /** Which trade ended the phase: the ten most recent closed ones, or a date and time typed by hand. */
-export function BoundaryPicker({question,trades,currency,zone,value,onChange}:{question:string;trades:PhaseTrade[];currency:string;zone:string;value:Boundary;onChange:(value:Boundary)=>void}){
+export function BoundaryPicker({question,trades,currency,zone,value,onChange,confirmText}:{question:string;trades:PhaseTrade[];currency:string;zone:string;value:Boundary;onChange:(value:Boundary)=>void;confirmText?:string}){
  const {t}=useLanguage(),[shown,setShown]=useState(10);
  const closed=trades.filter(tr=>tr.pnl!==null&&tr.at),selected=closed.find(tr=>tr.id===value.tradeId);
  const list=closed.slice(0,shown);if(selected&&!list.includes(selected))list.push(selected);
  return <fieldset className="phase-picker">
   <legend>{question}</legend>
-  <p className="phase-picker-hint">{closed.length?t('phase.pickHint'):t('phase.noClosed')}</p>
+  {/* With a pass or burn sentence, that sentence is the explanation; the generic hint would contradict a burn. */}
+  {(!confirmText||!closed.length)&&<p className="phase-picker-hint">{closed.length?t('phase.pickHint'):t('phase.noClosed')}</p>}
   {closed.length>0&&<p className="phase-picker-hint faint">{fill(t('phase.pickRecent'),{count:list.length,zone})}</p>}
   {closed.length>0&&<div className="phase-options">
    {list.map(tr=><label key={tr.id} className="phase-option"><input type="radio" name="phase-boundary" checked={!value.manual&&value.tradeId===tr.id} onChange={()=>onChange({...value,manual:false,tradeId:tr.id})}/><TradeLine trade={tr} currency={currency} zone={zone} t={t}/></label>)}
@@ -51,6 +52,7 @@ export function BoundaryPicker({question,trades,currency,zone,value,onChange}:{q
   <div className="phase-options">
    <label className="phase-option"><input type="radio" name="phase-boundary" checked={value.manual} onChange={()=>onChange({...value,manual:true})}/><span className="phase-trade"><strong>{t('phase.manual')}</strong></span></label>
   </div>
+  {confirmText&&(value.manual||value.tradeId)&&<p className="info-note" role="status">{confirmText}</p>}
   {value.manual&&<Field label={t('phase.manual')} hint={fill(t('phase.manualHint'),{zone})}><input type="datetime-local" step="1" required value={value.startedAt} onChange={e=>onChange({...value,startedAt:e.target.value})}/></Field>}
  </fieldset>;
 }
@@ -92,7 +94,8 @@ export function ChangePreview({accountId,request,initial,currency,danger,first,o
 /** The account's trades and the phase each one counts in; unclear ones first, to confirm. */
 export function PhaseTrades({trades:all,stages,currency,zone,onMoved,choice,onChoice}:{trades:PhaseTrade[];stages:AccountStage[];currency:string;zone:string;onMoved:(text:string)=>void;choice:string|null;onChoice:(value:string)=>void}){
  // Trades outside the funded record are listed after the burn, not here.
- const {t}=useLanguage(),trades=all.filter(tr=>tr.status!=='excluded'),review=trades.filter(tr=>tr.status==='review').length;
+ // Trades after the burn (or outside the record) are listed only in their own section (spec 0.2).
+ const {t}=useLanguage(),phases=stages.filter(s=>s.stage!=='breached'),trades=all.filter(tr=>tr.status!=='excluded'&&phases.some(s=>s.id===tr.stageId)),review=trades.filter(tr=>tr.status==='review').length;
  const setChoice=onChoice,[moving,setMoving]=useState<{trade:PhaseTrade;to:string}|null>(null),[shown,setShown]=useState(10),[busy,setBusy]=useState(''),[error,setError]=useState('');
  const filter=choice==='review'&&!review?'all':choice??(review?'review':'all');
  const list=trades.filter(tr=>filter==='all'||(filter==='review'?tr.status==='review':tr.stageId===filter));
@@ -103,7 +106,7 @@ export function PhaseTrades({trades:all,stages,currency,zone,onMoved,choice,onCh
   catch(e){setError(phaseError(e,t));}finally{setBusy('');}
  }
  return <Panel className="phase-trades-panel" title={t('phase.trades')} description={t('phase.tradesHint')} actions={<select className="filter-control" aria-label={t('phase.filter')} value={filter} onChange={e=>{setChoice(e.target.value);setShown(10);}}>
-   {review>0&&<option value="review">{fill(t('phase.filterReview'),{count:review})}</option>}<option value="all">{t('phase.filterAll')}</option>{stages.map(s=><option key={s.id} value={s.id}>{phaseLabel(s.stage,t)}</option>)}</select>}>
+   {review>0&&<option value="review">{fill(t('phase.filterReview'),{count:review})}</option>}<option value="all">{t('phase.filterAll')}</option>{phases.map(s=><option key={s.id} value={s.id}>{phaseLabel(s.stage,t)}</option>)}</select>}>
   <div className="phase-trades">
    <ErrorMessage error={error}/>
    {!list.length&&<Empty title={t('phase.trades')} description={t('phase.emptyFilter')}/>}
@@ -112,7 +115,7 @@ export function PhaseTrades({trades:all,stages,currency,zone,onMoved,choice,onCh
     <span className="phase-trade-actions">
      {tr.status==='review'&&!tr.closeKnown&&tr.at&&<small className="phase-tag">{t('phase.noClose')}</small>}{tr.status==='manual'&&<small className="phase-tag">{t('phase.manualTag')}</small>}
      {tr.status==='review'&&tr.stageId&&<Button variant="secondary" loading={busy===tr.id} onClick={()=>void move(tr,tr.stageId!)}>{fill(t('phase.confirmHere'),{phase:name(tr.stageId)})}</Button>}
-     {stages.length>1&&<select className="filter-control" aria-label={fill(t('phase.moveTo'),{n:tr.sequence})} disabled={busy===tr.id} value={tr.stageId??''} onChange={e=>{const to=e.target.value;if(to&&to!==tr.stageId)setMoving({trade:tr,to});}}>{stages.map(s=><option key={s.id} value={s.id}>{phaseLabel(s.stage,t)}</option>)}</select>}
+     {phases.length>1&&<select className="filter-control" aria-label={fill(t('phase.moveTo'),{n:tr.sequence})} disabled={busy===tr.id} value={tr.stageId??''} onChange={e=>{const to=e.target.value;if(to&&to!==tr.stageId)setMoving({trade:tr,to});}}>{phases.map(s=><option key={s.id} value={s.id}>{phaseLabel(s.stage,t)}</option>)}</select>}
     </span></li>)}</ul>
    {list.length>shown&&<Button variant="ghost" onClick={()=>setShown(n=>n+20)}>{t('phase.showMore')}</Button>}
   </div>
