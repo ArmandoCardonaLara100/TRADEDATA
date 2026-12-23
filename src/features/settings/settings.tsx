@@ -1,4 +1,5 @@
 'use client';
+import {usernameError} from '@/lib/community/username';
 import {fill} from '@/lib/message-format';
 import {useEffect,useRef,useState,type KeyboardEvent} from 'react';
 import {useTheme} from 'next-themes';
@@ -65,7 +66,7 @@ function ProfileTab(){
  const [browserZone,setBrowserZone]=useState('UTC'),[zoneList,setZoneList]=useState<string[]>([]);
  useEffect(()=>{setBrowserZone(Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC');setZoneList(zones());},[]);
  const file=useRef<HTMLInputElement>(null);
- async function run(key:string,work:()=>Promise<unknown>,done:string){setBusy(key);setError('');try{await work();await refresh();notify(done);}catch(e){setError(message(e));}finally{setBusy('');}}
+ async function run(key:string,work:()=>Promise<unknown>,done:string){setBusy(key);setError('');try{await work();await refresh();notify(done);}catch(e){setError(key==='username'?usernameError(e,t):message(e));}finally{setBusy('');}}
  const saveProfile=(body:Record<string,unknown>,key:string)=>run(key,()=>api('/api/profile',{method:'PATCH',body:JSON.stringify(body)}),t('settings.saved'));
  async function pick(f:File|undefined){if(!f)return;if(!/^image\/(jpeg|png|webp)$/.test(f.type)){setError(t('settings.avatarType'));return;}
   try{const avatar=await resizeAvatar(f);await saveProfile({avatar},'avatar');}catch{setError(t('settings.avatarTooLarge'));}finally{if(file.current)file.current.value='';}}
@@ -86,7 +87,7 @@ function ProfileTab(){
     <Button variant="secondary" loading={busy==='name'} disabled={!name.trim()||name.trim()===profile.name}>{t('settings.save')}</Button>
    </form>
    <form className="settings-form" onSubmit={e=>{e.preventDefault();void run('username',()=>api('/api/profile/username',{method:'PUT',body:JSON.stringify({username})}),t('settings.saved'));}}>
-    <Field label={t('settings.username')} hint={t('settings.usernameHint')}><div className="input-prefix"><span>@</span><input maxLength={30} pattern="[A-Za-z0-9_.]{3,30}" value={username} onChange={e=>setUsername(e.target.value)}/></div></Field>
+    <Field label={t('settings.username')} hint={t('settings.usernameHint')}><div className="input-prefix"><span>@</span><input maxLength={20} pattern="[A-Za-z0-9_]{3,20}" value={username} onChange={e=>setUsername(e.target.value)}/></div></Field>
     <Button variant="secondary" loading={busy==='username'} disabled={!username||username===profile.username}>{t('settings.save')}</Button>
    </form>
    <div className="settings-form">

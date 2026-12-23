@@ -1,6 +1,7 @@
 /** Copy for the community foundation (Part 4). ES and EN keep identical keys (tested). */
 export const communityMessages={
  en:{
+  'cm.username.format':'Use 3 to 20 letters, numbers or underscores.','cm.username.taken':'That username is taken.','cm.username.reserved':'That username is reserved. Choose another one.',
   'cm.more':'More options','cm.report':'Report','cm.block':'Block user','cm.unblock':'Unblock','cm.reportTitle':'Report','cm.reportText':'Tell us what is wrong. The moderators review every report.',
   'cm.reason':'Reason','cm.details':'More details (optional)','cm.send':'Send report','cm.reported':'Thanks. The moderators will review it.','cm.blockTitle':'Block {name}?',
   'cm.blockText':'You will not see each other’s content, and they cannot follow you, comment or send you a request. They are not told.','cm.blocked':'{name} is blocked.','cm.unblocked':'{name} is unblocked.',
@@ -31,6 +32,7 @@ export const communityMessages={
   'cm.mod.reportedBy':'Reported by {name} · {reason}','cm.mod.count':'{count, plural, one {# open report} other {# open reports}}',
  },
  es:{
+  'cm.username.format':'Usa de 3 a 20 letras, números o guiones bajos.','cm.username.taken':'Ese nombre de usuario ya está en uso.','cm.username.reserved':'Ese nombre de usuario está reservado. Elige otro.',
   'cm.more':'Más opciones','cm.report':'Reportar','cm.block':'Bloquear usuario','cm.unblock':'Desbloquear','cm.reportTitle':'Reportar','cm.reportText':'Cuéntanos qué está mal. Los moderadores revisan cada reporte.',
   'cm.reason':'Motivo','cm.details':'Más detalles (opcional)','cm.send':'Enviar reporte','cm.reported':'Gracias. Los moderadores lo revisarán.','cm.blockTitle':'¿Bloquear a {name}?',
   'cm.blockText':'Dejarán de ver el contenido del otro, y no podrá seguirte, comentar ni enviarte solicitudes. No se le avisa.','cm.blocked':'{name} está bloqueado.','cm.unblocked':'{name} ya no está bloqueado.',

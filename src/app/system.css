@@ -302,6 +302,8 @@ article.session-card{display:flex;flex-direction:column;gap:8px;padding:0;overfl
 .rules-list{margin:0;padding-left:22px;display:grid;gap:10px;font-size:15px;line-height:1.5}
 .community-gate{display:grid;gap:10px}.community-gate .gate-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}.community-gate .gate-row p{margin:0;font-size:13px}
 .gate-ok{display:flex;gap:6px;align-items:center;margin:0;font-size:13px;color:var(--profit)}
+.trader-profile .shared-trade-card{display:grid;gap:16px;padding:24px}
+@media(max-width:700px){.trader-profile .shared-trade-card{padding:16px;gap:14px}}
 .profile-head{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
 .profile-id{flex:1;min-width:200px}.profile-id h1{margin:0;font-size:24px}.profile-id p{margin:2px 0}
 .profile-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}

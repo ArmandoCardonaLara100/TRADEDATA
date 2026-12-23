@@ -36,7 +36,7 @@ function ModItem({item,onAct,pending=false,suspended=false}:{item:Item;onAct:(ac
   {item.reporter&&<p className="muted small">{fill(t('cm.mod.reportedBy'),{name:item.reporter.name,reason:t(`cm.reason.${item.reason}` as MessageKey)})}{item.reports&&item.reports>1?` · ${fill(t('cm.mod.count'),{count:item.reports})}`:''}</p>}
   {item.details&&<p className="mod-details">“{item.details}”</p>}
   {text&&<blockquote className="mod-content">{text}</blockquote>}
-  {c.symbol!==undefined&&<p className="muted small">{String(c.symbol)} · {String(c.direction??'')} · {String(c.visibility??'')}</p>}
+  {c.symbol!==undefined&&<p className="muted small">{[c.symbol,c.direction,c.visibility].filter(v=>v!==undefined&&v!==null&&v!=='').map(String).join(' · ')}</p>}
   <label className="field"><span>{t('cm.mod.reason')}</span><input value={reason} maxLength={500} onChange={e=>setReason(e.target.value)}/></label>
   <div className="mod-actions">
    {pending&&<Button variant="secondary" loading={busy==='approve'} disabled={reason.trim().length<3} onClick={()=>void run('approve')}>{t('cm.mod.approve')}</Button>}

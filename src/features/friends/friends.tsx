@@ -1,5 +1,6 @@
 'use client';
 import {ReportBlock} from '@/features/community/report-block';
+import {usernameError} from '@/lib/community/username';
 import {Connections} from '@/features/community/connections';
 import {useCallback,useEffect,useMemo,useState,type FormEvent} from 'react';
 import {Bookmark,Check,Copy,Heart,MessageCircle,Trash2,X} from 'lucide-react';
@@ -83,7 +84,7 @@ export function Friends(){
 function MeCard({overview,onSaved}:{overview:Overview;onSaved:()=>void}){
  const {t}=useLanguage(),{notify}=useWorkspace(),[username,setUsername]=useState(overview.me.username||''),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const link=typeof window==='undefined'?'':`${window.location.origin}/friends?invite=${overview.me.inviteCode}`;
- async function save(e:FormEvent){e.preventDefault();setBusy(true);setError('');try{await api('/api/profile/username',{method:'PUT',body:JSON.stringify({username})});notify(t('friends.usernameSaved'));onSaved();}catch(err){setError(message(err));}finally{setBusy(false);}}
+ async function save(e:FormEvent){e.preventDefault();setBusy(true);setError('');try{await api('/api/profile/username',{method:'PUT',body:JSON.stringify({username})});notify(t('friends.usernameSaved'));onSaved();}catch(err){setError(usernameError(err,t));}finally{setBusy(false);}}
  return <Panel><form className="panel-body form-stack me-card" onSubmit={save}><ErrorMessage error={error}/>
   <Field label={t('friends.username')} hint={t('friends.usernameHint')}><div className="inline-field"><span>@</span><input value={username} maxLength={20} onChange={e=>setUsername(e.target.value.toLowerCase())}/><Button variant="secondary" loading={busy}>{t('friends.usernameSave')}</Button></div></Field>
   <div className="field"><span>{t('friends.invite')}</span><div className="inline-field"><input readOnly value={link} onFocus={e=>e.target.select()}/><Button type="button" variant="secondary" onClick={()=>void navigator.clipboard?.writeText(link).then(()=>notify(t('friends.copied')))}><Copy size={14}/>{t('friends.copy')}</Button></div></div>

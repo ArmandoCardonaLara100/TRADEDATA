@@ -62,7 +62,7 @@ export function TraderProfile({profile:p,stats,signedIn}:{profile:PublicProfile|
      </dl>
      {stats.rCurve&&stats.rCurve.length>1&&<div className="verified-curve" role="img" aria-label={t('cm.stat.r_curve')}><h3>{t('cm.stat.r_curve')}</h3>
       <ResponsiveContainer width="100%" height={180}><AreaChart data={stats.rCurve.map((v,i)=>({i,v}))} margin={{top:6,right:8,left:0,bottom:0}}>
-       <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false}/><XAxis dataKey="i" hide/><YAxis width={40} stroke="var(--muted)" fontSize={11} tickLine={false} axisLine={false} tickFormatter={v=>`${v}R`}/>
+       <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false}/><XAxis dataKey="i" hide/><YAxis width={58} stroke="var(--muted)" fontSize={11} tickLine={false} axisLine={false} tickFormatter={v=>formatR(Number(v))}/>
        <ReferenceLine y={0} stroke="var(--muted)"/><Area dataKey="v" stroke="var(--primary)" fill="var(--primary)" fillOpacity={0.15} isAnimationActive={false}/>
       </AreaChart></ResponsiveContainer></div>}
     </>}
