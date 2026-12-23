@@ -8,12 +8,12 @@ import {ScenarioActions} from '@/features/workspace/scenarios';
 import {useWorkspace} from '@/features/workspace/context';
 import {useLanguage,type MessageKey} from '@/lib/i18n';
 import {fill} from '@/lib/message-format';
-import {money,percent,axisPercent,formatR,formatDate,formatLocale} from '@/lib/format';
+import {money,number,percent,axisPercent,formatR,formatDate} from '@/lib/format';
 import {InfoTip} from '@/components/info-tip';
 import {LAST_FUNDING_KEY,summarizeFunding} from '@/lib/report/simulation-summary';
 import {api,message} from '@/lib/client';
 import {trackAnalytics,useAnalyticsView} from '@/lib/analytics/client';
-import {applyTemplate,defaultScenario,engineInput,fromLegacy,fundingScenarioSchema,SIM_PATHS,type FundingScenario} from '@/lib/simulation/funding-input';
+import {applyTemplate,defaultScenario,engineInput,fromLegacy,fundingScenarioSchema,SIM_PATHS,SIM_FUNDED_MONTHS,type FundingScenario} from '@/lib/simulation/funding-input';
 import {bankroll,SAFETY_TRADE_CAP,type FailReason,type FundingPhase,type FundingResult} from '@/lib/simulation/funding';
 import type {bestRisk} from '@/lib/simulation/funding';
 import type {FundingReply} from '@/workers/funding-messages';
@@ -131,7 +131,7 @@ export function FundingSimulator(){
       <Num label={t('sim.firstPayout')} value={s.funded.firstPayoutDays} min={0} max={365} step={1} onChange={v=>setFunded({firstPayoutDays:Number.isFinite(v)?Math.round(v):0})}/>
      </div><DrawdownChoice name="sim-dd-funded" value={s.funded.drawdown} onChange={kind=>setFunded({drawdown:kind})}/></fieldset>
     </section>
-    <section className="sim-section"><h2>{t('sim.simulation')}</h2><p className="muted small">{t('sim.simulationText')}</p>
+    <section className="sim-section"><h2>{t('sim.simulation')}</h2><p className="muted small">{fill(t('sim.simulationText'),{paths:number(SIM_PATHS,0),months:number(SIM_FUNDED_MONTHS,0)})}</p>
      <div className="sim-seed"><Num label={t('sim.seed')} value={s.seed} min={0} step={1} onChange={v=>set('seed',Number.isFinite(v)?Math.max(0,Math.round(v))>>>0:0)}/>
       <Button type="button" variant="secondary" onClick={()=>{const next={...s,seed:newSeed()};setS(next);run(next);}}><Shuffle size={15}/>{t('sim.newSeed')}</Button></div>
      <Button className="full-width" loading={busy} onClick={()=>run(s)}><Play size={15}/>{busy?fill(t('sim.running'),{pct:percent(progress*100,0)}):t('sim.run')}</Button>
@@ -156,8 +156,8 @@ function Results({result:r,sweep,currency,routes,setRoutes,usingTrades,budget,fe
    <div className="sim-headline-main"><span className="eyebrow">{t('sim.headline')}</span><strong className="sim-big">{pct(r.pPass)}</strong>
     <span className="muted">{fill(t('sim.interval'),{lo:pct(r.ci[0]),hi:pct(r.ci[1])})}</span></div>
    <ul className="sim-phase-rates">{r.phases.map((p,i)=><li key={i}>{fill(t('sim.phaseRate'),{n:i+1,rate:pct(p.rate)})}</li>)}
-    <li>{r.medianDaysToPass===null?t('sim.noPass'):fill(t('sim.medianDays'),{days:Math.round(r.medianDaysToPass)})}</li></ul>
-   {failed>0&&<div className="sim-reasons"><h3>{t('sim.reasons')}</h3>{REASONS.map(k=><div key={k} className="sim-reason"><span>{t(`sim.reason.${k}` as MessageKey)}<InfoTip label={t(`sim.reason.${k}` as MessageKey)} text={fill(t(`sim.reasonTip.${k}` as MessageKey),{cap:SAFETY_TRADE_CAP.toLocaleString(formatLocale())})}/></span>
+    <li>{r.medianDaysToPass===null?t('sim.noPass'):fill(t('sim.medianDays'),{days:number(Math.round(r.medianDaysToPass),0)})}</li></ul>
+   {failed>0&&<div className="sim-reasons"><h3>{t('sim.reasons')}</h3>{REASONS.map(k=><div key={k} className="sim-reason"><span>{t(`sim.reason.${k}` as MessageKey)}<InfoTip label={t(`sim.reason.${k}` as MessageKey)} text={fill(t(`sim.reasonTip.${k}` as MessageKey),{cap:number(SAFETY_TRADE_CAP,0)})}/></span>
     <div className="sim-reason-bar" aria-hidden="true"><span style={{width:`${r.reasons[k]/r.paths*100}%`}}/></div><strong>{pct(r.reasons[k]/r.paths)}</strong></div>)}</div>}
   </Panel>
   <Panel title={t(routes?'sim.routes':'sim.fan')} actions={<label className="sim-toggle"><span>{t('sim.routes')}</span><span className="switch-control"><input type="checkbox" role="switch" checked={routes} onChange={e=>setRoutes(e.target.checked)}/><i aria-hidden="true"/></span></label>}>
@@ -183,7 +183,7 @@ function Results({result:r,sweep,currency,routes,setRoutes,usingTrades,budget,fe
    </>}
   </Panel>
   <p className="sim-disclaimer">{usingTrades?fill(t('sim.disclaimer'),{count:r.sampleSize}):t('sim.disclaimerManual')}</p>
-  <p className="muted small sim-timing">{fill(t('sim.timing'),{paths:r.paths.toLocaleString(),seconds:(r.elapsedMs/1000).toFixed(2),seed:r.seed})}</p>
+  <p className="muted small sim-timing">{fill(t('sim.timing'),{paths:number(r.paths,0),seconds:number(r.elapsedMs/1000,2,2),seed:r.seed})}</p>
  </>;
 }
 
@@ -191,9 +191,9 @@ function Results({result:r,sweep,currency,routes,setRoutes,usingTrades,budget,fe
 function BankrollFacts({pPass,fee,budget}:{pPass:number;fee:number;budget:number}){
  const {t}=useLanguage(),{attempts,pAny,for90}=bankroll(pPass,fee,budget);
  return <>
-  <div className="metric"><div className="metric-label">{t('sim.attempts')}</div><div className="metric-value">{attempts===null?t('sim.attemptsFree'):attempts}</div></div>
+  <div className="metric"><div className="metric-label">{t('sim.attempts')}</div><div className="metric-value">{attempts===null?t('sim.attemptsFree'):number(attempts,0)}</div></div>
   <div className="metric"><div className="metric-label">{t('sim.pAny')}</div><div className="metric-value">{percent(pAny*100,1)}</div></div>
-  <div className="metric"><div className="metric-label">{t('sim.for90')}</div><div className="metric-value">{for90===null?t('sim.never'):for90}</div></div>
+  <div className="metric"><div className="metric-label">{t('sim.for90')}</div><div className="metric-value">{for90===null?t('sim.never'):number(for90,0)}</div></div>
  </>;
 }
 

@@ -23,7 +23,6 @@ export function SharedTradePage({token,trade,signedIn=false}:{token:string;trade
   <header className="share-public-header"><a className="share-home" href="https://tradingdata.tech/" aria-label={t('share.back')}><ArrowLeft size={17}/><Brand themeAware/></a><div><LanguageSelect compact/><ThemeSelect compact/></div></header>
   <article className="shared-trade-card">
    {trade.access==='owner'&&trade.state!=='visible'&&<p className="state-note">{t(trade.state==='pending'?'cm.state.pending':'cm.state.hidden')}</p>}
-   {trade.access==='owner'&&trade.visibility==='private'&&<p className="info-note">{t('cm.share.privateHint')}</p>}
    <header className="shared-trade-heading"><div><span className="eyebrow">{t('cm.card.title')}</span>
     <h1 className="inline-instrument"><InstrumentIcon symbol={trade.symbol} size={22}/>{trade.symbol||t('journal.unspecified')}{trade.direction&&<span className={`direction-badge ${trade.direction}`}>{t(`share.${trade.direction}` as MessageKey)}</span>}</h1>
     <p>{trade.date?formatDate(trade.date):t('journal.noDate')} · {trade.owner.username?<a className="text-link" href={`/@${trade.owner.username}`}>{fill(t('cm.card.by'),{name:trade.owner.name})}</a>:fill(t('cm.card.by'),{name:trade.owner.name})}</p></div>

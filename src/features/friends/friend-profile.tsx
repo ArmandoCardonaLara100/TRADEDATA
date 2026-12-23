@@ -202,7 +202,7 @@ function FriendFundingSim({data,name}:{data:Dataset;name:string}){
  if(!result)return <Panel><Empty title={t('friendView.noData')} description={t('friendView.simNoR')}/></Panel>;
  const reasons:FailReason[]=['daily','max','unresolved'];
  return <>
-  <p className="friend-amounts-note">{fill(t('friendView.simNote'),{name,count:sample.values.length,paths:FRIEND_SIM_PATHS.toLocaleString()})}{sample.withoutR>0?` ${fill(t('sim.sampleSkipped'),{count:sample.withoutR})}`:''}</p>
+  <p className="friend-amounts-note">{fill(t('friendView.simNote'),{name,count:sample.values.length,paths:number(FRIEND_SIM_PATHS,0)})}{sample.withoutR>0?` ${fill(t('sim.sampleSkipped'),{count:sample.withoutR})}`:''}</p>
   <div className="metric-grid"><Metric label={t('sim.headline')} value={percent(result.pPass*100)} detail={fill(t('sim.interval'),{lo:percent(result.ci[0]*100),hi:percent(result.ci[1]*100)})} tone="positive"/>
    {reasons.map(k=><Metric key={k} label={t(`sim.reason.${k}` as MessageKey)} value={percent(result.reasons[k]/result.paths*100)}/>)}
    <Metric label={t('friendView.simMedian')} value={result.medianDaysToPass===null?'—':number(Math.round(result.medianDaysToPass),0)}/></div>
