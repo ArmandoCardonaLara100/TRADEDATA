@@ -89,8 +89,8 @@ const en:HelpTopic[]=[
  {module:'simulator',title:'Funding simulator',tour:[
   {target:['sim-inputs','nav-funding-simulator'],title:'Your trades or your numbers',text:'“My trades” replays the R of your own closed trades. Manual uses a win rate and average win and loss.'},
   {target:['sim-rules','sim-inputs'],title:'The firm’s rules',text:'Pick a template or write the rules: target, max and daily loss, drawdown type, minimum days, split and payouts.'},
-  {target:['sim-headline','sim-inputs'],title:'How likely you are to pass',text:'10 000 simulated attempts. The range shows how sure the number is; below it, why the others failed.'},
-  {target:['sim-money','sim-inputs'],title:'Is it worth the fee?',text:'Expected value per attempt, the pass rate you need to break even, your budget and the risk with the best expected value.'},
+  {target:['sim-headline','sim-inputs'],title:'The answer',text:'Out of 100 challenges, how many pass and how many pay you at least once, and what each attempt is worth after its cost. Every (i) explains the calculation.'},
+  {target:['sim-money','sim-inputs'],title:'How much to risk',text:'The same 10,000 attempts with each risk per trade: how often you pass, how long it takes and what each attempt is worth. Below, your budget as a business.'},
  ],faq:[
   {q:'Where do the numbers come from?',a:'In “My trades”, every simulated trade is one of your own closed trades, drawn at random (with repetition), scaled to the risk you choose.'},
   {q:'Why does the seed matter?',a:'The same seed gives exactly the same result, so you can compare settings fairly. “Change seed” runs a new set of attempts.'},
@@ -167,8 +167,8 @@ const es:HelpTopic[]=[
  {module:'simulator',title:'Simulador de fondeo',tour:[
   {target:['sim-inputs','nav-funding-simulator'],title:'Tus trades o tus números',text:'«Mis trades» repite la R de tus propios trades cerrados. El modo manual usa un % de acierto y la ganancia y pérdida promedio.'},
   {target:['sim-rules','sim-inputs'],title:'Las reglas de la firma',text:'Elige una plantilla o escribe las reglas: objetivo, pérdida máxima y diaria, tipo de drawdown, días mínimos, reparto y pagos.'},
-  {target:['sim-headline','sim-inputs'],title:'Qué tan probable es pasar',text:'10 000 intentos simulados. El rango dice qué tan seguro es el número; debajo, por qué fallaron los demás.'},
-  {target:['sim-money','sim-inputs'],title:'¿Vale lo que cuesta?',text:'Valor esperado por intento, el % de aprobación que necesitas para no perder, tu presupuesto y el riesgo con mejor valor esperado.'},
+  {target:['sim-headline','sim-inputs'],title:'La respuesta',text:'De cada 100 challenges, cuántos pasan y cuántos te pagan al menos una vez, y lo que vale cada intento ya restado su costo. Cada (i) explica el cálculo.'},
+  {target:['sim-money','sim-inputs'],title:'Cuánto arriesgar',text:'Los mismos 10,000 intentos con cada riesgo por trade: qué tan seguido pasas, cuánto tardas y lo que vale cada intento. Abajo, tu presupuesto como negocio.'},
  ],faq:[
   {q:'¿De dónde salen los números?',a:'En «Mis trades», cada trade simulado es uno de tus trades cerrados, elegido al azar (con repetición) y escalado al riesgo que elijas.'},
   {q:'¿Para qué sirve la semilla?',a:'La misma semilla da exactamente el mismo resultado, así comparas ajustes de forma justa. «Cambiar semilla» corre otro conjunto de intentos.'},

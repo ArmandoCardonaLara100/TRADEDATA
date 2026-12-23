@@ -22,7 +22,8 @@ const base={scope:'all',countBy:'execution' as const,from:'2026-09-09',to:'2026-
 
 /** Text shown on the pages: pdfkit writes each run as a hex string. */
 function pdfStrings(pdf:Buffer){
- const raw=pdf.toString('latin1');
+ // The trailer's /ID is a hash of the file, not text: leave it out (its bytes can be any character).
+ const raw=pdf.toString('latin1').replace(/\/ID\s*\[[^\]]*\]/g,'');
  return [...raw.matchAll(/<([0-9a-f]+)>/gi)].map(m=>Buffer.from(m[1],'hex').toString('latin1')).join('');
 }
 const pageCount=(pdf:Buffer)=>(pdf.toString('latin1').match(/\/Type \/Page\b/g)||[]).length;

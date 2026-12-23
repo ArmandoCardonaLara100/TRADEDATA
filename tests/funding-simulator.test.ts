@@ -22,8 +22,8 @@ describe('Simulador de fondeo — spec tests',()=>{
   const r=runFunding(base({winRate:0,phases:[phase({dailyLossPct:2})]}),{fan:true});
   expect(r.passed).toBe(0);expect(r.reasons.daily).toBe(r.paths);
   // Every path stops on the first day (its curve has one point after the start).
-  expect(r.routes.every(route=>route.length===2)).toBe(true);
-  expect(r.routes[0][1]).toBeCloseTo(-2,6);
+  expect(r.sample).toHaveLength(90);expect(r.sample.every(path=>path.points.length===2&&path.end==='loss')).toBe(true);
+  expect(r.sample[0].points[1]).toBeCloseTo(-2,6);
  });
  test('3. each drawdown model: static, end of day, real time (scripted trades)',()=>{
   // Day 1: +6 %, −3 %. Day 2: −5 %. Max loss 10 % (= $1 000 on $10 000), risk 1 % → R values in %.

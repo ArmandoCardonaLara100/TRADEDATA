@@ -5,7 +5,7 @@
  * provider calls setFormatLanguage() on every render, so a language change re-formats without a reload.
  * Formatting is display only: stored values, CSV/Excel exports and API payloads keep their raw forms.
  *
- * Rules: negative numbers use the true minus sign (−); P&L always carries a sign (+ / −);
+ * Rules: negative numbers use the true minus sign (−), and a value that rounds to zero has no sign (never "−0.0"); P&L always carries a sign (+ / −);
  * percentages have exactly one decimal and a space before % ("75.0 %"); R has one decimal and a
  * space before R ("+1.0 R"); dates read "3 nov 2026" / "Nov 3, 2026".
  */
@@ -32,7 +32,7 @@ export const money=(value:number|null,currency='USD')=>{
  if(currency==='PCT')return percent(value);
  const locale=formatLocale();
  // es-MX would write "USD 6,900.00": the narrow symbol keeps "$6,900.00" in both languages.
- return minus(nf(locale,{style:'currency',currency,currencyDisplay:locale==='es-MX'?'narrowSymbol':'symbol',minimumFractionDigits:2,maximumFractionDigits:2}).format(value));
+ return minus(nf(locale,{style:'currency',currency,currencyDisplay:locale==='es-MX'?'narrowSymbol':'symbol',minimumFractionDigits:2,maximumFractionDigits:2,signDisplay:'negative'}).format(value));
 };
 /** A chart axis in money, without cents: "−$400", "$6,900", "$12.5K" (compact from 10,000). 'PCT' axes show %. */
 export const axisMoney=(value:number,currency='USD')=>{
@@ -43,10 +43,35 @@ export const axisMoney=(value:number,currency='USD')=>{
 };
 /** A calendar month ("2026-11") as "nov 2026" / "Nov 2026"; anything else is returned unchanged. */
 export const formatMonth=(value:string)=>/^\d{4}-\d{2}$/.test(value)?df(formatLocale(),{month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(`${value}-15T12:00:00Z`)).replace(/\.(?=\s|$)/g,''):value;
+/** Money with a chosen number of decimals ("$1,356", "−$100", "$1,356.40"): headline figures and equations. */
+export const moneyDigits=(value:number|null,currency='USD',digits=0)=>{
+ if(value===null||!Number.isFinite(value))return '—';
+ const locale=formatLocale();
+ const rounded=Math.round(value*10**digits)/10**digits||0;
+ return minus(nf(locale,{style:'currency',currency,currencyDisplay:locale==='es-MX'?'narrowSymbol':'symbol',minimumFractionDigits:digits,maximumFractionDigits:digits}).format(rounded));
+};
+/** Signed money with a chosen number of decimals ("+$826", "−$100"); a value that rounds to zero is unsigned. */
+export const signedMoneyDigits=(value:number,currency='USD',digits=0)=>{const rounded=Math.round(value*10**digits)/10**digits||0;return `${rounded>0?'+':''}${moneyDigits(rounded,currency,digits)}`;};
+/**
+ * A probability given as a proportion (0.683 → "68.3 %"). Below 0.1 % it keeps two decimals ("0.04 %"), and a
+ * value that is not zero but below 0.005 % reads "< 0.01 %", so a real chance never shows as "0.0 %".
+ */
+export const probability=(p:number|null)=>{
+ if(p===null||!Number.isFinite(p))return '—';
+ const v=Math.max(0,Math.min(1,p))*100;
+ if(v===0)return percent(0);
+ if(v<0.005)return `<${NBSP}${number(0.01,2,2)}${NBSP}%`;
+ if(v<0.1)return `${number(v,2,2)}${NBSP}%`;
+ // Just under 100 %: never show a certainty the simulation did not find.
+ if(v<100&&v>=99.95)return `>${NBSP}${number(99.9,1,1)}${NBSP}%`;
+ return percent(v);
+};
+/** Percentage points, one decimal, always signed with + or the minus sign ("+33.1", "−4.0"); zero is "0.0". */
+export const signedPoints=(value:number)=>{const r=Math.round(value*10)/10;return r===0?number(0,1,1):`${r>0?'+':''}${number(r,1,1)}`;};
 /** P&L: always signed ("+$500.00", "−$250.00"); zero stays unsigned (break-even). */
 export const signedMoney=(value:number,currency='USD')=>`${value>0?'+':''}${money(value,currency)}`;
 /** A plain number in the app's locale ("2,634.10", "12,500", "−109"). */
-export const number=(value:number|null,digits=2,minimumDigits=0)=>value===null||!Number.isFinite(value)?'—':minus(nf(formatLocale(),{minimumFractionDigits:minimumDigits,maximumFractionDigits:digits}).format(value));
+export const number=(value:number|null,digits=2,minimumDigits=0)=>value===null||!Number.isFinite(value)?'—':minus(nf(formatLocale(),{minimumFractionDigits:minimumDigits,maximumFractionDigits:digits,signDisplay:'negative'}).format(value));
 /** A value already in percent units, always one decimal: 75 → "75.0 %", −4.2 → "−4.2 %". (The second argument is kept for older callers and ignored.) */
 export const percent=(value:number|null,_digits?:number)=>value===null||!Number.isFinite(value)?'—':`${number(value,1,1)}${NBSP}%`;
 /** A chart axis in percent units, no forced decimal: −18 → "−18 %", 2.5 → "2.5 %". */
