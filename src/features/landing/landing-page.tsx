@@ -24,7 +24,7 @@ const previews={
  hero:{src:'/landing/overview2.png',alt:'TRADEDATA dashboard screenshot',width:2016,height:1142,sizes:'(max-width: 900px) calc(100vw - 44px), 52vw'},
  journal:{src:'/landing/journal.png',alt:'TRADEDATA Trading Journal preview',width:2042,height:1268,sizes:'(max-width: 900px) calc(100vw - 44px), 56vw'},
  analytics:{src:'/landing/analytics.png',alt:'TRADEDATA Analytics dashboard preview',width:1308,height:1202,sizes:'(max-width: 900px) calc(100vw - 44px), 56vw'},
- probability:{src:'/landing/montecarlo.png',alt:'TRADEDATA Monte Carlo probability simulation preview',width:1425,height:1104,sizes:'(max-width: 900px) calc(100vw - 44px), 100vw'},
+ probability:{src:'/landing/funding-simulator.png',alt:'TRADEDATA funding simulator preview',width:1425,height:1096,sizes:'(max-width: 900px) calc(100vw - 44px), 100vw'},
  funded:{src:'/landing/fundedacc.png',alt:'TRADEDATA Funded Accounts preview',width:1469,height:1071,sizes:'(max-width: 900px) calc(100vw - 44px), 56vw'},
 } satisfies Record<string,PreviewImage>;
 

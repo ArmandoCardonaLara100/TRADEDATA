@@ -68,19 +68,30 @@ export function reportFileName(from:string,to:string){
 }
 
 const day=z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-/** The latest Monte Carlo run, as summarized by the browser (it is never stored on the server). */
+/** The latest run of the old Monte Carlo page (before Dec 22), still accepted from older browser tabs. */
 export const simulationSummarySchema=z.object({
  input:z.object({winProbability:z.number(),rewardRisk:z.number(),riskPercent:z.number(),target:z.number(),maxDrawdown:z.number(),accounts:z.number().int(),trades:z.number().int(),trailing:z.boolean(),initialBalance:z.number()}),
  passRate:z.number(),failRate:z.number(),unresolvedRate:z.number(),medianReturn:z.number(),meanReturn:z.number(),bestReturn:z.number(),worstReturn:z.number(),probabilityProfit:z.number(),maxDrawdown:z.number(),total:z.number().int(),
  paths:z.array(z.array(z.number().finite()).max(120)).max(40),ranAt:z.string().max(40).optional(),
 });
 export type SimulationSummary=z.infer<typeof simulationSummarySchema>;
+/** The latest Simulador de fondeo run, as summarized by the browser (never stored on the server). No money: rates and % only. */
+export const fundingSummarySchema=z.object({
+ kind:z.literal('funding'),source:z.enum(['trades','manual']),sampleSize:z.number().int().min(0),
+ winRate:z.number(),avgWinR:z.number(),avgLossR:z.number(),riskPct:z.number(),tradesPerDayAvg:z.number(),tradesPerDayMax:z.number(),
+ phases:z.array(z.object({targetPct:z.number(),maxLossPct:z.number(),dailyLossPct:z.number().nullable(),drawdown:z.string().max(30),minDays:z.number().int(),maxDays:z.number().int().nullable()})).min(1).max(2),
+ paths:z.number().int().positive(),pPass:z.number().min(0).max(1),ci:z.tuple([z.number(),z.number()]),
+ reasons:z.object({daily:z.number().int(),max:z.number().int(),timeout:z.number().int(),unresolved:z.number().int()}),
+ medianDaysToPass:z.number().nullable(),fan:z.array(z.object({day:z.number(),p5:z.number().finite(),p50:z.number().finite(),p95:z.number().finite()})).max(160),
+ ranAt:z.string().max(40).optional(),
+});
+export type FundingSummary=z.infer<typeof fundingSummarySchema>;
 
 export const reportOptionsSchema=z.object({
  scope:z.string().min(1).max(120),countBy:z.enum(['idea','execution']).default('idea'),
  from:day,to:day,
  sections:z.array(z.enum(SECTIONS)).min(1).max(SECTIONS.length).transform(list=>SECTIONS.filter(s=>list.includes(s))),
  screenshots:z.boolean().default(false),units:z.enum(['both','usd','r']).default('both'),pageSize:z.enum(['letter','a4']).default('letter'),look:z.enum(['light','dark']).default('light'),
- language:z.enum(['en','es']).default('en'),simulation:simulationSummarySchema.nullable().optional(),
+ language:z.enum(['en','es']).default('en'),simulation:z.union([fundingSummarySchema,simulationSummarySchema]).nullable().optional(),
 }).refine(o=>o.from<=o.to,'The start date must be before the end date.').refine(o=>monthsBetween(o.from,o.to)<=60,'Choose a period of up to 5 years.');
 export type ReportOptions=z.infer<typeof reportOptionsSchema>;

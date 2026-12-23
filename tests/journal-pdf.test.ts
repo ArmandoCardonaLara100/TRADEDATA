@@ -87,6 +87,22 @@ describe('journal PDF',()=>{
   const {pdf}=await renderJournalPdf({options:reportOptionsSchema.parse({...base,from:'2025-01-01',to:'2025-01-31',sections:['cover','overview','journal','calendar','statistics']}),data:{...data,trades:[],sessions:[]},images:async()=>null,compress:false});
   expect(pdfStrings(pdf).split('No data in this period.').length-1).toBeGreaterThanOrEqual(5);
  });
+ test('the simulation section shows the latest Simulador de fondeo run (no money); validated by the schema',async()=>{
+  const {runFunding}=await import('@/lib/simulation/funding');const {defaultScenario,engineInput}=await import('@/lib/simulation/funding-input');const {summarizeFunding}=await import('@/lib/report/simulation-summary');
+  const s={...defaultScenario(null),source:'manual' as const,phases:[{targetPct:8,maxLossPct:10,dailyLossPct:null,drawdown:'static' as const,minDays:0,maxDays:null}]};
+  const r=runFunding({...engineInput(s,[]),paths:500,fundedMonths:0});
+  const simulation=summarizeFunding(s,r,new Date('2026-12-22T12:00:00Z'));
+  for(const language of ['en','es'] as const){
+   const {pdf}=await renderJournalPdf({options:reportOptionsSchema.parse({...base,language,sections:['montecarlo'],simulation}),data,images:async()=>null,compress:false,generatedAt:new Date('2026-12-22T12:00:00Z')});
+   const text=pdfStrings(pdf);
+   expect(text).toContain(language==='en'?'Funding simulator':'Simulador de fondeo');expect(text).not.toContain('Monte Carlo');
+   expect(text).toContain(language==='en'?'Chance of passing':'Probabilidad de pasar');expect(text).toContain(language==='en'?'no maximum days':'sin días máximos');
+   expect(text).not.toContain('$');
+  }
+  // A missing run says so.
+  const {pdf}=await renderJournalPdf({options:reportOptionsSchema.parse({...base,sections:['montecarlo']}),data,images:async()=>null,compress:false,generatedAt:new Date('2026-12-22T12:00:00Z')});
+  expect(pdfStrings(pdf)).toContain('Run one in the Funding simulator first.');
+ });
  test('screenshots are downscaled to 1600 px JPEG; missing ones are noted',async()=>{
   const big=await sharp({create:{width:3200,height:1800,channels:3,background:'#123456'}}).png().toBuffer();
   const {pdf}=await renderJournalPdf({options:reportOptionsSchema.parse({...base,sections:['details'],screenshots:true}),data,images:async p=>p==='a1/x.png'?new Uint8Array(big):null,compress:false});

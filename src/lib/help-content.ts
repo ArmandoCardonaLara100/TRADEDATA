@@ -3,7 +3,7 @@
  * and the questions answered in the help drawer and the Help Center.
  * ES and EN must have the same modules, steps and questions (tested).
  */
-export type HelpModule='overview'|'journal'|'statistics'|'calendar'|'monte_carlo'|'simulator'|'sessions'|'templates'|'friends'|'news'|'funded'|'settings';
+export type HelpModule='overview'|'journal'|'statistics'|'calendar'|'simulator'|'sessions'|'templates'|'friends'|'news'|'funded'|'settings';
 /** `target`: a tour anchor, or several in order of preference (the first on screen is highlighted). */
 export interface TourStep{target:string|string[];title:string;text:string}
 export interface HelpTopic{module:HelpModule;title:string;tour:TourStep[];faq:{q:string;a:string}[]}
@@ -17,7 +17,6 @@ export function moduleForPath(path:string):HelpModule|null{
  if(path.startsWith('/journal'))return 'journal';
  if(path.startsWith('/statistics'))return 'statistics';
  if(path.startsWith('/calendar'))return 'calendar';
- if(path.startsWith('/monte-carlo'))return 'monte_carlo';
  if(path.startsWith('/funding-simulator'))return 'simulator';
  if(path.startsWith('/sessions/templates'))return 'templates';
  if(path.startsWith('/session'))return 'sessions';
@@ -65,10 +64,6 @@ const en:HelpTopic[]=[
   {target:['calendar-grid','page-empty','nav-calendar'],title:'Your days at a glance',text:'Green days closed positive, red negative. Open a day to see its trades.'},
   {target:['calendar-grid','page-empty','nav-calendar'],title:'Trading sessions',text:'Days with a session show a small icon. Open the day and choose View pre-market or View post-market.'},
  ],faq:[{q:'Which date does a trade use?',a:'The trade date you recorded, never shifted by timezone.'},{q:'Why is a day blue?',a:'It has open trades without a result yet.'}]},
- {module:'monte_carlo',title:'Monte Carlo',tour:[
-  {target:'mc-controls',title:'Your assumptions',text:'Win rate, reward-to-risk and risk per trade. “Use my history” fills them from your journal.'},
-  {target:'mc-results',title:'Many possible paths',text:'Each line is one possible sequence of the same trades. Look at the share that reaches the target or hits the drawdown.'},
- ],faq:[{q:'Is it a forecast?',a:'No. It shows the range of outcomes your assumptions allow, not what will happen.'},{q:'What does “reached target” mean?',a:'The share of simulated accounts that reached the profit target before the maximum drawdown.'}]},
  {module:'sessions',title:'Trading sessions',tour:[
   {target:'session-start',title:'Prepare your session',text:'Your pre-market questions come from your template. Progress saves as you type.'},
   {target:'session-history',title:'Every session, kept',text:'Open one to see its pre-market, what you traded and the post-market review.'},
@@ -106,7 +101,7 @@ const en:HelpTopic[]=[
   {target:['funded-header','page-empty','stages-picker'],title:'Your progress in the phase',text:'Profit target, max loss used, the daily loss you have left today and the minimum days.'},
   {target:['stage-rules','page-empty'],title:'The phase rules',text:'From the firm’s template or your own. Edit them when the firm changes them.'},
   {target:['phase-trades','page-empty'],title:'Trades by phase',text:'Each trade counts in the phase it was opened in. You can move one if it landed in the wrong phase.'},
- ],faq:[{q:'What is the pass probability?',a:'From your Monte Carlo or your own estimate.'}]},
+ ],faq:[{q:'What is the pass probability?',a:'From the funding simulator or your own estimate.'}]},
  {module:'settings',title:'Settings',tour:[{target:'settings-main',title:'Your workspace',text:'Theme, language, accounts, timezone and the guide preferences.'}],faq:[{q:'How do I restart the guide?',a:'Open Help (?) and choose “See the tour again”, or reset all tours here.'}]},
 ];
 
@@ -147,10 +142,6 @@ const es:HelpTopic[]=[
   {target:['calendar-grid','page-empty','nav-calendar'],title:'Tus días de un vistazo',text:'Los días verdes cerraron en positivo y los rojos en negativo. Abre un día para ver sus trades.'},
   {target:['calendar-grid','page-empty','nav-calendar'],title:'Sesiones operativas',text:'Los días con sesión muestran un pequeño ícono. Abre el día y elige Ver premarket o Ver post-market.'},
  ],faq:[{q:'¿Qué fecha usa un trade?',a:'La fecha del trade que registraste, sin moverse por zona horaria.'},{q:'¿Por qué un día sale en azul?',a:'Tiene trades abiertos sin resultado todavía.'}]},
- {module:'monte_carlo',title:'Monte Carlo',tour:[
-  {target:'mc-controls',title:'Tus supuestos',text:'Porcentaje de acierto, beneficio/riesgo y riesgo por trade. «Usar mi historial» los llena con tu diario.'},
-  {target:'mc-results',title:'Muchos caminos posibles',text:'Cada línea es una secuencia posible de los mismos trades. Fíjate en qué parte llega al objetivo o toca el drawdown.'},
- ],faq:[{q:'¿Es un pronóstico?',a:'No. Muestra el rango de resultados que permiten tus supuestos, no lo que va a pasar.'},{q:'¿Qué significa «alcanzaron el objetivo»?',a:'La parte de las cuentas simuladas que llegó al objetivo de beneficio antes del drawdown máximo.'}]},
  {module:'sessions',title:'Sesiones operativas',tour:[
   {target:'session-start',title:'Prepara tu sesión',text:'Tus preguntas del premarket salen de tu formato. El avance se guarda mientras escribes.'},
   {target:'session-history',title:'Cada sesión, guardada',text:'Abre una para ver su premarket, lo que operaste y la revisión post-market.'},
@@ -188,7 +179,7 @@ const es:HelpTopic[]=[
   {target:['funded-header','page-empty','stages-picker'],title:'Tu progreso en la fase',text:'Objetivo de ganancia, pérdida máxima usada, la pérdida diaria que te queda hoy y los días mínimos.'},
   {target:['stage-rules','page-empty'],title:'Las reglas de la fase',text:'De la plantilla de la firma o las tuyas. Edítalas cuando la firma las cambie.'},
   {target:['phase-trades','page-empty'],title:'Trades por fase',text:'Cada trade cuenta en la fase en que se abrió. Puedes moverlo si quedó en la fase equivocada.'},
- ],faq:[{q:'¿Qué es la probabilidad de pasar?',a:'Sale de tu Monte Carlo o de tu propia estimación.'}]},
+ ],faq:[{q:'¿Qué es la probabilidad de pasar?',a:'Sale del simulador de fondeo o de tu propia estimación.'}]},
  {module:'settings',title:'Configuración',tour:[{target:'settings-main',title:'Tu espacio',text:'Tema, idioma, cuentas, zona horaria y las preferencias de la guía.'}],faq:[{q:'¿Cómo reinicio la guía?',a:'Abre Ayuda (?) y elige «Ver el recorrido otra vez», o reinicia todos los recorridos aquí.'}]},
 ];
 

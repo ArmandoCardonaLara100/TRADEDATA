@@ -9,8 +9,8 @@ import {localTradeDate} from '@/lib/trade-date';
 import {useWorkspace} from '@/features/workspace/context';
 import {fill} from '@/features/workspace/account-scope';
 import {DEFAULT_SECTIONS,SECTIONS,defaultPageSize,estimateMb,presetRange,reportFileName,runsInBackground,sectionPages,
- type Look,type PageSize,type PeriodPreset,type ReportCounts,type ResultUnits,type SectionKey,type SimulationSummary} from '@/lib/report/journal-model';
-import {LAST_SIMULATION_KEY,summarizeSimulation} from '@/lib/report/simulation-summary';
+ type Look,type PageSize,type PeriodPreset,type ReportCounts,type ResultUnits,type SectionKey,type FundingSummary} from '@/lib/report/journal-model';
+import {LAST_FUNDING_KEY,fundingSummarySchema} from '@/lib/report/simulation-summary';
 
 const STORE='tradedata:pdf-export';
 type Saved={preset:PeriodPreset;from:string;to:string;accounts:string;sections:SectionKey[];screenshots:boolean;units:ResultUnits;pageSize:PageSize;look:Look};
@@ -31,16 +31,16 @@ export function ExportPdfDialog({open,onOpenChange}:{open:boolean;onOpenChange:(
 }
 
 function ExportBody({onClose}:{onClose:()=>void}){
- const {t,language}=useLanguage(),{scope,accounts,countBy,lastSimulation}=useWorkspace(),today=localTradeDate();
+ const {t,language}=useLanguage(),{scope,accounts,countBy}=useWorkspace(),today=localTradeDate();
  const [o,setO]=useState<Saved>(()=>loadSaved(today)),[counts,setCounts]=useState<ReportCounts|null>(null),[error,setError]=useState(''),[status,setStatus]=useState<Status>({kind:'idle'});
  const set=(patch:Partial<Saved>)=>setO(x=>({...x,...patch}));
  useEffect(()=>{try{localStorage.setItem(STORE,JSON.stringify(o));}catch{/* not saved: next time starts from defaults */}},[o]);
  const scopeKey=o.accounts==='current'?scope.key:o.accounts==='all'?'all':o.accounts;
  const validRange=/^\d{4}-\d{2}-\d{2}$/.test(o.from)&&/^\d{4}-\d{2}-\d{2}$/.test(o.to)&&o.from<=o.to;
- const simulation=useMemo<SimulationSummary|null>(()=>{
-  if(lastSimulation)return summarizeSimulation(lastSimulation);
-  try{return JSON.parse(localStorage.getItem(LAST_SIMULATION_KEY)||'null');}catch{return null;}
- },[lastSimulation]);
+ // The latest Simulador de fondeo run in this browser (the old Monte Carlo page is gone; its saved run is not used).
+ const simulation=useMemo<FundingSummary|null>(()=>{
+  try{const r=fundingSummarySchema.safeParse(JSON.parse(localStorage.getItem(LAST_FUNDING_KEY)||'null'));return r.success?r.data:null;}catch{return null;}
+ },[]);
  // Counts for the preview, for this period and these accounts.
  useEffect(()=>{if(!validRange)return;let live=true;setCounts(null);const timer=setTimeout(()=>{
   api<{counts:ReportCounts}>(`/api/report/journal?${new URLSearchParams({scope:scopeKey,from:o.from,to:o.to,countBy})}`).then(r=>{if(live)setCounts({...r.counts,hasSimulation:Boolean(simulation)});}).catch(e=>{if(live)setError(message(e));});

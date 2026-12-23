@@ -3,7 +3,7 @@ import {useCallback,useEffect,useMemo,useState} from 'react';
 import Link from 'next/link';
 import {ArrowLeft,ChevronLeft,ChevronRight,ExternalLink,Eye,Lock} from 'lucide-react';
 import {Button,Empty,ErrorMessage,Field,Metric,Modal,Panel} from '@/components/ui';
-import {EquityChart,PnlChart,SimulationChart,SymbolChart} from '@/components/charts';
+import {EquityChart,PnlChart,SymbolChart} from '@/components/charts';
 import {InstrumentLabel} from '@/components/instrument-icon';
 import {api,message} from '@/lib/client';
 import {money,number,percent,signedMoney,formatR,formatDate} from '@/lib/format';
@@ -11,7 +11,9 @@ import {useLanguage,type MessageKey} from '@/lib/i18n';
 import {aggregateCalendarDays} from '@/lib/analytics/calendar';
 import {classify} from '@/lib/analytics/journal';
 import {chronological,executionR,latestIdeas,scopedAnalytics,summarizeScope} from '@/lib/analytics/multi-account';
-import {defaultSimulation,runMonteCarlo} from '@/lib/simulation/monte-carlo';
+import {defaultScenario,rSample} from '@/lib/simulation/funding-input';
+import {runFunding,type FailReason} from '@/lib/simulation/funding';
+import {FanChart} from '@/features/simulator/funding-simulator';
 import {EVIDENCE_SLOTS,evidencePathForSlot} from '@/lib/evidence';
 import {useWorkspace} from '@/features/workspace/context';
 import {AccountDot,fill} from '@/features/workspace/account-scope';
@@ -86,7 +88,7 @@ function ModuleView({friendId,module,name}:{friendId:string;module:FriendModule;
   {module==='journal'&&<FriendJournal data={data} friendId={friendId}/>}
   {module==='statistics'&&<FriendStatistics data={data}/>}
   {module==='calendar'&&<FriendCalendar data={data}/>}
-  {module==='monte_carlo'&&<FriendMonteCarlo data={data} name={name}/>}
+  {module==='monte_carlo'&&<FriendFundingSim data={data} name={name}/>}
   {module==='sessions'&&<FriendSessions data={data} friendId={friendId}/>}
  </>;
 }
@@ -180,14 +182,31 @@ function FriendCalendar({data}:{data:Dataset}){
  </Panel>;
 }
 
-function FriendMonteCarlo({data,name}:{data:Dataset;name:string}){
+/**
+ * The friend's "Simulador de fondeo" view (the stored module key stays monte_carlo): the funding simulator's engine
+ * on the friend's realized R, with the default one-phase rules (target 8 %, max loss 10 %, daily 5 %, static).
+ * Without shared amounts, P&L arrives as % of the account, so R comes only from each trade's recorded risk %
+ * (a stop-based risk would be in money); trades without it are left out and counted.
+ */
+const FRIEND_SIM_PATHS=2000;
+function FriendFundingSim({data,name}:{data:Dataset;name:string}){
  const {t}=useLanguage();
- const a=useMemo(()=>scopedAnalytics(data.trades,data.accounts,'idea'),[data]);
- const result=useMemo(()=>{const rr=a.worksheetRisk&&a.worksheetRisk>0?a.worksheetRisk:defaultSimulation.rewardRisk;return runMonteCarlo({...defaultSimulation,winProbability:a.winRate||defaultSimulation.winProbability,rewardRisk:rr,initialBalance:Number(data.accounts[0]?.initialBalance||defaultSimulation.initialBalance)});},[a,data.accounts]);
+ const sample=useMemo(()=>{const values:number[]=[];let closed=0,withoutR=0;
+  for(const account of data.accounts){const own=data.trades.filter(tr=>tr.accountId===account.id);
+   const trades=data.amounts?own:own.map(tr=>({...tr,entryPrice:null,stopPrice:null,lots:null}));
+   const s=rSample(trades as never,account);values.push(...s.values);closed+=s.closed;withoutR+=s.withoutR;}
+  return {values,closed,withoutR};},[data]);
+ const result=useMemo(()=>{if(!sample.values.length)return null;const base=defaultScenario(null);
+  return runFunding({...base,source:'trades',sample:sample.values,riskPct:1,tradesPerDayAvg:2,tradesPerDayMax:4,accountSize:10000,
+   phases:[{targetPct:8,maxLossPct:10,dailyLossPct:5,drawdown:'static',minDays:0,maxDays:null}],fee:0,budget:0,paths:FRIEND_SIM_PATHS,fundedMonths:0});},[sample]);
+ if(!result)return <Panel><Empty title={t('friendView.noData')} description={t('friendView.simNoR')}/></Panel>;
+ const reasons:FailReason[]=['daily','max','unresolved'];
  return <>
-  <p className="friend-amounts-note">{fill(t('friendView.mcNote'),{name,win:percent(result.input.winProbability*100,1),rr:number(result.input.rewardRisk)})}</p>
-  <div className="metric-grid"><Metric label={t('friendView.passRate')} value={percent(result.passRate*100,1)} tone="positive"/><Metric label={t('friendView.failRate')} value={percent(result.failRate*100,1)} tone="negative"/><Metric label={t('friendView.medianReturn')} value={percent(result.medianReturn*100,1)}/><Metric label={t('statistics.maximumDrawdown')} value={percent(result.maxDrawdown*100,1)}/></div>
-  <Panel><SimulationChart result={result}/></Panel>
+  <p className="friend-amounts-note">{fill(t('friendView.simNote'),{name,count:sample.values.length,paths:FRIEND_SIM_PATHS.toLocaleString()})}{sample.withoutR>0?` ${fill(t('sim.sampleSkipped'),{count:sample.withoutR})}`:''}</p>
+  <div className="metric-grid"><Metric label={t('sim.headline')} value={percent(result.pPass*100)} detail={fill(t('sim.interval'),{lo:percent(result.ci[0]*100),hi:percent(result.ci[1]*100)})} tone="positive"/>
+   {reasons.map(k=><Metric key={k} label={t(`sim.reason.${k}` as MessageKey)} value={percent(result.reasons[k]/result.paths*100)}/>)}
+   <Metric label={t('friendView.simMedian')} value={result.medianDaysToPass===null?'—':number(Math.round(result.medianDaysToPass),0)}/></div>
+  <Panel title={t('sim.fan')}><p className="panel-note sim-chart-note">{t('sim.fanNote')}</p><FanChart fan={result.fan}/></Panel>
  </>;
 }
 

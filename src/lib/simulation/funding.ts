@@ -10,8 +10,13 @@ import {numericDrawdown,type DrawdownKind} from '../analytics/drawdown';
  * starting balance (static for the whole phase).
  *
  * Rules after every trade, in this order: daily loss (from the day's starting balance), max loss (with the
- * drawdown model shared with the stage ledger), then target + minimum days. After the day: maximum days.
- * Reaching the target before the minimum days does not stop trading: the trader keeps trading until both hold.
+ * drawdown model shared with the stage ledger), then target + minimum days. After the day: maximum days, only
+ * when the phase has one ('timeout'). A phase without maximum days has no time limit: the path keeps trading
+ * until it passes or fails. Reaching the target before the minimum days does not stop trading.
+ * A boundary that is touched counts as reached (with a tolerance of 1e-9 × the account for floating point).
+ *
+ * Safety cap (not a firm rule): a path that has made SAFETY_TRADE_CAP trades in its challenge phases without
+ * passing or failing stops and is counted as 'unresolved' (also after SAFETY_DAY_CAP days with almost no trades).
  *
  * Common random numbers: path i always uses the same random stream, and every day consumes exactly 2 × max
  * draws whatever happens, so day k of path i sees the same randomness at every risk level (best-risk sweep).
@@ -29,10 +34,16 @@ export interface FundingInput {
  fee:number;budget:number;paths:number;fundedMonths:number;seed:number;
 }
 export type FailReason='daily'|'max'|'timeout'|'unresolved';
-export interface PathOutcome {passedPhases:number;passed:boolean;reason:FailReason|null;daysToPass:number|null;fundedFailed:FailReason|null;payoutsGross:number;payouts:number}
+export interface PathOutcome {passedPhases:number;passed:boolean;reason:FailReason|null;daysToPass:number|null;fundedFailed:FailReason|null;payoutsGross:number;payouts:number;challengeTrades:number}
 
-/** A phase without a maximum is left unresolved after this many trading days. */
-export const PHASE_DAY_CAP=120;
+/** Internal safeguard, not a challenge rule: trades per path (all challenge phases) before it is 'unresolved'. */
+export const SAFETY_TRADE_CAP=20000;
+/** Days per path before it is 'unresolved' when almost no trades happen (average trades per day near 0). */
+export const SAFETY_DAY_CAP=SAFETY_TRADE_CAP*20;
+/** The fan chart keeps the first trading days only (memory); results always use every trade. */
+export const FAN_WINDOW_DAYS=500;
+/** Days a phase without maximum days takes in the fan window before the funded period. */
+const FAN_OPEN_PHASE_DAYS=250;
 export const TRADING_DAYS_PER_MONTH=21;
 export const LOW_SAMPLE=30;
 export const RISK_LEVELS=[0.25,0.5,0.75,1,1.25,1.5,1.75,2];
@@ -59,24 +70,26 @@ export function simulatePath(input:FundingInput,draw:Draw,curve?:(day:number,cum
  const counts=new Float64Array(max),rs=new Float64Array(max);
  let cumulative=0,globalDay=0,daysUsed=0;
  const day=()=>{for(let j=0;j<max;j++)counts[j]=draw();for(let j=0;j<max;j++)rs[j]=draw();let n=0;for(let j=0;j<max;j++)if(counts[j]<p)n++;return n;};
- const out:PathOutcome={passedPhases:0,passed:false,reason:null,daysToPass:null,fundedFailed:null,payoutsGross:0,payouts:0};
+ const out:PathOutcome={passedPhases:0,passed:false,reason:null,daysToPass:null,fundedFailed:null,payoutsGross:0,payouts:0,challengeTrades:0};
+ const eps=1e-9*S;
  for(const phase of input.phases){
   let balance=S,tradingDays=0,done:null|'pass'|FailReason=null;
   const dd=numericDrawdown(phase.drawdown,S),maxLimit=phase.maxLossPct/100*S,dailyLimit=phase.dailyLossPct===null?Infinity:phase.dailyLossPct/100*S,target=S+phase.targetPct/100*S;
-  const cap=phase.maxDays??PHASE_DAY_CAP;
-  for(let d=1;d<=cap&&!done;d++){
+  for(let d=1;!done;d++){
    const n=day(),dayStart=balance;globalDay++;daysUsed++;
    if(n>0)tradingDays++;
    for(let j=0;j<n;j++){
-    const pnl=pick(rs[j])*risk;balance+=pnl;cumulative+=pnl;dd.move(balance);
-    if(balance<=dayStart-dailyLimit){done='daily';break;}
-    if(balance<=dd.floor(maxLimit)){done='max';break;}
-    if(balance>=target&&tradingDays>=phase.minDays){done='pass';break;}
+    const pnl=pick(rs[j])*risk;balance+=pnl;cumulative+=pnl;dd.move(balance);out.challengeTrades++;
+    if(balance<=dayStart-dailyLimit+eps){done='daily';break;}
+    if(balance<=dd.floor(maxLimit)+eps){done='max';break;}
+    if(balance>=target-eps&&tradingDays>=phase.minDays){done='pass';break;}
+    if(out.challengeTrades>=SAFETY_TRADE_CAP){done='unresolved';break;}
    }
    dd.closeDay();curve?.(globalDay,cumulative/S*100);
-   if(!done&&d===cap)done=phase.maxDays===null?'unresolved':'timeout';
+   if(!done&&phase.maxDays!==null&&d>=phase.maxDays)done='timeout';
+   if(!done&&daysUsed>=SAFETY_DAY_CAP)done='unresolved';
   }
-  if(done!=='pass'){out.reason=(done??'unresolved') as FailReason;return out;}
+  if(done!=='pass'){out.reason=done as FailReason;return out;}
   out.passedPhases++;
  }
  out.passed=true;out.daysToPass=daysUsed;
@@ -87,8 +100,8 @@ export function simulatePath(input:FundingInput,draw:Draw,curve?:(day:number,cum
   const n=day(),dayStart=balance;globalDay++;let failed:FailReason|null=null;
   for(let j=0;j<n;j++){
    const pnl=pick(rs[j])*risk;balance+=pnl;cumulative+=pnl;dd.move(balance);
-   if(balance<=dayStart-dailyLimit){failed='daily';break;}
-   if(balance<=dd.floor(maxLimit)){failed='max';break;}
+   if(balance<=dayStart-dailyLimit+eps){failed='daily';break;}
+   if(balance<=dd.floor(maxLimit)+eps){failed='max';break;}
   }
   dd.closeDay();
   if(failed){out.fundedFailed=failed;curve?.(globalDay,cumulative/S*100);break;}
@@ -128,6 +141,10 @@ export interface FundingResult {
  ev:number;breakEven:number|null;
  bankroll:{attempts:number|null;pAny:number;for90:number|null};
  fan:{day:number;p5:number;p25:number;p50:number;p75:number;p95:number}[];
+ /** Paths that went on after the fan window (the chart shows the first `fanWindow` days). */
+ fanWindow:number;fanTruncated:number;
+ /** Most challenge trades in one path, and paths stopped by the safety cap. */
+ maxChallengeTrades:number;safetyCapHits:number;
  routes:number[][];
  sampleSize:number;lowSample:boolean;sampleMean:number|null;
  riskPct:number;seed:number;elapsedMs:number;
@@ -136,15 +153,20 @@ export interface FundingResult {
 /** The whole run. `fan` false skips the fan chart and routes (best-risk sweep). */
 export function runFunding(input:FundingInput,{fan=true,onProgress}:{fan?:boolean;onProgress?:(share:number)=>void}={}):FundingResult{
  const started=performance.now(),N=Math.max(1,Math.floor(input.paths));
- const phaseCount=input.phases.length,horizon=input.phases.reduce((n,ph)=>n+(ph.maxDays??PHASE_DAY_CAP),0)+Math.round(input.fundedMonths*TRADING_DAYS_PER_MONTH);
+ const phaseCount=input.phases.length,horizon=Math.min(FAN_WINDOW_DAYS,input.phases.reduce((n,ph)=>n+(ph.maxDays??FAN_OPEN_PHASE_DAYS),0)+Math.round(input.fundedMonths*TRADING_DAYS_PER_MONTH));
  const days=fan?new Float32Array(N*horizon):null,lengths=fan?new Uint16Array(N):null;
+ let fanTruncated=0,maxChallengeTrades=0,safetyCapHits=0;
  const routes:number[][]=[];
  const phases=input.phases.map(()=>({reached:0,passed:0,rate:0})),reasons:Record<FailReason,number>={daily:0,max:0,timeout:0,unresolved:0};
  const passDays:number[]=[];let passed=0,fundedFailed=0,gross=0,trader=0,withPayout=0;
  for(let i=0;i<N;i++){
   const draw=rng(pathSeed(input.seed,i));let route:number[]|null=fan&&i<60?[0]:null;
-  const o=simulatePath(input,draw,fan?(d,v)=>{days![i*horizon+d-1]=v;lengths![i]=d;if(route)route.push(Math.round(v*100)/100);}:undefined);
+  let beyond=false;
+  const o=simulatePath(input,draw,fan?(d,v)=>{if(d>horizon){beyond=true;return;}days![i*horizon+d-1]=v;lengths![i]=d;if(route)route.push(Math.round(v*100)/100);}:undefined);
   if(route)routes.push(route);
+  if(beyond)fanTruncated++;
+  if(o.challengeTrades>maxChallengeTrades)maxChallengeTrades=o.challengeTrades;
+  if(o.reason==='unresolved')safetyCapHits++;
   // Phase k (0-based) was reached when the k phases before it were passed.
   for(let k=0;k<phaseCount;k++){if(o.passedPhases>=k)phases[k].reached++;if(o.passedPhases>k)phases[k].passed++;}
   if(o.passed){passed++;passDays.push(o.daysToPass!);gross+=o.payoutsGross;trader+=o.payouts;if(o.payouts>0)withPayout++;if(o.fundedFailed)fundedFailed++;}
@@ -166,7 +188,7 @@ export function runFunding(input:FundingInput,{fan=true,onProgress}:{fan?:boolea
  const sample=input.source==='trades'?input.sample:[];
  return {paths:N,passed,pPass,ci:wilson(passed,N),phases,reasons,medianDaysToPass:passDays.length?quantile(passDays,.5):null,
   funded:{reached:passed,failed:fundedFailed,avgPayoutGross:passed?gross/passed:0,avgPayout,withPayout},
-  ev,breakEven,bankroll:bankroll(pPass,input.fee,input.budget),fan:fanRows,routes,
+  ev,breakEven,bankroll:bankroll(pPass,input.fee,input.budget),fan:fanRows,fanWindow:horizon,fanTruncated,maxChallengeTrades,safetyCapHits,routes,
   sampleSize:sample.length,lowSample:input.source==='trades'&&sample.length<LOW_SAMPLE,sampleMean:sample.length?sample.reduce((a,b)=>a+b,0)/sample.length:null,
   riskPct:input.riskPct,seed:input.seed,elapsedMs:performance.now()-started};
 }

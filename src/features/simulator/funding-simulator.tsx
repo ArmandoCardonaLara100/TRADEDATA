@@ -8,11 +8,13 @@ import {ScenarioActions} from '@/features/workspace/scenarios';
 import {useWorkspace} from '@/features/workspace/context';
 import {useLanguage,type MessageKey} from '@/lib/i18n';
 import {fill} from '@/lib/message-format';
-import {money,percent,formatR,formatDate} from '@/lib/format';
+import {money,percent,axisPercent,formatR,formatDate,formatLocale} from '@/lib/format';
+import {InfoTip} from '@/components/info-tip';
+import {LAST_FUNDING_KEY,summarizeFunding} from '@/lib/report/simulation-summary';
 import {api,message} from '@/lib/client';
 import {trackAnalytics,useAnalyticsView} from '@/lib/analytics/client';
 import {applyTemplate,defaultScenario,engineInput,fromLegacy,fundingScenarioSchema,SIM_PATHS,type FundingScenario} from '@/lib/simulation/funding-input';
-import {bankroll,type FailReason,type FundingPhase,type FundingResult} from '@/lib/simulation/funding';
+import {bankroll,SAFETY_TRADE_CAP,type FailReason,type FundingPhase,type FundingResult} from '@/lib/simulation/funding';
 import type {bestRisk} from '@/lib/simulation/funding';
 import type {FundingReply} from '@/workers/funding-messages';
 import type {FirmTemplate} from '@/types/trading';
@@ -64,7 +66,7 @@ export function FundingSimulator(){
   if(!worker.current){worker.current=new Worker(new URL('../../workers/funding.worker.ts',import.meta.url));}
   worker.current.onmessage=(event:MessageEvent<FundingReply>)=>{const reply=event.data;if(reply.id!==request.current)return;
    if(reply.type==='progress')setProgress(reply.share);
-   else if(reply.type==='result'){setResult(reply.result);setRan(JSON.stringify(parsed.data));if(!withSweep)setBusy(false);}
+   else if(reply.type==='result'){setResult(reply.result);try{localStorage.setItem(LAST_FUNDING_KEY,JSON.stringify(summarizeFunding(parsed.data,reply.result)));}catch{/* the PDF just has no simulation */}setRan(JSON.stringify(parsed.data));if(!withSweep)setBusy(false);}
    else if(reply.type==='sweep'){setSweep(reply.sweep);setBusy(false);}
    else{setError(reply.message);setBusy(false);}};
   worker.current.postMessage({id,input:engineInput(parsed.data,parsed.data.source==='trades'?sample?.r??[]:[]),sweep:withSweep});
@@ -155,12 +157,13 @@ function Results({result:r,sweep,currency,routes,setRoutes,usingTrades,budget,fe
     <span className="muted">{fill(t('sim.interval'),{lo:pct(r.ci[0]),hi:pct(r.ci[1])})}</span></div>
    <ul className="sim-phase-rates">{r.phases.map((p,i)=><li key={i}>{fill(t('sim.phaseRate'),{n:i+1,rate:pct(p.rate)})}</li>)}
     <li>{r.medianDaysToPass===null?t('sim.noPass'):fill(t('sim.medianDays'),{days:Math.round(r.medianDaysToPass)})}</li></ul>
-   {failed>0&&<div className="sim-reasons"><h3>{t('sim.reasons')}</h3>{REASONS.map(k=><div key={k} className="sim-reason"><span>{t(`sim.reason.${k}` as MessageKey)}</span>
+   {failed>0&&<div className="sim-reasons"><h3>{t('sim.reasons')}</h3>{REASONS.map(k=><div key={k} className="sim-reason"><span>{t(`sim.reason.${k}` as MessageKey)}<InfoTip label={t(`sim.reason.${k}` as MessageKey)} text={fill(t(`sim.reasonTip.${k}` as MessageKey),{cap:SAFETY_TRADE_CAP.toLocaleString(formatLocale())})}/></span>
     <div className="sim-reason-bar" aria-hidden="true"><span style={{width:`${r.reasons[k]/r.paths*100}%`}}/></div><strong>{pct(r.reasons[k]/r.paths)}</strong></div>)}</div>}
   </Panel>
   <Panel title={t(routes?'sim.routes':'sim.fan')} actions={<label className="sim-toggle"><span>{t('sim.routes')}</span><span className="switch-control"><input type="checkbox" role="switch" checked={routes} onChange={e=>setRoutes(e.target.checked)}/><i aria-hidden="true"/></span></label>}>
    <p className="panel-note sim-chart-note">{t(routes?'sim.routesNote':'sim.fanNote')}</p>
    {routes?<RoutesChart routes={r.routes}/>:<FanChart fan={r.fan}/>}
+   {r.fanTruncated>0&&<p className="panel-note sim-chart-note">{fill(t('sim.fanWindow'),{days:r.fanWindow,share:pct(r.fanTruncated/r.paths)})}</p>}
   </Panel>
   <Panel title={t('sim.money')} tour="sim-money"><div className="sim-money">
    <div className="metric"><div className="metric-label">{t('sim.ev')}</div><div className={`metric-value ${r.ev>=0?'positive':'negative'}`}>{money(r.ev,currency)}</div><div className="metric-detail">{t('sim.evText')}</div></div>
@@ -197,13 +200,13 @@ function BankrollFacts({pPass,fee,budget}:{pPass:number;fee:number;budget:number
 /** Risk levels keep their two decimals (0.25 %, not 0.3 %). */
 const riskLabel=(v:number)=>`${v.toFixed(2)}\u00a0%`;
 const axis={stroke:'var(--muted)',fontSize:12,tickLine:false,axisLine:false};
-function FanChart({fan}:{fan:FundingResult['fan']}){
+export function FanChart({fan}:{fan:FundingResult['fan']}){
  const {t}=useLanguage(),data=fan.map(f=>({day:f.day,outer:[f.p5,f.p95],inner:[f.p25,f.p75],p50:f.p50}));
  return <div className="sim-chart" role="img" aria-label={t('sim.fanNote')}><ResponsiveContainer width="100%" height={280}><ComposedChart data={data} margin={{top:8,right:12,left:0,bottom:0}}>
   <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false}/>
-  <XAxis dataKey="day" {...axis} minTickGap={28}/><YAxis {...axis} width={48} tickFormatter={v=>`${v}%`}/>
+  <XAxis dataKey="day" {...axis} minTickGap={28}/><YAxis {...axis} width={48} tickFormatter={v=>axisPercent(Number(v))}/>
   <ReferenceLine y={0} stroke="var(--muted)"/>
-  <Tooltip contentStyle={{background:'var(--card)',border:'1px solid var(--border)',borderRadius:8}} labelFormatter={d=>fill(t('sim.day'),{n:String(d)})} formatter={(v:unknown)=>Array.isArray(v)?`${(v[0] as number).toFixed(1)}% – ${(v[1] as number).toFixed(1)}%`:`${Number(v).toFixed(1)}%`}/>
+  <Tooltip contentStyle={{background:'var(--card)',border:'1px solid var(--border)',borderRadius:8}} labelFormatter={d=>fill(t('sim.day'),{n:String(d)})} formatter={(v:unknown)=>Array.isArray(v)?`${percent(v[0] as number)} – ${percent(v[1] as number)}`:percent(Number(v))}/>
   <Area dataKey="outer" stroke="none" fill="var(--primary)" fillOpacity={0.12} isAnimationActive={false} name="5–95 %"/>
   <Area dataKey="inner" stroke="none" fill="var(--primary)" fillOpacity={0.25} isAnimationActive={false} name="25–75 %"/>
   <Line dataKey="p50" stroke="var(--primary)" strokeWidth={2} dot={false} isAnimationActive={false} name="50 %"/>
@@ -213,7 +216,7 @@ function RoutesChart({routes}:{routes:number[][]}){
  const {t}=useLanguage(),longest=Math.max(...routes.map(r=>r.length));
  const data=Array.from({length:longest},(_,d)=>{const row:Record<string,number|null>={day:d};routes.forEach((r,i)=>{row[`r${i}`]=d<r.length?r[d]:null;});return row;});
  return <div className="sim-chart" role="img" aria-label={t('sim.routesNote')}><ResponsiveContainer width="100%" height={280}><LineChart data={data} margin={{top:8,right:12,left:0,bottom:0}}>
-  <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false}/><XAxis dataKey="day" {...axis} minTickGap={28}/><YAxis {...axis} width={48} tickFormatter={v=>`${v}%`}/><ReferenceLine y={0} stroke="var(--muted)"/>
+  <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false}/><XAxis dataKey="day" {...axis} minTickGap={28}/><YAxis {...axis} width={48} tickFormatter={v=>axisPercent(Number(v))}/><ReferenceLine y={0} stroke="var(--muted)"/>
   {routes.map((_,i)=><Line key={i} dataKey={`r${i}`} stroke="var(--primary)" strokeOpacity={0.35} strokeWidth={1} dot={false} isAnimationActive={false} connectNulls={false}/>)}
  </LineChart></ResponsiveContainer></div>;
 }

@@ -4,7 +4,7 @@ import sharp from 'sharp';
 import {accountBreakdown,buildUnits,combinedCurve,summarizeScope,type Unit} from '@/lib/analytics/multi-account';
 import {groupUnits,toInsightUnit,type GroupBy,type GroupStats} from '@/lib/analytics/what-works';
 import {rSource} from '@/lib/analytics/r-multiple';
-import {money,number,percent,signedMoney} from '@/lib/format';
+import {axisPercent,money,number,percent,signedMoney} from '@/lib/format';
 import {journalMessages} from '@/lib/journal-messages';
 import {sessionMessages} from '@/lib/session-messages';
 import {whatWorksMessages} from '@/lib/what-works-messages';
@@ -285,27 +285,51 @@ export async function renderJournalPdf({options:o,data,images,generatedAt=new Da
   }
  }
 
- // ---- Monte Carlo: the latest simulation from this browser ----
+ // ---- Simulador de fondeo (section key 'montecarlo' kept for saved preferences): the latest run from this browser ----
  if(sections.has('montecarlo')){
   section(t('report.section.montecarlo'),t('report.section.montecarloText'));
   const sim=o.simulation;
   if(!sim)noData(t('report.noSimulation'));
-  else{
-   const i=sim.input,rows:[string,string][]=[[t('report.pdf.winProbability'),percent(i.winProbability*100,1)],[t('report.pdf.rewardRisk'),number(i.rewardRisk,2)],[t('report.pdf.riskPerTrade'),percent(i.riskPercent*100)],
-    [t('report.pdf.profitTarget'),percent(i.target*100)],[t('report.pdf.maxLoss'),percent(i.maxDrawdown*100)],[t('report.pdf.simAccounts'),String(i.accounts)],[t('report.pdf.simTrades'),String(i.trades)]];
-   const res:[string,string][]=[[t('report.pdf.passRate'),percent(sim.passRate*100,1)],[t('report.pdf.failRate'),percent(sim.failRate*100,1)],[t('report.pdf.unresolved'),percent(sim.unresolvedRate*100,1)],
-    [t('report.pdf.medianReturn'),percent(sim.medianReturn*100)],[t('report.pdf.bestReturn'),percent(sim.bestReturn*100)],[t('report.pdf.worstReturn'),percent(sim.worstReturn*100)],[t('report.pdf.probabilityProfit'),percent(sim.probabilityProfit*100,1)],[t('report.pdf.maxDrawdown'),percent(sim.maxDrawdown*100)]];
+  else if('kind' in sim&&sim.kind==='funding'){
+   const pc=(v:number)=>percent(v),rate=(n:number)=>percent(n/sim.paths*100);
+   const rows:[string,string][]=[[t('report.pdf.fundSource'),sim.source==='trades'?f('report.pdf.fundMine',{count:sim.sampleSize}):f('report.pdf.fundManual',{win:percent(sim.winRate*100),w:number(sim.avgWinR,2),l:number(sim.avgLossR,2)})],
+    [t('report.pdf.riskPerTrade'),`${number(sim.riskPct,2)}\u00a0%`],[t('report.pdf.fundPace'),`${number(sim.tradesPerDayAvg,1)} / ${number(sim.tradesPerDayMax,0)}`],
+    ...sim.phases.map((p,k)=>[f('report.pdf.fundPhase',{n:k+1}),f('report.pdf.fundRules',{target:pc(p.targetPct),max:pc(p.maxLossPct),daily:p.dailyLossPct===null?t('report.pdf.fundNoDaily'):pc(p.dailyLossPct),days:p.maxDays===null?t('report.pdf.fundNoMax'):f('report.pdf.fundMaxDays',{n:p.maxDays})})] as [string,string]),
+    [t('report.pdf.fundPaths'),number(sim.paths,0)]];
+   const res:[string,string][]=[[t('report.pdf.fundPass'),percent(sim.pPass*100)],[t('report.pdf.fundCi'),`${percent(sim.ci[0]*100)} – ${percent(sim.ci[1]*100)}`],
+    [t('report.pdf.fundDaily'),rate(sim.reasons.daily)],[t('report.pdf.fundMax'),rate(sim.reasons.max)],[t('report.pdf.fundTimeout'),rate(sim.reasons.timeout)],[t('report.pdf.unresolved'),rate(sim.reasons.unresolved)],
+    [t('report.pdf.fundMedian'),sim.medianDaysToPass===null?'—':number(Math.round(sim.medianDaysToPass),0)]];
    const half=(W-20)/2,start=y;
-   const kv=(title:string,list:[string,string][],x:number)=>{let yy=start;font(true,11);text(title,x,yy);yy+=18;for(const [k,v] of list){font(false,9.5,P.muted);text(k,x,yy,{width:half*.6});font(true,9.5);text(v,x+half*.6,yy,{width:half*.4,align:'right'});doc.moveTo(x,yy+15).lineTo(x+half,yy+15).lineWidth(.5).strokeColor(P.line).stroke();yy+=21;}return yy;};
+   const kv=(title:string,list:[string,string][],x:number)=>{let yy=start;font(true,11);text(title,x,yy);yy+=18;for(const [k,v] of list){font(false,9.5,P.muted);text(k,x,yy,{width:half*.42});font(true,9.5);text(v,x+half*.42,yy,{width:half*.58,align:'right'});const used=Math.max(doc.heightOfString(v,{width:half*.58}),12);doc.moveTo(x,yy+used+3).lineTo(x+half,yy+used+3).lineWidth(.5).strokeColor(P.line).stroke();yy+=used+9;}return yy;};
    y=Math.max(kv(t('report.pdf.simInputs'),rows,X),kv(t('report.pdf.simResults'),res,X+half+20))+14;
-   if(sim.paths.length){
-    const h=Math.min(220,BOTTOM-y-40);ensure(h+30);font(true,10);text(t('report.pdf.simPaths'),X,y);y+=16;
-    const all=sim.paths.flat(),min=Math.min(...all),max=Math.max(...all),span=max-min||1,top=y;
+   if(sim.fan.length>1){
+    const h=Math.min(200,BOTTOM-y-40);ensure(h+30);font(true,10);text(t('report.pdf.fundFan'),X,y);y+=16;
+    const all=sim.fan.flatMap(r=>[r.p5,r.p95,0]),min=Math.min(...all),max=Math.max(...all),span=max-min||1,top=y,last=sim.fan[sim.fan.length-1].day||1;
+    const px=(d:number)=>X+(d/last)*W,py=(v:number)=>top+h-((v-min)/span)*h;
     doc.rect(X,top,W,h).lineWidth(.5).strokeColor(P.line).stroke();
-    for(const path of sim.paths){if(path.length<2)continue;doc.moveTo(X,top+h-((path[0]-min)/span)*h);path.forEach((v,k)=>doc.lineTo(X+(k/(path.length-1))*W,top+h-((v-min)/span)*h));doc.lineWidth(.7).strokeColor(P.accent).strokeOpacity(.45).stroke().strokeOpacity(1);}
+    doc.moveTo(X,py(0)).lineTo(X+W,py(0)).lineWidth(.5).strokeColor(P.line).stroke();
+    for(const [key,width,opacity] of [['p5',.8,.5],['p95',.8,.5],['p50',1.4,1]] as const){doc.moveTo(px(sim.fan[0].day),py(sim.fan[0][key]));sim.fan.forEach(r=>doc.lineTo(px(r.day),py(r[key])));doc.lineWidth(width).strokeColor(P.accent).strokeOpacity(opacity).stroke().strokeOpacity(1);}
+    font(false,8,P.faint);text(axisPercent(max),X+4,top+3);text(axisPercent(min),X+4,top+h-12);
     y=top+h+10;
    }
    if(sim.ranAt){font(false,8.5,P.faint);text(f('report.pdf.simNote',{date:new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'short'}).format(new Date(sim.ranAt))}),X,y,{width:W});}
+  }
+  else{const old=sim as Exclude<typeof sim,{kind:'funding'}>;
+   const i=old.input,rows:[string,string][]=[[t('report.pdf.winProbability'),percent(i.winProbability*100,1)],[t('report.pdf.rewardRisk'),number(i.rewardRisk,2)],[t('report.pdf.riskPerTrade'),percent(i.riskPercent*100)],
+    [t('report.pdf.profitTarget'),percent(i.target*100)],[t('report.pdf.maxLoss'),percent(i.maxDrawdown*100)],[t('report.pdf.simAccounts'),String(i.accounts)],[t('report.pdf.simTrades'),String(i.trades)]];
+   const res:[string,string][]=[[t('report.pdf.passRate'),percent(old.passRate*100,1)],[t('report.pdf.failRate'),percent(old.failRate*100,1)],[t('report.pdf.unresolved'),percent(old.unresolvedRate*100,1)],
+    [t('report.pdf.medianReturn'),percent(old.medianReturn*100)],[t('report.pdf.bestReturn'),percent(old.bestReturn*100)],[t('report.pdf.worstReturn'),percent(old.worstReturn*100)],[t('report.pdf.probabilityProfit'),percent(old.probabilityProfit*100,1)],[t('report.pdf.maxDrawdown'),percent(old.maxDrawdown*100)]];
+   const half=(W-20)/2,start=y;
+   const kv=(title:string,list:[string,string][],x:number)=>{let yy=start;font(true,11);text(title,x,yy);yy+=18;for(const [k,v] of list){font(false,9.5,P.muted);text(k,x,yy,{width:half*.6});font(true,9.5);text(v,x+half*.6,yy,{width:half*.4,align:'right'});doc.moveTo(x,yy+15).lineTo(x+half,yy+15).lineWidth(.5).strokeColor(P.line).stroke();yy+=21;}return yy;};
+   y=Math.max(kv(t('report.pdf.simInputs'),rows,X),kv(t('report.pdf.simResults'),res,X+half+20))+14;
+   if(old.paths.length){
+    const h=Math.min(220,BOTTOM-y-40);ensure(h+30);font(true,10);text(t('report.pdf.simPaths'),X,y);y+=16;
+    const all=old.paths.flat(),min=Math.min(...all),max=Math.max(...all),span=max-min||1,top=y;
+    doc.rect(X,top,W,h).lineWidth(.5).strokeColor(P.line).stroke();
+    for(const path of old.paths){if(path.length<2)continue;doc.moveTo(X,top+h-((path[0]-min)/span)*h);path.forEach((v,k)=>doc.lineTo(X+(k/(path.length-1))*W,top+h-((v-min)/span)*h));doc.lineWidth(.7).strokeColor(P.accent).strokeOpacity(.45).stroke().strokeOpacity(1);}
+    y=top+h+10;
+   }
+   if(old.ranAt){font(false,8.5,P.faint);text(f('report.pdf.simNote',{date:new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'short'}).format(new Date(old.ranAt))}),X,y,{width:W});}
   }
  }
 

@@ -49,6 +49,8 @@ export const signedMoney=(value:number,currency='USD')=>`${value>0?'+':''}${mone
 export const number=(value:number|null,digits=2,minimumDigits=0)=>value===null||!Number.isFinite(value)?'—':minus(nf(formatLocale(),{minimumFractionDigits:minimumDigits,maximumFractionDigits:digits}).format(value));
 /** A value already in percent units, always one decimal: 75 → "75.0 %", −4.2 → "−4.2 %". (The second argument is kept for older callers and ignored.) */
 export const percent=(value:number|null,_digits?:number)=>value===null||!Number.isFinite(value)?'—':`${number(value,1,1)}${NBSP}%`;
+/** A chart axis in percent units, no forced decimal: −18 → "−18 %", 2.5 → "2.5 %". */
+export const axisPercent=(value:number)=>Number.isFinite(value)?`${number(value,1,0)}${NBSP}%`:'';
 /** Signed percentage for results: "+12.5 %", "−4.2 %". */
 export const signedPercent=(value:number|null)=>value===null||!Number.isFinite(value)?'—':`${value>0?'+':''}${percent(value)}`;
 /** R multiple, one decimal, signed: "+1.0 R", "−0.5 R"; `signed:false` for planned R ("2.0 R"). */
