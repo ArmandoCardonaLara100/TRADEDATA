@@ -58,7 +58,7 @@ function Answer({r,benchmark,inputs,cur,paths,id}:{r:FundingResult;benchmark:Ben
  const eq=equationPrecision(r.pPass,r.funded.avgPayout,inputs.fee,r.ev);
  const causes=fill(t('sim.r.causes'),{daily:probability(r.reasons.daily/r.paths),max:probability(r.reasons.max/r.paths),timeout:probability(r.reasons.timeout/r.paths)});
  const passTip=[fill(t('sim.r.pPassTip'),{paths}),...r.phases.map((p,i)=>fill(t('sim.r.phaseRate'),{n:i+1,rate:probability(p.rate)})),causes,
-  ...(r.reasons.unresolved>0?[fill(t('sim.r.causesCap'),{cap:number(SAFETY_TRADE_CAP,0),unresolved:probability(r.reasons.unresolved/r.paths)})]:[])].join('\n');
+  ...(r.reasons.unresolved>0?[`${t('sim.reason.unresolved')}: ${probability(r.reasons.unresolved/r.paths)}. ${fill(t('sim.reasonTip.unresolved'),{cap:number(SAFETY_TRADE_CAP,0)})}`]:[])].join('\n');
  const head=fill(t('sim.r.headline'),{pass:'\u0000',collect:'\u0001'}).split(/(\u0000|\u0001)/);
  const benchSub=benchmark===undefined?<>{t('sim.r.pPassBenchWait')}</>:benchmark===null?<>{t('sim.r.pPassNoBench')}</>
   :<>{fill(t('sim.r.pPassSub'),{p0:probability(benchmark.pPass),diff:signedPoints((r.pPass-benchmark.pPass)*100)})}<Tip label={t('sim.r.noEdgeTip').split('(')[0]} text={fill(t('sim.r.noEdgeTip'),{p0:probability(benchmark.winRate)})}/></>;
