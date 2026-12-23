@@ -93,6 +93,15 @@ describe.skipIf(!dir||!existsSync(dir))('production data rehearsal',()=>{
   const after=await snapshot();
   if(!SHARED){expect(after).toEqual(before);return;}
   expect(strip(after.trades)).toEqual(strip(before.trades));
+  // From 20261228120000 on, a card that is not "Público" gets a new unknown link key (its old link must stop
+  // working); every other field of every card, and every key of a "Público" card, stays the same.
+  if(migration>='20261228120000'){
+   const key=(rows:Rows)=>rows.map(r=>({...r,token_hash:r.visibility==='public'?r.token_hash:'(replaced)'}));
+   expect(key(after.shares)).toEqual(key(before.shares));
+   for(const b of before.shares.filter(r=>r.visibility!=='public'))expect(after.shares.find(a=>a.id===b.id)!.token_hash).not.toBe(b.token_hash);
+   expect({...after,trades:[],shares:[]}).toEqual({...before,trades:[],shares:[]});
+   return;
+  }
   expect({...after,trades:[]}).toEqual({...before,trades:[]});
  });
  test.skipIf(!SHARED)('no note, image or link is lost; single-account trades are untouched',async()=>{
