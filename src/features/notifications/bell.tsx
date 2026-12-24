@@ -9,7 +9,7 @@ import {useLanguage,type MessageKey} from '@/lib/i18n';
 import {fill} from '@/features/workspace/account-scope';
 import type {AppNotification} from '@/types/trading';
 
-type Tab='all'|'friends'|'reminders'|'platform';
+type Tab='all'|'friends'|'reminders'|'community'|'platform';
 type Translate=(key:MessageKey)=>string;
 export const NOTIFICATIONS_CHANGED='tradedata:notifications-changed';
 
@@ -35,6 +35,13 @@ export function describe(n:AppNotification,t:Translate){
    if(p.kind==='comment')return {icon:initials(name),text:fill(t('notify.friendComment'),{name,text:str(p.text).slice(0,120)}),action:t('notify.friendAction')};
    if(p.kind==='like')return {icon:initials(name),text:fill(t('notify.friendLike'),{name}),action:t('notify.friendAction')};
    return {icon:initials(name),text:fill(t('notify.friendShared'),{name,what:t(`notify.what.${p.what==='trade'?'trade':p.what==='recap'?'recap':'premarket'}` as MessageKey)}),action:t('notify.friendAction')};
+  case 'community':{
+   const what=t(`notify.what.${['post','thread','comment','card'].includes(str(p.what))?str(p.what):'post'}` as MessageKey);
+   if(p.kind==='content_hidden')return {icon:'!',text:p.auto?fill(t('notify.communityHiddenAuto'),{what}):fill(t('notify.communityHidden'),{what,reason:str(p.reason)}),action:t('notify.communityRulesAction'),tone:'warning'};
+   if(p.kind==='community_useful')return {icon:initials(name),text:fill(t('notify.communityUseful'),{name,title:str(p.title)}),action:t('notify.communityAction')};
+   if(p.kind==='community_reply')return {icon:initials(name),text:fill(t('notify.communityReply'),{name,text:str(p.text).slice(0,120)}),action:t('notify.communityAction')};
+   return {icon:initials(name),text:fill(t('notify.communityComment'),{name,title:str(p.title),text:str(p.text).slice(0,120)}),action:t('notify.communityAction')};
+  }
   default:
    if(p.kind==='report_ready')return {icon:'PDF',text:fill(t('report.notifyReady'),{pages:str(p.pages)}),action:t('report.notifyAction')};
    return {icon:'T',text:str(p.title)||t('notify.platform'),action:t('notify.open')};
@@ -71,7 +78,7 @@ export function NotificationBell(){
    <BellIcon size={18}/>{unread>0&&<span className="bell-badge">{unread>99?'99+':unread}</span>}</button>
   {open&&<div className="bell-popover" role="dialog" aria-label={t('notify.bell')}>
    <div className="bell-head"><strong>{t('notify.bell')}</strong>{unread>0&&<small>· {fill(t('notify.unread'),{count:unread})}</small>}{unread>0&&<button type="button" className="text-link" onClick={()=>void markAll()}>{t('notify.markAll')}</button>}</div>
-   <div className="bell-tabs" role="tablist">{(['all','friends','reminders','platform'] as Tab[]).map(v=><button key={v} type="button" role="tab" aria-selected={tab===v} className={tab===v?'selected':''} onClick={()=>setTab(v)}>{t(`notify.tab.${v}` as MessageKey)}</button>)}</div>
+   <div className="bell-tabs" role="tablist">{(['all','friends','reminders','community','platform'] as Tab[]).map(v=><button key={v} type="button" role="tab" aria-selected={tab===v} className={tab===v?'selected':''} onClick={()=>setTab(v)}>{t(`notify.tab.${v}` as MessageKey)}</button>)}</div>
    <ErrorMessage error={error}/>
    <ul className="bell-list">{!items.length&&<li className="bell-empty">{t('notify.empty')}</li>}{items.map(n=>{const d=describe(n,t);return <li key={n.id} className={n.readAt?'':'unread'}>
     <span className={`bell-icon ${d.tone||''}`}>{d.icon}</span>

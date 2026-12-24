@@ -44,18 +44,18 @@ function subPage(pathname:string):MessageKey|null{
  return null;
 }
 
-export function AppShell({children,user,fullAdmin=false}:{children:React.ReactNode;user:ShellUser;fullAdmin?:boolean}){
- return <ShellCtx.Provider value={user}><GuideProvider><Shell user={user} fullAdmin={fullAdmin}>{children}</Shell></GuideProvider></ShellCtx.Provider>;
+export function AppShell({children,user,fullAdmin=false,communityBeta=false}:{children:React.ReactNode;user:ShellUser;fullAdmin?:boolean;communityBeta?:boolean}){
+ return <ShellCtx.Provider value={user}><GuideProvider><Shell user={user} fullAdmin={fullAdmin} beta={communityBeta}>{children}</Shell></GuideProvider></ShellCtx.Provider>;
 }
 
-function Shell({children,user,fullAdmin}:{children:React.ReactNode;user:ShellUser;fullAdmin:boolean}){
+function Shell({children,user,fullAdmin,beta}:{children:React.ReactNode;user:ShellUser;fullAdmin:boolean;beta:boolean}){
  const pathname=usePathname(),{t,language}=useLanguage(),g=useGuide();
  const {error,notice,noticeAction,noticeTone,notify,loading}=useWorkspace();
  // A confirmation is plain text in the language it was raised in: dismiss it when the language changes.
  useEffect(()=>{notify('');},[language,notify]);
  const [drawer,setDrawer]=useState(false),[drawerByTour,setDrawerByTour]=useState(false),[more,setMore]=useState(false),[newAccount,setNewAccount]=useState(false),[editAccount,setEditAccount]=useState<TradingAccount|null>(null),[importOpen,setImportOpen]=useState(false),[deleteTarget,setDeleteTarget]=useState<TradingAccount|null>(null),[logoutError,setLogoutError]=useState(''),[logoutBusy,setLogoutBusy]=useState(false);
  const phone=useMedia(PHONE_QUERY),nav=g?.guide.nav??NO_NAV,touring=Boolean(g?.touring);
- const here=locate(pathname,fullAdmin),sub=subPage(pathname);
+ const here=locate(pathname,fullAdmin,beta),sub=subPage(pathname);
  const page=here?t(here.item.label):sub?t(sub):t('app.settings');
  const crumbs:string[]=[...(here?.section?[t(here.section.label)]:[]),...(here?[t(here.item.label)]:[]),...(sub&&here?.item.href!=='/help'?[t(sub)]:[])];
  if(!crumbs.length)crumbs.push(page);
@@ -86,7 +86,7 @@ function Shell({children,user,fullAdmin}:{children:React.ReactNode;user:ShellUse
  return <div className={`app-shell shell-v2${nav.rail?' rail':''}`}>
   <a className="skip-link" href="#main">{t('app.skip')}</a>
   <aside className="app-sidebar" aria-label={t('common.mainNavigation')}>
-   <Sidebar mode="desktop" user={user} admin={fullAdmin} rail={nav.rail} onToggleRail={toggleRail} onLogout={logout} logoutBusy={logoutBusy}/>
+   <Sidebar mode="desktop" user={user} admin={fullAdmin} beta={beta} rail={nav.rail} onToggleRail={toggleRail} onLogout={logout} logoutBusy={logoutBusy}/>
   </aside>
   <div className="shell-main">
    <header className="shell-topbar">
@@ -111,7 +111,7 @@ function Shell({children,user,fullAdmin}:{children:React.ReactNode;user:ShellUse
    <footer className="app-footer"><span>TRADEDATA <span className="footer-dot">·</span> {t('common.footerMotto')}</span><LegalLinks className="legal-links shell-footer-legal"/><button onClick={()=>setImportOpen(true)}><Upload size={13}/>{t('app.import')}<ArrowUpRight size={13}/></button></footer>
   </div>
   <MobileDrawer open={drawer&&phone} onClose={closeDrawer} touring={touring}>
-   <Sidebar mode="drawer" user={user} admin={fullAdmin} onClose={closeDrawer} onLogout={logout} logoutBusy={logoutBusy} top={drawerActions}/>
+   <Sidebar mode="drawer" user={user} admin={fullAdmin} beta={beta} onClose={closeDrawer} onLogout={logout} logoutBusy={logoutBusy} top={drawerActions}/>
   </MobileDrawer>
   <AccountDialog key={`new-${String(newAccount)}`} open={newAccount} onOpenChange={setNewAccount}/>
   <AccountDialog key={`edit-${editAccount?.id}`} open={!!editAccount} onOpenChange={value=>{if(!value)setEditAccount(null);}} account={editAccount||undefined}/>

@@ -1,4 +1,4 @@
-import {LayoutDashboard,BookOpen,ChartNoAxesColumn,CalendarDays,ClipboardList,Landmark,Activity,Download,Users,Settings,CircleHelp,MessageSquare,ShieldCheck,type LucideIcon,Gauge} from 'lucide-react';
+import {LayoutDashboard,BookOpen,ChartNoAxesColumn,CalendarDays,ClipboardList,Landmark,Activity,Download,Users,Settings,CircleHelp,MessageSquare,ShieldCheck,type LucideIcon,Gauge,MessagesSquare} from 'lucide-react';
 import type {MessageKey} from '@/lib/i18n';
 
 /**
@@ -16,6 +16,8 @@ export interface NavItem{
  soon?:boolean;
  /** Only for users who are already full admins (checked on the server). */
  admin?:boolean;
+ /** Only for users with the community closed beta (the pages and API also refuse everyone else). */
+ beta?:boolean;
 }
 export interface NavSection{id:NavSectionId;label:MessageKey;items:NavItem[]}
 
@@ -38,6 +40,7 @@ export const NAV_SECTIONS:NavSection[]=[
   {id:'import-export',href:'/import-export',label:'menu.importExport',description:'menu.d.importExport',icon:Download},
  ]},
  {id:'community',label:'menu.s.community',items:[
+  {id:'communities',href:'/comunidad',label:'ch.nav',description:'ch.navHint',icon:MessagesSquare,beta:true},
   {id:'friends',href:'/friends',label:'friends.nav',description:'menu.d.friends',icon:Users,badge:'friends'},
  ]},
  {id:'account',label:'menu.s.account',items:[
@@ -48,8 +51,8 @@ export const NAV_SECTIONS:NavSection[]=[
  ]},
 ];
 
-/** The sections this user sees (Admin only for full admins). */
-export const sectionsFor=(admin:boolean)=>NAV_SECTIONS.map(s=>({...s,items:s.items.filter(i=>!i.admin||admin)}));
+/** The sections this user sees (Admin only for full admins; Comunidades only with the closed beta). */
+export const sectionsFor=(admin:boolean,beta=false)=>NAV_SECTIONS.map(s=>({...s,items:s.items.filter(i=>(!i.admin||admin)&&(!i.beta||beta))}));
 
 /** Every page in the menu, in menu order (Resumen first). */
 export const navigation:NavItem[]=[OVERVIEW,...NAV_SECTIONS.flatMap(s=>s.items)];
@@ -58,10 +61,10 @@ export const navigation:NavItem[]=[OVERVIEW,...NAV_SECTIONS.flatMap(s=>s.items)]
 export const isActive=(item:NavItem,pathname:string)=>Boolean(item.href)&&(pathname===item.href||pathname.startsWith(`${item.href}/`));
 
 /** The entry and section of a URL: "/journal/import" → Diario de trading in Mi trading. */
-export function locate(pathname:string,admin=true):{item:NavItem;section:NavSection|null}|null{
+export function locate(pathname:string,admin=true,beta=true):{item:NavItem;section:NavSection|null}|null{
  if(isActive(OVERVIEW,pathname))return {item:OVERVIEW,section:null};
  // /session (the live session) belongs to Sesiones operativas.
  const path=pathname==='/session'?'/sessions':pathname;
- for(const section of sectionsFor(admin))for(const item of section.items)if(isActive(item,path))return {item,section};
+ for(const section of sectionsFor(admin,beta))for(const item of section.items)if(isActive(item,path))return {item,section};
  return null;
 }

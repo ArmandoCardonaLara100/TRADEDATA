@@ -32,12 +32,12 @@ export interface ShellUser{name:string;email:string;createdAt?:string|null}
  * The menu. `desktop`: the sidebar (or the 72 px icon rail, by choice or below 1280 px).
  * `drawer`: the phone menu, always with descriptions. Both read lib/navigation.
  */
-export function Sidebar({mode,user,admin,rail=false,onToggleRail,onClose,onLogout,logoutBusy,top}:{mode:'desktop'|'drawer';user:ShellUser;admin:boolean;rail?:boolean;onToggleRail?:()=>void;onClose?:()=>void;onLogout:()=>void;logoutBusy:boolean;top?:ReactNode}){
+export function Sidebar({mode,user,admin,beta=false,rail=false,onToggleRail,onClose,onLogout,logoutBusy,top}:{mode:'desktop'|'drawer';user:ShellUser;admin:boolean;beta?:boolean;rail?:boolean;onToggleRail?:()=>void;onClose?:()=>void;onLogout:()=>void;logoutBusy:boolean;top?:ReactNode}){
  const pathname=usePathname(),{t}=useLanguage(),{pendingFriends}=useWorkspace(),g=useGuide();
  const nav=g?.guide.nav??NO_NAV,drawer=mode==='drawer';
  const narrow=useMedia(RAIL_QUERY),iconRail=!drawer&&(rail||narrow);
  const describe=drawer||descriptionsOn(nav.descriptions,user.createdAt);
- const sections=sectionsFor(admin),here=locate(pathname,admin),activeSection=here?.section?.id??null;
+ const sections=sectionsFor(admin,beta),here=locate(pathname,admin,beta),activeSection=here?.section?.id??null;
  // Sections a tour step opened (not saved).
  const [forced,setForced]=useState<string[]>([]);
  useEffect(()=>{const reveal=(e:Event)=>{const ids=(e as CustomEvent<{targets:string[]}>).detail.targets;

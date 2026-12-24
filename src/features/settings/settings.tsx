@@ -1,4 +1,5 @@
 'use client';
+import {CommunityInvite} from '@/features/community-hub/invite';
 import {usernameError} from '@/lib/community/username';
 import {fill} from '@/lib/message-format';
 import {useEffect,useRef,useState,type KeyboardEvent} from 'react';
@@ -100,6 +101,7 @@ function ProfileTab(){
    </div>
   </Panel>
   <CommunitySettings/>
+  <Panel title={t('ch.invite.title')}><div className="panel-body"><CommunityInvite/></div></Panel>
   <Panel title={t('settings.privacy')}><div className="panel-body"><ul className="metadata-list"><li><ShieldCheck size={16} style={{verticalAlign:'middle',marginRight:8}}/>{t('settings.privacy1')}</li><li>{t('settings.privacy2')}</li><li>{t('settings.privacy3')}</li><li>{t('settings.privacy4')}</li></ul></div></Panel>
  </>;
 }

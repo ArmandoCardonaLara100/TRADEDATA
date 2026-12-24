@@ -17,7 +17,7 @@ describe('menu (redesign step 2)',()=>{
   expect(NAV_SECTIONS.map(s=>[s.id,s.items.map(i=>i.href??i.action)])).toEqual([
    ['trading',['/journal','/statistics','/calendar','/sessions']],
    ['tools',['/funding-simulator','/funded-accounts','/news','/import-export']],
-   ['community',['/friends']],
+   ['community',['/comunidad','/friends']],
    ['account',['/settings','help','/review','/admin']],
   ]);
   expect(NAV_SECTIONS.map(s=>es[s.label])).toEqual(['Mi trading','Herramientas','Comunidad','Cuenta']);
@@ -26,7 +26,10 @@ describe('menu (redesign step 2)',()=>{
  it('keeps every existing page at its URL (each menu link has a page); Importar y exportar and the Simulador de fondeo (Part 3, replaces Monte Carlo) are new',()=>{
   for(const item of navigation)if(item.href)expect(page(item.href),item.href).toBe(true);
   const before=['/dashboard','/journal','/statistics','/calendar','/friends','/monte-carlo','/funded-accounts','/sessions','/news','/review','/settings','/admin'];
-  expect(navigation.filter(i=>i.href&&!before.includes(i.href)).map(i=>i.href)).toEqual(['/funding-simulator','/import-export']);
+  expect(navigation.filter(i=>i.href&&!before.includes(i.href)).map(i=>i.href)).toEqual(['/funding-simulator','/import-export','/comunidad']);
+  // Comunidades (Dec 23, closed beta) is listed only for users with the beta; the pages and API refuse everyone else anyway.
+  const community=(beta:boolean)=>sectionsFor(false,beta).find(s=>s.id==='community')!.items.map(i=>i.href);
+  expect(community(false)).toEqual(['/friends']);expect(community(true)).toEqual(['/comunidad','/friends']);
   // /monte-carlo still has a page: it redirects to the simulator.
   expect(page('/monte-carlo')).toBe(true);
  });

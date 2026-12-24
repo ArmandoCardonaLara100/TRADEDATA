@@ -530,9 +530,9 @@ export async function saveInstrumentSpec(userId:string,raw:unknown){
  const db=await supabaseServer(),result=await db.from('instrument_specs').upsert({user_id:userId,symbol,point_value:data.pointValue,lot_step:data.lotStep,updated_at:new Date().toISOString()});
  check(result.error);return {symbol,pointValue:data.pointValue,lotStep:data.lotStep};
 }
-const NOTIFICATION_KINDS:NotificationKind[]=['journal','weekly_recap','premarket','news','risk','friend_request','friend_activity','platform'];
+const NOTIFICATION_KINDS:NotificationKind[]=['journal','weekly_recap','premarket','news','risk','friend_request','friend_activity','platform','community_comment','community_reply','community_useful','community_moderation'];
 const DEFAULT_TIMES:Partial<Record<NotificationKind,string>>={weekly_recap:'16:00',premarket:'06:30'};
-const TAB_TYPES:Record<string,NotificationType[]>={friends:['friend_request','friend_activity'],reminders:['reminder','news_alert','risk_alert'],platform:['platform']};
+const TAB_TYPES:Record<string,NotificationType[]>={friends:['friend_request','friend_activity'],reminders:['reminder','news_alert','risk_alert'],platform:['platform'],community:['community']};
 export async function listNotifications(userId:string,params:URLSearchParams){
  const db=await supabaseServer(),tab=params.get('tab')||'all',limit=Math.min(50,Math.max(1,Number(params.get('limit'))||30));
  let query=db.from('notifications').select('*').eq('user_id',userId).order('created_at',{ascending:false}).limit(limit);

@@ -11,7 +11,7 @@ import {REPORT_REASONS} from '@/lib/community/rules';
  * "Reportar" and "Bloquear usuario" for a profile, a trade card, a post or a comment (spec 4.1.4). Both go to the
  * server, which checks who is acting; blocking is enforced in the database, not by hiding things here.
  */
-export function ReportBlock({targetType,targetId,userId,name,onBlocked,onNotice}:{targetType:'profile'|'card'|'post'|'comment';targetId:string;userId:string;name:string;onBlocked?:()=>void;onNotice?:(text:string)=>void}){
+export function ReportBlock({targetType,targetId,userId,name,onBlocked,onNotice}:{targetType:'profile'|'card'|'post'|'comment'|'community_post'|'community_comment';targetId:string;userId:string;name:string;onBlocked?:()=>void;onNotice?:(text:string)=>void}){
  const {t}=useLanguage(),[open,setOpen]=useState(false),[mode,setMode]=useState<'report'|'block'|null>(null),[reason,setReason]=useState<string>(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[done,setDone]=useState('');
  const close=()=>{setMode(null);setError('');setReason('');};
  async function sendReport(e:FormEvent<HTMLFormElement>){e.preventDefault();if(!reason)return;setBusy(true);setError('');

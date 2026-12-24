@@ -112,7 +112,7 @@ export type SessionState='premarket_completed'|'session_completed'|'postmarket_c
 /** A session in the history: trades, money, realized R and the journal-checkable rules (checked count, broken rule keys). */
 export type SessionSummary=TradingSession&{ideas:number;executions:number;netUsd:number|null;totalR?:number|null;rulesChecked?:number;rulesBroken?:string[]};
 export interface InstrumentSpec {symbol:string;pointValue:string;lotStep:string}
-export type NotificationType='friend_request'|'friend_activity'|'reminder'|'news_alert'|'risk_alert'|'platform';
+export type NotificationType='friend_request'|'friend_activity'|'reminder'|'news_alert'|'risk_alert'|'platform'|'community';
 export interface AppNotification {id:string;type:NotificationType;payload:Record<string,unknown>;link:string;readAt:string|null;createdAt:string}
-export type NotificationKind='journal'|'weekly_recap'|'premarket'|'news'|'risk'|'friend_request'|'friend_activity'|'platform';
+export type NotificationKind='journal'|'weekly_recap'|'premarket'|'news'|'risk'|'friend_request'|'friend_activity'|'platform'|'community_comment'|'community_reply'|'community_useful'|'community_moderation';
 export interface NotificationPreference {kind:NotificationKind;enabled:boolean;time:string|null;channels:('in_app'|'email'|'browser_push')[]}
