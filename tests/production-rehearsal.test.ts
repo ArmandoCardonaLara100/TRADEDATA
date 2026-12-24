@@ -95,7 +95,8 @@ describe.skipIf(!dir||!existsSync(dir))('production data rehearsal',()=>{
   expect(strip(after.trades)).toEqual(strip(before.trades));
   // From 20261228120000 on, a card that is not "Público" gets a new unknown link key (its old link must stop
   // working); every other field of every card, and every key of a "Público" card, stays the same.
-  if(migration>='20261228120000'){
+  // Only when the share-link migration itself is being rehearsed (later rehearsals start after it: all must match).
+  if(migration==='20261228120000'){
    const key=(rows:Rows)=>rows.map(r=>({...r,token_hash:r.visibility==='public'?r.token_hash:'(replaced)'}));
    expect(key(after.shares)).toEqual(key(before.shares));
    for(const b of before.shares.filter(r=>r.visibility!=='public'))expect(after.shares.find(a=>a.id===b.id)!.token_hash).not.toBe(b.token_hash);
