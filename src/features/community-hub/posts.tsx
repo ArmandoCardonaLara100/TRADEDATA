@@ -37,7 +37,7 @@ export function PostComposer({detail,onPosted}:{detail:CommunityDetail;onPosted:
   try{const f=new FormData();f.set('slug',detail.slug);f.set('kind','post');f.set('body',body);if(shareId)f.set('shareId',shareId);images.forEach(i=>f.append('images',i));
    const r=await api<{state:string}>('/api/community/posts',{method:'POST',body:f});setBody('');setImages([]);setShareId('');onPosted(r.state);}
   catch(err){setError(errorText(err,t));}finally{setBusy(false);}}
- return <section className="ch-composer" aria-label={t('ch.composer')}>
+ return <section className="ch-composer">
   <GateNotice detail={detail}/>
   {open&&<form onSubmit={submit} className="form-stack">
    <Field label={t('ch.composer')} hint={fill(t('ch.chars'),{n:body.length,max:'2,000'})}><textarea rows={3} maxLength={MAX_POST} value={body} placeholder={t('ch.composerPlaceholder')} onChange={e=>setBody(e.target.value)}/></Field>

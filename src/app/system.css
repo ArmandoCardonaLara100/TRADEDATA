@@ -469,3 +469,4 @@ article.session-card{display:flex;flex-direction:column;gap:8px;padding:0;overfl
 .ch-admin-list li{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 10px;border:1px solid var(--border);border-radius:10px}.ch-admin-list li .button{margin-left:auto}
 .mod-history summary{cursor:pointer;font-size:13px;color:var(--text-2)}.mod-history ul{margin:6px 0 0;padding-left:18px}
 @media (max-width:640px){.ch-tile{flex-wrap:wrap}.ch-tile .button{width:100%}.ch-hero-actions{width:100%;justify-content:space-between}.ch-replies{padding-left:10px}.ch-gallery{grid-template-columns:minmax(0,1fr)}}
+.ch-comment .ch-gallery{max-width:360px}.ch-comment .ch-gallery img{max-height:220px}
